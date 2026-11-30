@@ -11,7 +11,7 @@ import {
   getFirestore, connectFirestoreEmulator, doc, setDoc, getDoc, getDocs, updateDoc, deleteDoc, deleteField,
   collection, query, where, serverTimestamp, orderBy, limit, disableNetwork, enableNetwork,
 } from "firebase/firestore";
-import { feedingLogDoc, medicationLogDoc, doseLogId, tasksFor } from "../app/app/today.ts";
+import { feedingLogDoc, medicationLogDoc, doseLogId, tasksFor, doseChangeFields } from "../app/app/today.ts";
 import { undoOwnDose, undoOwnMeal, setOwnMealAmount, DOSE_KEPT, MEAL_KEPT } from "../app/app/undo.ts";
 import {
   healthRecordDoc, dayFromInput, vaccineDoc, vaccineChanges, allergyDoc, allergyChanges, reminderDoc, reminderChanges,
@@ -211,6 +211,23 @@ await denied("the same dose again (same ID) is refused", setDoc(doc(db, `pets/re
 await deleteDoc(doc(db, `pets/rex/medicationLogs/${slot.id}`));
 await deleteDoc(doc(db, `pets/rex/medicationLogs/${dose.id}`));
 check("dose undone", !(await getDoc(doc(db, `pets/rex/medicationLogs/${dose.id}`))).exists());
+
+// Changing a dose someone else logged (Fresh list 15 O4): a co-owner may, any log
+{
+  const owners = medicationLogDoc("rex", "m1", "Apoquel", "5 mg", due, "owner", now, "WEBTEST-OWNERS");
+  await admin.doc(`pets/rex/medicationLogs/${owners.id}`).set(owners.data);
+  const change = (given: boolean) => updateDoc(doc(db, `pets/rex/medicationLogs/${owners.id}`),
+    { ...doseChangeFields(given, uid, new Date()), changedAt: serverTimestamp() });
+  await change(false);
+  const skipped = (await getDoc(doc(db, `pets/rex/medicationLogs/${owners.id}`))).data();
+  check("co-owner: Didn't Give It on the owner's dose", skipped?.wasGiven === false && skipped?.changedBy === uid && skipped?.ownerId === "owner");
+  await change(true);
+  check("co-owner: Given After All", (await getDoc(doc(db, `pets/rex/medicationLogs/${owners.id}`))).data()?.wasGiven === true);
+  await denied("changedAt must be the server's time", updateDoc(doc(db, `pets/rex/medicationLogs/${owners.id}`),
+    { ...doseChangeFields(false, uid, new Date()), changedAt: new Date(0) }));
+  await deleteDoc(doc(db, `pets/rex/medicationLogs/${owners.id}`));
+  check("co-owner: Not Given Yet removes it", !(await getDoc(doc(db, `pets/rex/medicationLogs/${owners.id}`))).exists());
+}
 
 // "Not done yet" on her own dose goes with the Undo marker (app/app/undo.ts)
 {

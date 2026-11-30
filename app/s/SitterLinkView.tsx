@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { track } from "@vercel/analytics";
 import { loadQueue, shouldAutoRefresh } from "./loadQueue";
 import { glucoseUnitFor, glucoseText, parseGlucose, unitLabel, type GlucoseUnit } from "./glucose";
+import { addPending, flushPending, pendingKey, readPending, removePending, type PendingCheckOff } from "./pendingCheckOffs";
 
 // Cloud Functions base (override for local testing against the emulator)
 const FUNCTIONS_URL =
@@ -94,6 +95,19 @@ async function callFunction<T>(name: string, data: Record<string, unknown>): Pro
   return json.result as T;
 }
 
+/** This browser's storage for queued check-offs, or null where it's blocked */
+function linkStorage(): Storage | null {
+  try { return typeof window === "undefined" ? null : window.localStorage; } catch { return null; }
+}
+
+/** A queued check-off, sent the way TodayRow sends one */
+function sendCheckOff(link: string, p: PendingCheckOff) {
+  return callFunction<{ done: Done; already?: boolean }>("sitterLinkCheckOff", {
+    link, petId: p.petId, kind: p.kind, itemId: p.itemId, due: p.due,
+    ...(p.amount ? { amount: p.amount } : {}), ...(typeof p.glucose === "number" ? { glucose: p.glucose } : {}),
+  });
+}
+
 const firstName = (name: string | null | undefined) => (name || "").trim().split(/\s+/)[0] || "the owner";
 const telHref = (phone: string) => `tel:${phone.replace(/[^0-9+]/g, "")}`;
 
@@ -142,6 +156,11 @@ export default function SitterLinkView() {
   const [loadError, setLoadError] = useState<string | null>(null);
   const [lastLoaded, setLastLoaded] = useState<number | null>(null);
   const havePhotos = useRef(false);
+  // Check-offs made with no signal, waiting to be sent (pendingCheckOffs.ts)
+  const [pending, setPending] = useState<PendingCheckOff[]>([]);
+  const [queueNote, setQueueNote] = useState<string | null>(null);
+  const flushing = useRef(false);
+  const flushRef = useRef<(link: string) => void>(() => {});
 
   // One load at a time (loadQueue). Photos come once; refreshes keep them (they
   // were re-sent every 5 minutes). One queue per link (the hash is read once).
@@ -162,6 +181,8 @@ export default function SitterLinkView() {
           if (fresh.state === "active") havePhotos.current = true;
           setLoadError(null);
           setLastLoaded(Date.now());
+          // Back in reach: send what waited (it reloads again if anything went)
+          flushRef.current(link);
         } catch (e) {
           setLoadError((e as Error).message);
         }
@@ -171,16 +192,37 @@ export default function SitterLinkView() {
     return queue(refresh);
   }, []);
 
+  const flush = useCallback(async (link: string) => {
+    if (flushing.current || readPending(linkStorage(), link).length === 0) return;
+    flushing.current = true;
+    try {
+      const result = await flushPending(linkStorage(), link, (p) => sendCheckOff(link, p), OFFLINE_MESSAGE);
+      setPending(result.left);
+      if (result.refused.length) {
+        const n = result.refused.length;
+        setQueueNote(`${n === 1 ? "A check-off" : `${n} check-offs`} made without a signal couldn't be saved: ${result.refused[0].message}`);
+      }
+      if (result.sent || result.refused.length) load(link, true);
+    } finally {
+      flushing.current = false;
+    }
+  }, [load]);
+  useEffect(() => { flushRef.current = (link) => { void flush(link); }; }, [flush]);
+
   useEffect(() => {
     // Just the link's own 43 characters: a "." or ")" picked up when copying broke it
     const raw = window.location.hash.replace(/^#/, "");
     const link = raw.match(/^[A-Za-z0-9_-]{43}/)?.[0] ?? raw;
     setToken(link);
+    setPending(readPending(linkStorage(), link));
     if (!link) {
       setData({ state: "notFound", ownerName: null, sitterName: null, startDate: null });
       return;
     }
     load(link);
+    // The phone is back online: send any check-offs made without a signal
+    const onOnline = () => load(link, true);
+    window.addEventListener("online", onOnline);
     // Coming back to the page later: show what's been done since (an open)
     const onVisible = () => document.visibilityState === "visible" && load(link);
     document.addEventListener("visibilitychange", onVisible);
@@ -189,6 +231,7 @@ export default function SitterLinkView() {
     const timer = setInterval(() => shouldAutoRefresh(document.visibilityState) && load(link, true), REFRESH_MS);
     return () => {
       document.removeEventListener("visibilitychange", onVisible);
+      window.removeEventListener("online", onOnline);
       clearInterval(timer);
     };
   }, [load]);
@@ -247,12 +290,23 @@ export default function SitterLinkView() {
           <button className="underline" onClick={() => token && load(token, true)}>Try again</button>
         </p>
       )}
-      <ActiveLink data={data} token={token!} onChanged={() => token && load(token, true)} />
+      {queueNote && (
+        <p className="font-inter text-center rounded-xl p-2 mb-3" role="alert"
+          style={{ fontSize: "0.875rem", background: "var(--tone-warn-bg, #FFF4E5)", color: "var(--tone-warn-text, #7A4A00)" }}>
+          {queueNote}{" "}
+          <button className="underline" onClick={() => setQueueNote(null)}>OK</button>
+        </p>
+      )}
+      <ActiveLink data={data} token={token!} onChanged={() => token && load(token, true)}
+        pending={pending} onQueued={setPending} />
     </>
   );
 }
 
-function ActiveLink({ data, token, onChanged }: { data: Extract<LinkData, { state: "active" }>; token: string; onChanged: () => void }) {
+function ActiveLink({ data, token, onChanged, pending, onQueued }: {
+  data: Extract<LinkData, { state: "active" }>; token: string; onChanged: () => void;
+  pending: PendingCheckOff[]; onQueued: (list: PendingCheckOff[]) => void;
+}) {
   const owner = firstName(data.ownerName);
   const tz = data.timeZone;
   const glucoseUnit = glucoseUnitFor(data.glucoseUnit, typeof navigator === "undefined" ? undefined : navigator.language);
@@ -336,7 +390,7 @@ function ActiveLink({ data, token, onChanged }: { data: Extract<LinkData, { stat
                 <ul className="[&>li+li]:border-t [&>li+li]:border-(--mist-gray)">
                   {pet.today.map((item) => (
                     <TodayRow key={`${item.kind}-${item.id}-${item.due}`} item={item} pet={pet} tz={tz} token={token} onChanged={onChanged}
-                      glucoseUnit={glucoseUnit} />
+                      glucoseUnit={glucoseUnit} pending={pending} onQueued={onQueued} />
                   ))}
                 </ul>
               </div>
@@ -562,10 +616,20 @@ const AMOUNT_TEXT: Record<"all" | "some" | "none", string> = { all: "Ate it all"
 /** A dose tapped more than this long before it's due asks "Give it now?" first */
 const EARLY_DOSE_MS = 2 * 60 * 60_000;
 
-function TodayRow({ item, pet, tz, token, onChanged, glucoseUnit }: {
+function TodayRow({ item, pet, tz, token, onChanged, glucoseUnit, pending, onQueued }: {
   item: TodayItem; pet: Pet; tz: string; token: string; onChanged: () => void; glucoseUnit: GlucoseUnit;
+  pending: PendingCheckOff[]; onQueued: (list: PendingCheckOff[]) => void;
 }) {
-  const [done, setDone] = useState<Done>(item.done);
+  const [savedDone, setDone] = useState<Done>(item.done);
+  // Tapped with no signal and not sent yet: shown as done, saying so
+  const rowKey = pendingKey({ petId: pet.id, kind: item.kind, itemId: item.id, due: Date.parse(item.due) });
+  const queuedEntry = savedDone ? undefined : pending.find((p) => pendingKey(p) === rowKey);
+  const queued = Boolean(queuedEntry);
+  const done: Done = savedDone ?? (queuedEntry ? {
+    by: "you", at: new Date(queuedEntry.at).toISOString(),
+    amount: queuedEntry.amount === "some" || queuedEntry.amount === "none" ? queuedEntry.amount : null,
+    canChange: true, ...(typeof queuedEntry.glucose === "number" ? { glucose: queuedEntry.glucose } : {}),
+  } : null);
   // Optional reading typed with the dose (only for a medication with readings)
   const [glucoseInput, setGlucoseInput] = useState("");
   const reading = item.tracksGlucose ? parseGlucose(glucoseInput, glucoseUnit) : ({ kind: "empty" } as const);
@@ -603,6 +667,12 @@ function TodayRow({ item, pet, tz, token, onChanged, glucoseUnit }: {
   }, [undoUntil]);
 
   async function undo() {
+    if (queued) {
+      // Never left the phone: just take it off the queue
+      onQueued(removePending(linkStorage(), token, rowKey));
+      setChoosing(false);
+      return;
+    }
     setSaving(true);
     setError(null);
     try {
@@ -638,6 +708,7 @@ function TodayRow({ item, pet, tz, token, onChanged, glucoseUnit }: {
         ...(glucose !== null ? { glucose } : {}),
       });
       setDone(result.done);
+      if (queued) onQueued(removePending(linkStorage(), token, rowKey));
       // Someone else gave it first: their check-off stands, and the reading wasn't saved
       if (result.already && glucose !== null) {
         setError(`${result.done?.by || "Someone"} already gave this dose, so the reading wasn't saved. Send it to the owner in an update instead.`);
@@ -647,6 +718,17 @@ function TodayRow({ item, pet, tz, token, onChanged, glucoseUnit }: {
       setChoosing(false);
       onChanged();
     } catch (e) {
+      if ((e as Error).message === OFFLINE_MESSAGE && !savedDone) {
+        // No signal: keep it on this phone and send it when back online (review #12)
+        const glucose = !isFeeding && reading.kind === "valid" ? reading.mgdL : null;
+        onQueued(addPending(linkStorage(), token, {
+          petId: pet.id, kind: item.kind, itemId: item.id, due: Date.parse(item.due), at: Date.now(),
+          ...(amount ? { amount } : {}), ...(glucose !== null ? { glucose } : {}),
+        }));
+        setGlucoseInput("");
+        setChoosing(false);
+        return;
+      }
       setError((e as Error).message);
       // Link ended, or the page is out of date (e.g. after midnight): reload it
       onChanged();
@@ -705,7 +787,13 @@ function TodayRow({ item, pet, tz, token, onChanged, glucoseUnit }: {
               Skipped: {done.by} marked this dose as not given. Don&rsquo;t give it.
             </p>
           )}
-          {done && !skipped && (
+          {queued && done && (
+            <p className="font-inter" style={{ fontSize: "0.875rem", color: "var(--amber-text, #9C5F0E)" }} role="status">
+              {doneMark} {isFeeding && doneAmount !== "all" ? `${AMOUNT_TEXT[doneAmount]} · ` : ""}Not sent yet.
+              It&rsquo;ll send when you&rsquo;re back online.
+            </p>
+          )}
+          {done && !skipped && !queued && (
             <p className="font-inter" style={{ fontSize: "0.875rem", color: doneColor }}>
               {doneMark} {isFeeding && doneAmount !== "all" ? `${AMOUNT_TEXT[doneAmount]} · ` : "Done "}
               {isFeeding && doneAmount !== "all" ? "" : "by "}
@@ -713,7 +801,7 @@ function TodayRow({ item, pet, tz, token, onChanged, glucoseUnit }: {
               {typeof done.glucose === "number" ? ` · Glucose ${glucoseText(done.glucose, glucoseUnit)}` : ""}
             </p>
           )}
-          {done && !skipped && canUndo && !saving && (
+          {done && !skipped && (canUndo || queued) && !saving && (
             <button
               className="block text-left font-inter underline text-(--bindr-navy)"
               style={{ fontSize: "0.875rem", padding: "4px 0" }}
@@ -794,7 +882,7 @@ function TodayRow({ item, pet, tz, token, onChanged, glucoseUnit }: {
               key={a}
               className="btn-ghost"
               style={{ padding: "8px 14px", fontSize: "0.9375rem" }}
-              onClick={() => save(a, !!done)}
+              onClick={() => save(a, !!savedDone)}
               disabled={saving}
             >
               {AMOUNT_TEXT[a]}

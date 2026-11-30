@@ -1,5 +1,5 @@
 // Checks for app/app/today.ts (web Today list and check-offs). Run: node scripts/today-test.mts
-import { tasksFor, feedingLogDoc, mealServedOn, repeatSummary, logsForSlot } from "../app/app/today.ts";
+import { tasksFor, feedingLogDoc, mealServedOn, repeatSummary, logsForSlot, mayChangeDose, doseChangeFields } from "../app/app/today.ts";
 
 let ok = 0, bad = 0;
 const check = (label: string, cond: boolean) => { cond ? ok++ : bad++; console.log(cond ? "ok   " : "WRONG", label); };
@@ -77,6 +77,17 @@ check("summary: every day", repeatSummary(undefined) === null);
   const both = [...logs, { id: "g10", scheduleId: "m1", scheduledTime: ts(at(10)), actualTime: ts(at(10, 1)), ownerId: "u1", wasGiven: true }];
   check("exact hour match first", logsForSlot(at(10), [at(10)], both as never).map((l) => l.id).join() === "g10");
 }
+
+// Changing a logged dose (Fresh list 15 O4)
+check("owner may change anyone's dose", mayChangeDose({ byUserId: "sam" }, "ruth", true));
+check("sitter may change her own", mayChangeDose({ byUserId: "sam" }, "sam", false));
+check("sitter may not change someone else's", !mayChangeDose({ byUserId: "ruth" }, "sam", false));
+check("nothing logged: nothing to change", !mayChangeDose(null, "ruth", true));
+check("no user id never matches an empty one", !mayChangeDose({ byUserId: "" }, "", false));
+const skipFields = doseChangeFields(false, "sam", new Date(5000));
+check("Didn't Give It: wasGiven false, time kept", skipFields.wasGiven === false && skipFields.changedBy === "sam" && !("actualTime" in skipFields));
+const giveFields = doseChangeFields(true, "sam", new Date(5000)) as { actualTime?: Date };
+check("Given After All: time given moves to now", giveFields.actualTime?.getTime() === 5000);
 
 console.log(`\n${ok} ok, ${bad} wrong`);
 process.exit(bad ? 1 : 0);

@@ -30,7 +30,7 @@ import AccountCard from "./AccountCard";
 import { SitInvites, MyClients, type PetView } from "./SitterMode";
 import { toSit, isLive, isUpcoming, clientsFrom, sitsByPet, may, doneToday, type Sit, type ShareDoc } from "./sitter";
 import {
-  tasksFor, startOfDay, feedingLogDoc, medicationLogDoc, doseLogId,
+  tasksFor, startOfDay, feedingLogDoc, medicationLogDoc, doseLogId, mayChangeDose, doseChangeFields,
   type PetDay, type TodayTask, type FeedingAmount, type MedicationSchedule,
   type FeedingLog, type MedicationLog, type FeedingSchedule,
 } from "./today";
@@ -456,7 +456,8 @@ function SignedIn({ user }: { user: User }) {
             ) : (
               <ul className="divide-y divide-(--mist-gray)">
                 {tasks.map((t) => (
-                  <TaskRow key={t.key} task={t} showPet={taskPets.length > 1} uid={user.uid} myName={myName || user.email || "Someone"} />
+                  <TaskRow key={t.key} task={t} showPet={taskPets.length > 1} uid={user.uid} myName={myName || user.email || "Someone"}
+                    ownsPet={ownIds.has(t.petId)} />
                 ))}
               </ul>
             )}
@@ -623,7 +624,7 @@ function AddAnotherPet({ uid }: { uid: string }) {
 
 // MARK: - A row on Today
 
-function TaskRow({ task, showPet, uid, myName }: { task: TodayTask; showPet: boolean; uid: string; myName: string }) {
+function TaskRow({ task, showPet, uid, myName, ownsPet }: { task: TodayTask; showPet: boolean; uid: string; myName: string; ownsPet: boolean }) {
   const { db } = firebase();
   const [busy, setBusy] = useState(false);
   const [choosing, setChoosing] = useState(false);
@@ -684,6 +685,14 @@ function TaskRow({ task, showPet, uid, myName }: { task: TodayTask; showPet: boo
     run(() => updateDoc(doc(db, `${base}/feedingLogs/${task.done!.logId}`), { amount: value }));
   }
 
+  // "Didn't Give It (Skipped)" / "Given After All" on a logged dose (Fresh list 15 O4,
+  // the app's LoggedDoseMenu): who may is mayChangeDose, the fields doseChangeFields
+  function setGiven(given: boolean) {
+    if (!task.done) return;
+    const logId = task.done.logId;
+    run(() => updateDoc(doc(db, `${base}/medicationLogs/${logId}`), { ...doseChangeFields(given, uid, new Date()), changedAt: serverTimestamp() }));
+  }
+
   function undo() {
     if (!task.done) return;
     const { logId, byUserId } = task.done;
@@ -695,6 +704,8 @@ function TaskRow({ task, showPet, uid, myName }: { task: TodayTask; showPet: boo
   }
 
   const done = task.done;
+  // A dose someone else logged, on a pet I only sit for: theirs to change (rules refuse it)
+  const mayChange = isFeeding || mayChangeDose(done, uid, ownsPet);
   const amount = done?.amount || "all";
   const doneColor = isFeeding && amount !== "all" ? "var(--amber-text, #9C5F0E)" : "var(--success-green)";
   const doneMark = !isFeeding || amount === "all" ? "✓" : amount === "some" ? "◐" : "✕";
@@ -730,12 +741,23 @@ function TaskRow({ task, showPet, uid, myName }: { task: TodayTask; showPet: boo
                 {done ? "Change how much" : "Ate some or didn't eat?"}
               </button>
             )}
-            {done && !busy && (
+            {!isFeeding && done && mayChange && !busy && (
+              <button className="font-inter underline text-(--bindr-navy)" style={{ fontSize: "14px", padding: "4px 0" }}
+                onClick={() => setGiven(!!done.skipped)}>
+                {done.skipped ? "Given After All" : "Didn’t Give It (Skipped)"}
+              </button>
+            )}
+            {done && mayChange && !busy && (
               <button className="font-inter underline text-(--slate-gray)" style={{ fontSize: "14px", padding: "4px 0" }} onClick={undo}>
-                Not done yet
+                {isFeeding ? "Not done yet" : "Not Given Yet"}
               </button>
             )}
           </div>
+          {done && !mayChange && (
+            <p className="font-inter text-(--slate-gray)" style={{ fontSize: "14px" }}>
+              Logged by someone else. Only they or an owner can change it.
+            </p>
+          )}
           {error && <p className="font-inter" style={{ fontSize: "14px", color: "var(--error-red)" }} role="alert">{error}</p>}
         </div>
         {!done && (

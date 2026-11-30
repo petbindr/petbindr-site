@@ -13,7 +13,7 @@ import {
   collection, query, where, serverTimestamp, Timestamp,
 } from "firebase/firestore";
 import { getStorage, connectStorageEmulator, ref, uploadBytes, deleteObject } from "firebase/storage";
-import { feedingLogDoc, medicationLogDoc } from "../app/app/today.ts";
+import { feedingLogDoc, medicationLogDoc, doseChangeFields } from "../app/app/today.ts";
 import { toSit, isLive, isUpcoming, isPending, reportDoc, reportPhotoPath } from "../app/app/sitter.ts";
 
 const fns = process.argv[2];
@@ -107,6 +107,15 @@ const due = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 8);
 const dose = medicationLogDoc(rex, "m1", "Apoquel", "16 mg", due, uid, now, `${P}-DOSE`);
 await allowed("gives Rex's dose", setDoc(doc(db, `pets/${rex}/medicationLogs/${dose.id}`), dose.data));
 await denied("can't log a dose as the owner", setDoc(doc(db, `pets/${rex}/medicationLogs/${P}-FAKE`), { ...dose.data, id: `${P}-FAKE`, ownerId: "dana" }));
+// Changing a logged dose on web Today (Fresh list 15 O4): her own only
+const change = (id: string, given: boolean) => updateDoc(doc(db, `pets/${rex}/medicationLogs/${id}`),
+  { ...doseChangeFields(given, uid, new Date()), changedAt: serverTimestamp() });
+await allowed("Didn't Give It on her own dose", change(dose.id, false));
+check("saved as skipped, with who changed it", await getDoc(doc(db, `pets/${rex}/medicationLogs/${dose.id}`)).then((d) => d.data()?.wasGiven === false && d.data()?.changedBy === uid));
+await allowed("Given After All on her own dose", change(dose.id, true));
+await admin.doc(`pets/${rex}/medicationLogs/${P}-DANA`).set({ ...dose.data, id: `${P}-DANA`, ownerId: "dana", scheduledTime: at(-3600e3), actualTime: at(-3600e3) });
+await denied("can't change the owner's dose", change(`${P}-DANA`, false));
+await denied("can't remove the owner's dose (Not Given Yet)", deleteDoc(doc(db, `pets/${rex}/medicationLogs/${P}-DANA`)));
 
 // The share's switches: Bo has medications off
 await denied("medications off: can't read Bo's medications", getDocs(collection(db, `pets/${bo}/medicationSchedules`)));

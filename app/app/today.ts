@@ -264,3 +264,19 @@ export function medicationLogDoc(petId: string, scheduleId: string, name: string
     },
   };
 }
+
+// MARK: - Changing a logged dose (Fresh list 15 O4, like the app's LoggedDoseMenu)
+
+/** Owners and co-owners change any dose log for their pet; anyone else (a
+ *  sitter) only one they logged. firestore.rules says the same. */
+export function mayChangeDose(done: Pick<Done, "byUserId"> | null, uid: string, ownsPet: boolean): boolean {
+  return !!done && (ownsPet || (!!uid && done.byUserId === uid));
+}
+
+/** "Didn't Give It (Skipped)" (given false) / "Given After All" (given true): the
+ *  log stays (its ID is the dose's), only whether it was given changes, with who
+ *  changed it; given now also moves the time given to now (MedicationStore.setGiven).
+ *  The caller adds changedAt as the server's time. "Not Given Yet" removes the log. */
+export function doseChangeFields(given: boolean, uid: string, now: Date) {
+  return { wasGiven: given, changedBy: uid, ...(given ? { actualTime: now } : {}) };
+}
