@@ -4,6 +4,11 @@
 // phone is back online, or the next time the page loads. Resending is safe: the
 // server uses one log ID per meal/dose and day, so a check-off that did arrive
 // (its answer lost on the way back) comes back "already" the second time.
+// Fresh list 17 L1 (review #6): kept 3 days (the server takes ones made before
+// the link ended for that long, if they were inside the sit), a passing server
+// error keeps them like no signal, "already" from someone else is reported
+// (with a glucose reading that couldn't be saved), Undo on a queued row is
+// queued too (it may have arrived), and a tap made while sending is kept.
 // Tested by scripts/link-queue-test.mts.
 
 export type PendingCheckOff = {
@@ -13,19 +18,26 @@ export type PendingCheckOff = {
   due: number; // the row's due time (ms), which also says which day
   amount?: "all" | "some" | "none";
   glucose?: number;
-  at: number; // when it was tapped (ms)
+  at: number; // when it was tapped (ms, this phone's clock; sent as "how long ago")
+  label?: string; // "Rex: Dinner (6:00 PM)", for the page after the link ended
+  // Undo on a queued row: it may have reached the server (a timed-out answer),
+  // so the server is asked to undo it if it's there
+  undo?: boolean;
 };
 
 /** The part of window.localStorage used here (a Map stands in for it in the test) */
 export type KeyValueStore = Pick<Storage, "getItem" | "setItem" | "removeItem">;
 
-const storageKey = (link: string) => `petbindr-link-pending:${link}`;
-// A queued check-off older than this is dropped unsent: the server only takes
-// today's and yesterday's anyway
-const MAX_AGE_MS = 36 * 3600 * 1000;
+export const storageKey = (link: string) => `petbindr-link-pending:${link}`;
+// A queued check-off older than this is dropped unsent: the server takes them
+// for 3 days (links.js LATE_CHECKOFF_MS)
+export const MAX_AGE_MS = 3 * 86400 * 1000;
 
 export const pendingKey = (p: Pick<PendingCheckOff, "petId" | "kind" | "itemId" | "due">) =>
   `${p.kind}|${p.petId}|${p.itemId}|${p.due}`;
+
+/** One exact queued entry (the same row tapped again is a different one) */
+const entryId = (p: PendingCheckOff) => `${pendingKey(p)}|${p.at}|${p.undo ? "undo" : p.amount || ""}|${p.glucose ?? ""}`;
 
 export function readPending(store: KeyValueStore | null, link: string, now = Date.now()): PendingCheckOff[] {
   if (!store) return [];
@@ -40,6 +52,9 @@ export function readPending(store: KeyValueStore | null, link: string, now = Dat
   }
 }
 
+/** The check-offs a row shows as "Not sent yet" (a queued Undo shows nothing) */
+export const queuedCheckOffs = (list: PendingCheckOff[]) => list.filter((p) => !p.undo);
+
 function write(store: KeyValueStore | null, link: string, list: PendingCheckOff[]) {
   if (!store) return;
   try {
@@ -50,7 +65,7 @@ function write(store: KeyValueStore | null, link: string, list: PendingCheckOff[
   }
 }
 
-/** Queues a check-off; a second tap on the same row (a different amount) replaces it */
+/** Queues a check-off (or an Undo); a second tap on the same row replaces it */
 export function addPending(store: KeyValueStore | null, link: string, entry: PendingCheckOff): PendingCheckOff[] {
   const list = readPending(store, link, entry.at).filter((p) => pendingKey(p) !== pendingKey(entry));
   list.push(entry);
@@ -58,44 +73,88 @@ export function addPending(store: KeyValueStore | null, link: string, entry: Pen
   return list;
 }
 
-/** Takes one back off the queue (Undo on a row that never left the phone) */
+/** Takes one back off the queue */
 export function removePending(store: KeyValueStore | null, link: string, key: string): PendingCheckOff[] {
   const list = readPending(store, link).filter((p) => pendingKey(p) !== key);
   write(store, link, list);
   return list;
 }
 
+/** Takes this exact entry off: one that replaced it meanwhile (tapped again) stays */
+function removeExact(store: KeyValueStore | null, link: string, entry: PendingCheckOff) {
+  const list = readPending(store, link).filter((p) => entryId(p) !== entryId(entry));
+  write(store, link, list);
+}
+
+/** Undo on a "Not sent yet" row: it may have reached the server already */
+export function undoPending(store: KeyValueStore | null, link: string, entry: PendingCheckOff, now = Date.now()): PendingCheckOff[] {
+  const { amount: _a, glucose: _g, ...rest } = entry;
+  return addPending(store, link, { ...rest, undo: true, at: now });
+}
+
+/** What the server answered for one check-off */
+export type SendAnswer = { already?: boolean; mine?: boolean; undone?: boolean; done?: { by?: string; glucose?: number } | null };
+
 export type FlushResult = {
   sent: number;
+  saved: PendingCheckOff[]; // check-offs saved now (not Undos, not "already")
   // The server said no (link ended, meal no longer on the schedule, too late):
   // taken off the queue, and told to the sitter
   refused: { entry: PendingCheckOff; message: string }[];
-  left: PendingCheckOff[]; // still no signal: kept for next time
+  // Someone else had already checked it off: theirs stands. glucoseLost: the
+  // reading typed with it wasn't saved
+  already: { entry: PendingCheckOff; by: string; glucoseLost: boolean }[];
+  left: PendingCheckOff[]; // still no signal, or a passing server error: kept for next time
 };
 
 /**
- * Sends the queue in the order tapped. `send` throws `offline` (an Error whose
- * message is `offlineMessage`) when there's no signal: that one and the rest stay.
+ * Sends the queue in the order tapped, including taps made while it sends.
+ * `keep(error)` is true for no signal and passing server errors: that one and
+ * the rest stay for next time.
  */
 export async function flushPending(
   store: KeyValueStore | null, link: string,
-  send: (entry: PendingCheckOff) => Promise<unknown>, offlineMessage: string, now = Date.now(),
+  send: (entry: PendingCheckOff) => Promise<unknown>, keep: (error: unknown) => boolean, now = Date.now(),
 ): Promise<FlushResult> {
-  const list = readPending(store, link, now).sort((a, b) => a.at - b.at);
-  const result: FlushResult = { sent: 0, refused: [], left: [] };
-  for (let i = 0; i < list.length; i++) {
+  const result: FlushResult = { sent: 0, saved: [], refused: [], already: [], left: [] };
+  const tried = new Set<string>();
+  for (;;) {
+    // Re-read each time: a tap made meanwhile is sent too, and one that
+    // replaced an entry being sent isn't lost
+    const next = readPending(store, link, now).sort((a, b) => a.at - b.at).find((p) => !tried.has(entryId(p)));
+    if (!next) break;
+    tried.add(entryId(next));
     try {
-      await send(list[i]);
+      const answer = ((await send(next)) || {}) as SendAnswer;
       result.sent++;
+      if (!next.undo) {
+        if (answer.already && answer.mine === false) {
+          result.already.push({ entry: next, by: answer.done?.by || "Someone", glucoseLost: typeof next.glucose === "number" });
+        } else {
+          result.saved.push(next);
+        }
+      }
     } catch (e) {
-      const message = (e as Error).message;
-      if (message === offlineMessage) break;
-      result.refused.push({ entry: list[i], message });
+      if (keep(e)) break;
+      result.refused.push({ entry: next, message: (e as Error).message });
     }
-    // Off the queue after each one, so a page closed halfway doesn't send it
-    // twice (harmless, but a wasted call). Re-read: a tap made meanwhile stays.
-    removePending(store, link, pendingKey(list[i]));
+    // Off the queue after each one, so a page closed halfway doesn't send it twice
+    removeExact(store, link, next);
   }
   result.left = readPending(store, link, now);
   return result;
+}
+
+/** Lines telling the sitter what happened to check-offs sent late */
+export function flushNotes(result: Pick<FlushResult, "refused" | "already">, owner: string): string[] {
+  const lines: string[] = [];
+  const name = (p: PendingCheckOff) => p.label || (p.kind === "medication" ? "A dose" : "A meal");
+  for (const { entry, message } of result.refused) {
+    lines.push(`${entry.undo ? `Undo of ${name(entry)}` : name(entry)} made without a signal couldn't be saved: ${message}${entry.undo ? "" : ` Let ${owner} know.`}`);
+  }
+  for (const { entry, by, glucoseLost } of result.already) {
+    lines.push(`${name(entry)} was already checked off by ${by}, so yours wasn't added.` +
+      (glucoseLost ? ` The glucose reading you typed wasn't saved: send it to ${owner} in an update.` : ""));
+  }
+  return lines;
 }

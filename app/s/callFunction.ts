@@ -40,8 +40,24 @@ export async function callFunctionAt<T>(base: string, name: string, data: Record
     const status = json?.error?.status;
     const friendly = status && !["INTERNAL", "UNAVAILABLE", "UNKNOWN", "DEADLINE_EXCEEDED"].includes(status);
     const err = new Error(friendly && json.error?.message ? json.error.message : "Something went wrong. Please try again.");
-    (err as Error & { status?: string }).status = status;
+    (err as CallError).status = status;
+    (err as CallError).httpStatus = res.status;
     throw err;
   }
   return json.result as T;
+}
+
+export type CallError = Error & { status?: string; httpStatus?: number };
+
+// Server answers that pass (Fresh list 17 L1, review #6): a crash or deploy
+// (INTERNAL / 5xx), a cold start that timed out, too many calls at once. A
+// queued check-off stays queued for these, like with no signal; only a real
+// "no" (link ended, not on the schedule) takes it off.
+const PASSING = ["INTERNAL", "UNAVAILABLE", "UNKNOWN", "DEADLINE_EXCEEDED", "RESOURCE_EXHAUSTED", "ABORTED"];
+export function isPassingError(e: unknown): boolean {
+  const err = e as CallError | null;
+  if (!err) return false;
+  if (err.message === OFFLINE_MESSAGE) return true;
+  if (err.status) return PASSING.includes(err.status);
+  return typeof err.httpStatus === "number" && (err.httpStatus >= 500 || err.httpStatus === 429);
 }
