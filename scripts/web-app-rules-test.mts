@@ -166,7 +166,10 @@ check("the pet's shared list (the web editor's query) has the owner's and hers, 
 await denied("can't make the owner's reminder private", updateDoc(doc(db, "customReminders/owners"), { private: true }));
 // Checking off the owner's repeating reminder: the next one stays the owner's (as HealthEditors' complete)
 const ownersNextId = await nextReminderId("owners");
-const ownersNext = reminderDoc("owner", "rex", { title: "Mine", date: nextOccurrence(rmWhen, 30), category: "Custom", notes: "", repeatDays: 30, private: false }, ownersNextId);
+const ownersNext = reminderDoc("owner", "rex", { title: "Mine", date: nextOccurrence(rmWhen, 30), category: "Custom", notes: "", repeatDays: 30, private: false }, ownersNextId, "owners");
+check("the next one names the one it follows (rules, review 2026-12-01 #10)", ownersNext.data.rolledFrom === "owners");
+await denied("co-owner can't make one in the owner's name without it",
+  setDoc(doc(db, "customReminders/noFrom"), reminderDoc("owner", "rex", { title: "Mine", date: nextOccurrence(rmWhen, 30), category: "Custom", notes: "", repeatDays: 30, private: false }, "noFrom").data));
 const doneBatch = writeBatch(db);
 doneBatch.update(doc(db, "customReminders/owners"), { isCompleted: true });
 doneBatch.set(doc(db, `customReminders/${ownersNextId}`), ownersNext.data);

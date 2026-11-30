@@ -9,6 +9,7 @@
 import { useEffect, useState } from "react";
 import { collection, limit, onSnapshot, orderBy, query, where, type Timestamp } from "firebase/firestore";
 import { getBlob, ref } from "firebase/storage";
+import { asImage } from "./attachments";
 import { firebase } from "./firebase";
 import { storagePath } from "./PetPage";
 
@@ -154,7 +155,7 @@ function ReportPhoto({ saved, label }: { saved: string; label: string }) {
     let delay = 5000;
     let waiting = false;
     const load = () => getBlob(ref(firebase().storage, path))
-      .then((b) => { if (cancelled) return; url = URL.createObjectURL(b); setPending(false); setSrc(url); })
+      .then((b) => { if (cancelled) return; url = URL.createObjectURL(asImage(b)); setPending(false); setSrc(url); })
       .catch((err) => {
         if (cancelled) return;
         const code = (err as { code?: string }).code || "";

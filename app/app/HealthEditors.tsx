@@ -416,7 +416,7 @@ export function RemindersEditor({ petId, uid, petName, petOwnerId }: { petId: st
           const next = reminderDoc(r.ownerId || uid, petId, {
             title: r.title || "", date: nextOccurrence(r.date.toDate(), r.recurringFrequencyDays), category: r.category || "Custom",
             notes: r.notes || "", repeatDays: r.recurringFrequencyDays, private: r.private === true,
-          }, nextId);
+          }, nextId, r.id);
           batch.set(doc(db, `customReminders/${next.id}`), next.data);
         }
       }

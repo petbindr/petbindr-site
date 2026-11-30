@@ -9,6 +9,7 @@
 import { useEffect, useState } from "react";
 import { collection, doc, onSnapshot } from "firebase/firestore";
 import { getBlob, ref } from "firebase/storage";
+import { asImage, downloadName, safeKind } from "./attachments";
 import { firebase } from "./firebase";
 import { toDate, repeatSummary, type MedicationSchedule, type MealRepeat } from "./today";
 import AddToRecord from "./AddToRecord";
@@ -77,7 +78,7 @@ export default function PetPage({ petId, onBack, sitter }: { petId: string; onBa
     let objectUrl: string | null = null;
     let cancelled = false;
     getBlob(ref(storage, path))
-      .then((b) => { if (cancelled) return; objectUrl = URL.createObjectURL(b); setPhoto(objectUrl); })
+      .then((b) => { if (cancelled) return; objectUrl = URL.createObjectURL(asImage(b)); setPhoto(objectUrl); })
       .catch(() => {});
     return () => { cancelled = true; if (objectUrl) URL.revokeObjectURL(objectUrl); };
   }, [storage, pet?.photoURL]);
@@ -556,9 +557,25 @@ function Files({ files }: { files?: Attachment[] }) {
     setFailed(false);
     try {
       const { storage } = firebase();
-      const blob = await getBlob(ref(storage, f.storagePath!));
-      const url = URL.createObjectURL(blob);
-      if (win) win.location.href = url; else window.location.href = url;
+      const stored = await getBlob(ref(storage, f.storagePath!));
+      // Never opened with the type it was stored with: a blob: URL is a
+      // petbindr.com page, so an HTML or SVG file would run here and could
+      // read the sign-in (review 2026-12-01 #1). Images and PDFs open with a
+      // type taken from their first bytes; anything else is downloaded.
+      const kind = safeKind(new Uint8Array(await stored.slice(0, 16).arrayBuffer()));
+      const url = URL.createObjectURL(new Blob([stored], { type: kind.open ? kind.type : "application/octet-stream" }));
+      if (kind.open) {
+        if (win) win.location.href = url; else window.location.href = url;
+      } else {
+        win?.close();
+        const a = document.createElement("a");
+        a.href = url;
+        a.download = downloadName(f.fileName);
+        a.rel = "noopener";
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+      }
       // Let it go once the new tab has it (each opened file stayed in memory)
       setTimeout(() => URL.revokeObjectURL(url), 60_000);
     } catch {

@@ -16,8 +16,9 @@ export function healthRecordDoc(petId: string, uid: string, type: "Weight" | "Ve
     data: {
       id, petId, type,
       date: Timestamp.fromDate(day),
-      title: fields.title,
-      notes: (fields.notes || "").trim(),
+      // The rules' caps (review 2026-12-01 #13): 200 for a title, 5,000 for notes
+      title: fields.title.slice(0, 200),
+      notes: (fields.notes || "").trim().slice(0, 5000),
       source: "owner",
       createdAt: Timestamp.fromDate(now),
       createdBy: uid,
@@ -88,7 +89,7 @@ export function vaccineChanges(opened: VaccineForm, edited: VaccineForm, openedT
   if (edited.administeredBy.trim() !== opened.administeredBy.trim()) {
     out["vaccinationData.administeredBy"] = edited.administeredBy.trim() || null;
   }
-  if (edited.notes.trim() !== opened.notes.trim()) out.notes = edited.notes.trim();
+  if (edited.notes.trim() !== opened.notes.trim()) out.notes = edited.notes.trim().slice(0, 5000);
   return out;
 }
 
@@ -132,31 +133,34 @@ export const REMINDER_REPEATS: [number, string][] = [
 ];
 export type ReminderForm = { title: string; date: Date; category: string; notes: string; repeatDays: number | null; private?: boolean };
 
-/** `uid`: who made it (the next of a repeating one keeps its maker, whoever checks it off) */
-export function reminderDoc(uid: string, petId: string, f: ReminderForm, id = crypto.randomUUID().toUpperCase()) {
+/** `uid`: who made it (the next of a repeating one keeps its maker, whoever checks it off).
+ *  `rolledFrom`: the repeating reminder this next one follows (the rules need it
+ *  when a co-owner makes it in its maker's name; review 2026-12-01 #10) */
+export function reminderDoc(uid: string, petId: string, f: ReminderForm, id = crypto.randomUUID().toUpperCase(), rolledFrom?: string) {
   return {
     id,
     data: {
       id, ownerId: uid, petId,
       // Always there: the other owners' query asks for private == false
       private: f.private === true,
-      title: f.title.trim(),
+      title: f.title.trim().slice(0, 200),
       date: Timestamp.fromDate(f.date),
       category: (REMINDER_CATEGORIES as readonly string[]).includes(f.category) ? f.category : "Custom",
-      notes: f.notes.trim(),
+      notes: f.notes.trim().slice(0, 5000),
       isCompleted: false,
       isRecurring: !!f.repeatDays,
       ...(f.repeatDays ? { recurringFrequencyDays: f.repeatDays } : {}),
+      ...(rolledFrom ? { rolledFrom } : {}),
     },
   };
 }
 
 export function reminderChanges(opened: ReminderForm, edited: ReminderForm): Record<string, unknown> {
   const out: Record<string, unknown> = {};
-  if (edited.title.trim() !== opened.title.trim()) out.title = edited.title.trim();
+  if (edited.title.trim() !== opened.title.trim()) out.title = edited.title.trim().slice(0, 200);
   if (edited.date.getTime() !== opened.date.getTime()) out.date = Timestamp.fromDate(edited.date);
   if (edited.category !== opened.category) out.category = edited.category;
-  if (edited.notes.trim() !== opened.notes.trim()) out.notes = edited.notes.trim();
+  if (edited.notes.trim() !== opened.notes.trim()) out.notes = edited.notes.trim().slice(0, 5000);
   if ((edited.private === true) !== (opened.private === true)) out.private = edited.private === true;
   if ((edited.repeatDays || null) !== (opened.repeatDays || null)) {
     out.isRecurring = !!edited.repeatDays;
