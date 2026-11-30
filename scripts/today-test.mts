@@ -1,5 +1,5 @@
 // Checks for app/app/today.ts (web Today list and check-offs). Run: node scripts/today-test.mts
-import { tasksFor, feedingLogDoc, mealServedOn, repeatSummary } from "../app/app/today.ts";
+import { tasksFor, feedingLogDoc, mealServedOn, repeatSummary, logsForSlot } from "../app/app/today.ts";
 
 let ok = 0, bad = 0;
 const check = (label: string, cond: boolean) => { cond ? ok++ : bad++; console.log(cond ? "ok   " : "WRONG", label); };
@@ -45,6 +45,38 @@ check("every 7 days across the clock change", mealServedOn({ every: 7, start: "2
 check("summary: Mon, Wed, Fri", repeatSummary({ weekdays: [5, 3, 1] }) === "Mon, Wed, Fri");
 check("summary: every 2 days", repeatSummary({ every: 2, start: "2026-11-11" }) === "Every 2 days");
 check("summary: every day", repeatSummary(undefined) === null);
+
+// A dose given at 8 AM, then its time moved to 10 AM (2026-11-29 review #2): still given,
+// like the app (MedicationLog.forSlot) and the server (logsForDoses)
+{
+  const at = (h: number, m = 0) => new Date(2026, 10, 12, h, m);
+  const moved = { ...med, scheduledTimes: [ts(new Date(2026, 0, 1, 10, 0))] };
+  const logs = [{ id: "g8", scheduleId: "m1", scheduledTime: ts(at(8)), actualTime: ts(at(8, 3)), ownerId: "u1", wasGiven: true }];
+  const t = tasksFor({ ...day(logs), medications: [moved] } as never, at(11), { u1: "Ruth" });
+  check("moved 8 AM -> 10 AM after giving: 10 AM done", t[0]?.done?.logId === "g8");
+  // Twice a day 8 AM + 8 PM: the 8 AM log never marks 8 PM done
+  const twice = { ...med, scheduledTimes: [ts(new Date(2026, 0, 1, 8, 0)), ts(new Date(2026, 0, 1, 20, 0))] };
+  const t2 = tasksFor({ ...day(logs), medications: [twice] } as never, at(21), { u1: "Ruth" });
+  check("8 AM given: 8 AM done", t2[0]?.done?.logId === "g8");
+  check("8 AM given: 8 PM not done", t2[1]?.done === null);
+  // Moved 8 -> 9 with an evening dose: the old log goes to the nearest (9 AM), not the evening
+  const nine = { ...med, scheduledTimes: [ts(new Date(2026, 0, 1, 9, 0)), ts(new Date(2026, 0, 1, 20, 0))] };
+  const t3 = tasksFor({ ...day(logs), medications: [nine] } as never, at(21), { u1: "Ruth" });
+  check("moved 8 -> 9 AM: 9 AM done", t3[0]?.done?.logId === "g8");
+  check("moved 8 -> 9 AM: 8 PM still open", t3[1]?.done === null);
+  // More than 4 hours away: doesn't count
+  const far = { ...med, scheduledTimes: [ts(new Date(2026, 0, 1, 13, 0))] };
+  const t4 = tasksFor({ ...day(logs), medications: [far] } as never, at(14), { u1: "Ruth" });
+  check("a log 5 hours from the only time: not done", t4[0]?.done === null);
+  // Yesterday's late dose given this morning never fills today's slot
+  const late = [{ id: "y", scheduleId: "m1", scheduledTime: ts(new Date(2026, 10, 11, 22, 0)), actualTime: ts(at(0, 30)), ownerId: "u1", wasGiven: true }];
+  const mid = { ...med, scheduledTimes: [ts(new Date(2026, 0, 1, 1, 0))] };
+  const t5 = tasksFor({ ...day(late), medications: [mid] } as never, at(2), { u1: "Ruth" });
+  check("yesterday's 10 PM dose given at 12:30 AM: today's 1 AM not done", t5[0]?.done === null);
+  // An exact match wins over a moved log, and the helper agrees with tasksFor
+  const both = [...logs, { id: "g10", scheduleId: "m1", scheduledTime: ts(at(10)), actualTime: ts(at(10, 1)), ownerId: "u1", wasGiven: true }];
+  check("exact hour match first", logsForSlot(at(10), [at(10)], both as never).map((l) => l.id).join() === "g10");
+}
 
 console.log(`\n${ok} ok, ${bad} wrong`);
 process.exit(bad ? 1 : 0);

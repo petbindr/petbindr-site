@@ -159,6 +159,30 @@ function doseBy(log: MedicationLog, names: Record<string, string>): string {
   return names[uid] || "Someone";
 }
 
+/** The logs that count for one dose time, the same as the app's MedicationLog.forSlot
+ *  (and the server's logsForDoses): logs scheduled in that hour; otherwise a log
+ *  whose time is no longer on the schedule (the time was moved after it was given)
+ *  goes to the nearest open time within 4 hours, on the same day. */
+export function logsForSlot(slot: Date, slots: Date[], logs: MedicationLog[]): MedicationLog[] {
+  const at = (l: MedicationLog) => toDate(l.scheduledTime)!;
+  const sameHour = (a: Date, b: Date) => sameDay(a, b) && a.getHours() === b.getHours();
+  const matched = logs.filter((l) => sameHour(at(l), slot));
+  if (matched.length) return matched;
+  const open = slots.filter((s) => !logs.some((l) => sameHour(at(l), s)));
+  const orphans = logs.filter((l) => sameDay(at(l), slot) && !slots.some((s) => sameHour(at(l), s)))
+    .sort((a, b) => at(a).getTime() - at(b).getTime());
+  const mine: MedicationLog[] = [];
+  for (const l of orphans) {
+    const distance = (s: Date) => Math.abs(s.getTime() - at(l).getTime());
+    let nearest: Date | null = null;
+    for (const s of open) if (!nearest || distance(s) < distance(nearest)) nearest = s;
+    if (!nearest || distance(nearest) > 4 * 3600 * 1000) continue;
+    open.splice(open.indexOf(nearest), 1);
+    if (nearest.getTime() === slot.getTime()) mine.push(l);
+  }
+  return mine;
+}
+
 export function tasksFor(day: PetDay, now: Date, names: Record<string, string>): TodayTask[] {
   const tasks: TodayTask[] = [];
   for (const item of day.feeding?.scheduleItems || []) {
@@ -178,16 +202,18 @@ export function tasksFor(day: PetDay, now: Date, names: Record<string, string>):
   }
   for (const med of day.medications) {
     if (!shouldGiveOn(med, now)) continue;
-    for (const st of med.scheduledTimes || []) {
-      const t = toDate(st);
-      if (!t) continue;
-      const time = todayAt(t, now);
-      // Like the app: a dose logged today for this schedule within the same hour
-      const log = day.medicationLogs.find((l) => {
-        const at = toDate(l.actualTime), sched = toDate(l.scheduledTime);
-        return l.scheduleId === med.id && at && sameDay(at, now) && sched &&
-          sameDay(sched, time) && sched.getHours() === time.getHours();
-      });
+    const slots = (med.scheduledTimes || []).map(toDate).filter((t): t is Date => !!t).map((t) => todayAt(t, now));
+    // Today's logs for this medication (logged today, like the app's todaysLogs)
+    const medLogs = day.medicationLogs.filter((l) => {
+      const at = toDate(l.actualTime);
+      return l.scheduleId === med.id && at && sameDay(at, now) && toDate(l.scheduledTime);
+    });
+    for (const time of slots) {
+      // Like the app (MedicationLog.forSlot) and the server (logsForDoses): a log
+      // for this time, or one made before the time was moved (2026-11-29 review #2:
+      // the 8 AM dose moved to 10 AM after it was given read "not given" here)
+      const mine = logsForSlot(time, slots, medLogs);
+      const log = mine.find((l) => l.wasGiven !== false) || mine[0];
       tasks.push({
         key: `${day.petId}-med-${med.id}-${time.getTime()}`, kind: "medication", petId: day.petId, petName: day.petName,
         itemId: med.id, title: med.medicationName || "Medication", detail: (med.dosage || "").trim(), time,
