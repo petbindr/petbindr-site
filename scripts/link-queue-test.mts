@@ -96,6 +96,7 @@ check("someone else's first: reported with the reading lost", r.already.length =
   r.already[0].glucoseLost === true && r.saved.length === 1 && r.saved[0].itemId === "dinner");
 const notes = flushNotes(r, "Ruth");
 check("note names who and the reading", notes.length === 1 && /already checked off by Jordan/.test(notes[0]) && /glucose reading/.test(notes[0]));
+check("…told to tell the owner directly, not in an update (none after the link ends)", /tell Ruth directly/.test(notes[0]) && !/in an update/.test(notes[0]));
 check("refused note names the row", /^Rex: Dinner \(6:00 PM\) made without a signal couldn't be saved: Link ended\. Let Ruth know\.$/.test(
   flushNotes({ refused: [{ entry: { ...dinner, label: "Rex: Dinner (6:00 PM)" }, message: "Link ended." }], already: [] }, "Ruth")[0]));
 

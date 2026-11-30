@@ -11,7 +11,7 @@ import { httpsCallable } from "firebase/functions";
 import { firebase } from "./firebase";
 import { dayAt, linkMessage } from "./links";
 
-type PetLite = { id: string; name?: string };
+type PetLite = { id: string; name?: string; tz?: string };
 
 // What the sitter sees: the iPhone app's defaults (SharePermissions)
 const SEES: { key: string; label: string; on: boolean }[] = [
@@ -74,8 +74,11 @@ export default function SitterLinkMaker({ uid, pets }: { uid: string; pets: PetL
     }, () => {});
   }, [uid]);
 
-  const startDate = dayAt(start, 0);
-  const endDate = dayAt(end, 23, 59);
+  // The days are the pets' home days (the first chosen pet's zone; a household
+  // has one), not the browser's (hand-check 19 finding 4)
+  const homeZone = pets.find((p) => chosen.includes(p.id) && p.tz)?.tz;
+  const startDate = dayAt(start, 0, 0, homeZone);
+  const endDate = dayAt(end, 23, 59, homeZone);
   const days = startDate && endDate ? Math.round((endDate.getTime() - startDate.getTime()) / DAY) : 0;
   const problem = useMemo(() => {
     if (!chosen.length) return "Choose at least one pet.";

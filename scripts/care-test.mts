@@ -1,6 +1,6 @@
 // Checks for app/app/care.ts (editing feeding times and medications on petbindr.com/app).
 // Run: node scripts/care-test.mts
-import { feedingChanges, medicationChanges, newMedication, timeAt, timeInput, ChangedElsewhere, same, type Schedule } from "../app/app/care.ts";
+import { feedingChanges, medicationChanges, newMedication, timeAt, timeInput, dayKey, ChangedElsewhere, same, type Schedule } from "../app/app/care.ts";
 
 let ok = 0, bad = 0;
 const check = (label: string, cond: boolean) => { cond ? ok++ : bad++; console.log(cond ? "ok   " : "WRONG", label); };
@@ -95,6 +95,22 @@ check("an unknown frequency is saved as Daily (the app couldn't read it)", mc.fr
 const nm = newMedication("rex", { medicationName: " Gabapentin ", dosage: "100 mg", frequency: "Twice Daily", scheduledTimes: [new Date()], startDate: new Date(), notes: "" }, "ID1");
 check("new medication has every field the app needs", ["id", "petId", "medicationName", "dosage", "frequency", "scheduledTimes", "startDate", "notes", "isActive"].every((k) => k in nm) && !("endDate" in nm));
 check("new medication trims its name", nm.medicationName === "Gabapentin" && nm.isActive === true);
+
+// On the pet's home clock (hand-check 19 finding 3): an LA pet's 7 AM meal is
+// 07:00 in its editor and saved as 7 AM LA, wherever the browser is
+{
+  const LA = "America/Los_Angeles";
+  const sevenLA = new Date("2026-12-01T15:00:00Z");
+  check("home clock: 7 AM LA shows 07:00", timeInput(sevenLA, LA) === "07:00");
+  check("home clock: in Tokyo it would read 00:00 the next day", timeInput(sevenLA, "Asia/Tokyo") === "00:00");
+  check("home clock: 18:30 typed saves 6:30 PM LA on the kept day",
+    timeAt("18:30", sevenLA, undefined, LA)?.toISOString() === "2026-12-02T02:30:00.000Z");
+  check("home clock: a new time is today at home (Dec 1 in LA, Dec 2 in Tokyo at that moment)",
+    timeAt("08:00", undefined, new Date("2026-12-02T04:00:00Z"), LA)?.toISOString() === "2026-12-01T16:00:00.000Z");
+  check("home clock: summer time (PDT)", timeAt("07:00", new Date("2026-07-01T19:00:00Z"), undefined, LA)?.toISOString() === "2026-07-01T14:00:00.000Z");
+  check("home day key", dayKey(new Date("2026-12-02T04:00:00Z"), LA) === "2026-12-01");
+  check("a bad zone: the browser's", timeInput(sevenLA, "Nowhere/Here") === timeInput(sevenLA));
+}
 
 console.log(`\n${ok} ok, ${bad} wrong`);
 process.exit(bad ? 1 : 0);

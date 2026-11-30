@@ -16,7 +16,7 @@ import AddToRecord from "./AddToRecord";
 import CareEditor from "./CareEditor";
 import { VaccinesEditor, AllergiesEditor, RemindersEditor, type AllergyDoc } from "./HealthEditors";
 import HealthSummary from "./HealthSummary";
-import type { Medication, Schedule } from "./care";
+import { wallIn, type Medication, type Schedule } from "./care";
 import { latestVaccines, weightSummary, newest, fmtDay, fmtWeight, type HealthRecord, type Attachment } from "./health";
 
 type Stamp = Parameters<typeof toDate>[0];
@@ -117,7 +117,9 @@ export default function PetPage({ petId, onBack, sitter }: { petId: string; onBa
   const shownVets = vets.filter(([, v]) => v && (v.name || "").trim());
   const routines = routineRows(pet.routinesAndBehaviors);
   const info = feeding?.feedingInfo;
-  const items = [...(feeding?.scheduleItems || [])].sort((a, b) => minutes(toDate(a.time)) - minutes(toDate(b.time)));
+  // Meal and dose times on the pet's home clock, not the browser's (hand-check 19 finding 3)
+  const tz = validZone(pet.homeTimeZone);
+  const items = [...(feeding?.scheduleItems || [])].sort((a, b) => minutes(toDate(a.time), tz) - minutes(toDate(b.time), tz));
   const user = firebase().auth.currentUser;
   const owner = !sitter && !!user;
 
@@ -184,7 +186,7 @@ export default function PetPage({ petId, onBack, sitter }: { petId: string; onBa
             {activeMeds.map((m) => (
               <li key={m.id} className="font-inter">
                 <p className="font-semibold text-(--charcoal)">{m.medicationName}</p>
-                <p className="text-(--charcoal)" style={{ fontSize: "15px" }}>{medLine(m)}</p>
+                <p className="text-(--charcoal)" style={{ fontSize: "15px" }}>{medLine(m, tz)}</p>
                 {(m as { notes?: string }).notes && <p className="text-(--slate-gray)" style={{ fontSize: "14px" }}>{(m as { notes?: string }).notes}</p>}
               </li>
             ))}
@@ -202,7 +204,7 @@ export default function PetPage({ petId, onBack, sitter }: { petId: string; onBa
               <ul className="space-y-2">
                 {items.map((it) => (
                   <li key={it.id} className="flex gap-3">
-                    <span className="w-20 shrink-0 text-(--slate-gray)" style={{ fontSize: "15px" }}>{fmtTime(toDate(it.time))}</span>
+                    <span className="w-20 shrink-0 text-(--slate-gray)" style={{ fontSize: "15px" }}>{fmtTime(toDate(it.time), tz)}</span>
                     <span className="text-(--charcoal)">
                       {it.portion || info?.defaultPortion || "—"}
                       {repeatSummary(feeding?.mealDays?.[it.id]) && <span className="block text-(--slate-gray)" style={{ fontSize: "14px" }}>{repeatSummary(feeding?.mealDays?.[it.id])}</span>}
@@ -299,7 +301,7 @@ export default function PetPage({ petId, onBack, sitter }: { petId: string; onBa
       )}
 
       {!sitter && !pet.isDeceased && firebase().auth.currentUser && (
-        <CareEditor petId={petId} petName={name} schedule={feeding as Schedule} meds={meds as unknown as Medication[]} />
+        <CareEditor petId={petId} petName={name} schedule={feeding as Schedule} meds={meds as unknown as Medication[]} timeZone={tz} />
       )}
 
       {owner && !pet.isDeceased && (
@@ -355,9 +357,9 @@ function summaryIdentity(pet: PetData): string {
   return parts.filter(Boolean).join(" • ");
 }
 
-function medLine(m: MedicationSchedule): string {
+function medLine(m: MedicationSchedule, tz?: string): string {
   const times = (m.scheduledTimes || []).map(toDate).filter((d): d is Date => !!d)
-    .sort((a, b) => minutes(a) - minutes(b)).map(fmtTime);
+    .sort((a, b) => minutes(a, tz) - minutes(b, tz)).map((d) => fmtTime(d, tz));
   return [m.dosage, m.frequency, times.length ? `at ${times.join(", ")}` : ""].filter(Boolean).join(" · ");
 }
 
@@ -375,8 +377,8 @@ function fullAddress(v: Vet): string {
   return [v.address, v.city, stateZip].map((s) => (s || "").trim()).filter(Boolean).join(", ");
 }
 
-function minutes(d: Date | null): number { return d ? d.getHours() * 60 + d.getMinutes() : 0; }
-function fmtTime(d: Date | null): string { return d ? d.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }) : ""; }
+function minutes(d: Date | null, tz?: string): number { if (!d) return 0; const w = wallIn(d, tz); return w.h * 60 + w.mi; }
+function fmtTime(d: Date | null, tz?: string): string { return d ? d.toLocaleTimeString([], { hour: "numeric", minute: "2-digit", ...(tz ? { timeZone: tz } : {}) }) : ""; }
 
 // MARK: - Health
 

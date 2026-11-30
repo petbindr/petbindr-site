@@ -154,7 +154,8 @@ export function flushNotes(result: Pick<FlushResult, "refused" | "already">, own
   }
   for (const { entry, by, glucoseLost } of result.already) {
     lines.push(`${name(entry)} was already checked off by ${by}, so yours wasn't added.` +
-      (glucoseLost ? ` The glucose reading you typed wasn't saved: send it to ${owner} in an update.` : ""));
+      // Told directly: Send Update is gone once the link has ended (hand-check 19 finding 6)
+      (glucoseLost ? ` The glucose reading you typed wasn't saved: tell ${owner} directly (a text or a call).` : ""));
   }
   return lines;
 }

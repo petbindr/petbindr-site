@@ -1,12 +1,34 @@
 // Small helpers for sitter links on petbindr.com/app (SitterLinkMaker). Plain
 // TypeScript so tests can import them.
 
-/** "2026-11-12" → that day at the given hour, local time */
-export function dayAt(value: string, hour: number, minute = 0): Date | null {
+/** "2026-11-12" → that day at the given hour on the pets' home clock (tz; none:
+ *  the browser's). Hand-check 19 finding 4: a New York browser's link for a Los
+ *  Angeles pet ended at 8:59 PM LA on the last day; the app ends it at midnight
+ *  at home. */
+export function dayAt(value: string, hour: number, minute = 0, tz?: string): Date | null {
   const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value);
   if (!m) return null;
-  const d = new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]), hour, minute);
+  const [y, mo, day] = [Number(m[1]), Number(m[2]) - 1, Number(m[3])];
+  const d = tz ? wallClockIn(y, mo, day, hour, minute, tz) : new Date(y, mo, day, hour, minute);
   return isNaN(d.getTime()) ? null : d;
+}
+
+/** The instant that reads y-m-d h:mi in tz (as today.ts dateIn; kept here so
+ *  this file runs in node tests on its own) */
+function wallClockIn(y: number, m: number, d: number, h: number, mi: number, tz: string): Date {
+  let f: Intl.DateTimeFormat;
+  try {
+    f = new Intl.DateTimeFormat("en-US", { timeZone: tz, hourCycle: "h23",
+      year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit" });
+  } catch { return new Date(y, m, d, h, mi); }
+  const wanted = Date.UTC(y, m, d, h, mi);
+  const offsetAt = (t: number) => {
+    const parts = f.formatToParts(new Date(t));
+    const get = (type: string) => Number(parts.find((p) => p.type === type)?.value || "0");
+    return Date.UTC(get("year"), get("month") - 1, get("day"), get("hour") % 24, get("minute")) - Math.floor(t / 60000) * 60000;
+  };
+  const first = wanted - offsetAt(wanted);
+  return new Date(wanted - offsetAt(first));
 }
 
 /** The text to send with the link (same wording as the app) */

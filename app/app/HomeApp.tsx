@@ -317,7 +317,7 @@ function SignedIn({ user }: { user: User }) {
   }, [ownPets, coPets]);
   const petKey = pets.map((p) => p.id).join(",");
   // Same array until the pets change: a new one each minute reset the link maker's pet choice
-  const linkPets = useMemo(() => pets.filter((p) => !p.isDeceased).map((p) => ({ id: p.id, name: p.name })),
+  const linkPets = useMemo(() => pets.filter((p) => !p.isDeceased).map((p) => ({ id: p.id, name: p.name, tz: p.homeTimeZone })),
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [petKey, pets.map((p) => p.name).join("|")]);
 

@@ -38,26 +38,67 @@ export function newId(): string {
   return (globalThis.crypto?.randomUUID?.() || `${Date.now().toString(16)}-${Math.random().toString(16).slice(2)}`).toUpperCase();
 }
 
-/** "07:30" for a time input */
-export function timeInput(t: Stamp | Date | undefined): string {
-  const d = t instanceof Date ? t : toDate(t as Stamp);
-  return d ? `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}` : "";
+// --- the pet's home clock ----------------------------------------------------
+// Meal and dose times are read on the pet's home clock (pets/{id}.homeTimeZone)
+// by the app, the server and Today. The pet page and its editors used the
+// browser's (hand-check 19 finding 3: a New York browser showed an LA pet's
+// 7 AM breakfast as 10:00 AM and saved what was typed on New York's clock).
+// tz undefined: the browser's. (Here rather than imported from today.ts: this
+// file runs in node tests on its own.)
+type Wall = { y: number; m: number; d: number; h: number; mi: number };
+const wallFormats = new Map<string, Intl.DateTimeFormat>();
+export function wallIn(date: Date, tz?: string): Wall {
+  if (!tz) return { y: date.getFullYear(), m: date.getMonth(), d: date.getDate(), h: date.getHours(), mi: date.getMinutes() };
+  let f = wallFormats.get(tz);
+  if (!f) {
+    try {
+      f = new Intl.DateTimeFormat("en-US", { timeZone: tz, hourCycle: "h23",
+        year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit" });
+    } catch { return wallIn(date); }
+    wallFormats.set(tz, f);
+  }
+  const parts = f.formatToParts(date);
+  const get = (t: string) => Number(parts.find((p) => p.type === t)?.value || "0");
+  return { y: get("year"), m: get("month") - 1, d: get("day"), h: get("hour") % 24, mi: get("minute") };
+}
+function validTz(tz: string): boolean {
+  if (wallFormats.has(tz)) return true;
+  try { new Intl.DateTimeFormat("en-US", { timeZone: tz }); return true; } catch { return false; }
+}
+/** The instant that reads y-m-d h:mi in tz (m 0-based) */
+export function instantIn(y: number, m: number, d: number, h: number, mi: number, tz?: string): Date {
+  if (!tz || !validTz(tz)) return new Date(y, m, d, h, mi, 0, 0);
+  const wanted = Date.UTC(y, m, d, h, mi);
+  const offsetAt = (t: number) => {
+    const p = wallIn(new Date(t), tz);
+    return Date.UTC(p.y, p.m, p.d, p.h, p.mi) - Math.floor(t / 60000) * 60000;
+  };
+  const first = wanted - offsetAt(wanted);
+  return new Date(wanted - offsetAt(first));
 }
 
-/** A meal or dose time: the time of day in this browser's time zone. An existing
+/** "07:30" for a time input, on the pet's home clock */
+export function timeInput(t: Stamp | Date | undefined, tz?: string): string {
+  const d = t instanceof Date ? t : toDate(t as Stamp);
+  if (!d) return "";
+  const w = wallIn(d, tz);
+  return `${String(w.h).padStart(2, "0")}:${String(w.mi).padStart(2, "0")}`;
+}
+
+/** A meal or dose time: the time of day on the pet's home clock. An existing
  *  one keeps its date (the app counts a meal from the day it was set); a new one is today. */
-export function timeAt(hhmm: string, keepDateOf?: Stamp | Date, now = new Date()): Date | null {
+export function timeAt(hhmm: string, keepDateOf?: Stamp | Date, now = new Date(), tz?: string): Date | null {
   const m = /^(\d{1,2}):(\d{2})$/.exec(hhmm.trim());
   if (!m || Number(m[1]) > 23 || Number(m[2]) > 59) return null;
   const base = (keepDateOf instanceof Date ? keepDateOf : toDate(keepDateOf as Stamp)) || now;
-  const d = new Date(base);
-  d.setHours(Number(m[1]), Number(m[2]), 0, 0);
-  return d;
+  const w = wallIn(base, tz);
+  return instantIn(w.y, w.m, w.d, Number(m[1]), Number(m[2]), tz);
 }
 
-/** A calendar day as the app's "every N days" counts it */
-export function dayKey(d: Date): string {
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+/** A calendar day as the app's "every N days" counts it (the pet's home day) */
+export function dayKey(d: Date, tz?: string): string {
+  const w = wallIn(d, tz);
+  return `${w.y}-${String(w.m + 1).padStart(2, "0")}-${String(w.d).padStart(2, "0")}`;
 }
 
 // --- comparing saved values -------------------------------------------------

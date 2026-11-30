@@ -9,7 +9,7 @@ import { deleteField, doc, getDoc, setDoc, updateDoc } from "firebase/firestore"
 import { firebase } from "./firebase";
 import { repeatSummary, toDate, type MealRepeat } from "./today";
 import {
-  ChangedElsewhere, FREQUENCIES, dayKey, feedingChanges, medicationChanges, newId, newMedication, timeAt, timeInput, timesPerDay,
+  ChangedElsewhere, FREQUENCIES, dayKey, feedingChanges, instantIn, medicationChanges, newId, newMedication, timeAt, timeInput, timesPerDay,
   type FeedingInfo, type Meal, type Medication, type Schedule,
 } from "./care";
 
@@ -29,18 +29,18 @@ function errorText(e: unknown): string {
 
 type MealRow = { id: string; time: string; portion: string; notes: string; every: number; weekdays: number[]; start?: string; keepDateOf?: Meal["time"] };
 
-function rowsFrom(s: Schedule): MealRow[] {
+function rowsFrom(s: Schedule, tz?: string): MealRow[] {
   return [...(s?.scheduleItems || [])]
-    .sort((a, b) => timeInput(a.time).localeCompare(timeInput(b.time)))
+    .sort((a, b) => timeInput(a.time, tz).localeCompare(timeInput(b.time, tz)))
     .map((m) => {
       const r = (s?.mealDays?.[m.id] || null) as { weekdays?: number[]; every?: number; start?: string } | null;
       const weekdays = Array.isArray(r?.weekdays) ? r!.weekdays.filter((d) => Number.isInteger(d) && d >= 0 && d <= 6) : [];
       const every = weekdays.length ? 0 : Number.isInteger(r?.every) && r!.every! >= 2 && typeof r?.start === "string" ? r!.every! : 1;
-      return { id: m.id, time: timeInput(m.time), portion: m.portion || "", notes: m.notes || "", every, weekdays: weekdays.length ? weekdays : [1, 3, 5], start: r?.start, keepDateOf: m.time };
+      return { id: m.id, time: timeInput(m.time, tz), portion: m.portion || "", notes: m.notes || "", every, weekdays: weekdays.length ? weekdays : [1, 3, 5], start: r?.start, keepDateOf: m.time };
     });
 }
 
-function ruleFor(row: MealRow, before: MealRepeat): MealRepeat {
+function ruleFor(row: MealRow, before: MealRepeat, tz?: string): MealRepeat {
   if (row.every === 0) {
     const days = [...new Set(row.weekdays)].sort();
     return days.length && days.length < 7 ? { weekdays: days } : null;
@@ -48,16 +48,17 @@ function ruleFor(row: MealRow, before: MealRepeat): MealRepeat {
   if (row.every >= 2) {
     // Keep the day it counts from while the interval is unchanged
     const b = before as { every?: number; start?: string } | null | undefined;
-    return { every: row.every, start: b && b.every === row.every && b.start ? b.start : dayKey(new Date()) };
+    return { every: row.every, start: b && b.every === row.every && b.start ? b.start : dayKey(new Date(), tz) };
   }
   return null;
 }
 
-export function FeedingEditor({ petId, schedule, onDone }: { petId: string; schedule: Schedule; onDone: (msg: string) => void }) {
+/** tz: the pet's home zone; times are typed and shown on its clock (hand-check 19 finding 3) */
+export function FeedingEditor({ petId, schedule, onDone, tz }: { petId: string; schedule: Schedule; onDone: (msg: string) => void; tz?: string }) {
   const [opened] = useState<Schedule>(schedule);
   const [food, setFood] = useState(schedule?.feedingInfo?.foodName || "");
   const [portion, setPortion] = useState(schedule?.feedingInfo?.defaultPortion || "");
-  const [rows, setRows] = useState<MealRow[]>(rowsFrom(schedule));
+  const [rows, setRows] = useState<MealRow[]>(rowsFrom(schedule, tz));
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -74,11 +75,11 @@ export function FeedingEditor({ petId, schedule, onDone }: { petId: string; sche
       const info: FeedingInfo = { ...(opened?.feedingInfo || {}), foodName: food.trim(), defaultPortion: portion.trim() };
       const mealDays: Record<string, MealRepeat> = {};
       const meals: Meal[] = rows.map((r) => {
-        const rule = ruleFor(r, opened?.mealDays?.[r.id]);
+        const rule = ruleFor(r, opened?.mealDays?.[r.id], tz);
         if (rule) mealDays[r.id] = rule;
         const old = opened?.scheduleItems?.find((m) => m.id === r.id);
         // Unchanged time: the stored value as it was (same date), so it doesn't count as an edit
-        const time = old && timeInput(old.time) === r.time ? old.time : timeAt(r.time, r.keepDateOf)!;
+        const time = old && timeInput(old.time, tz) === r.time ? old.time : timeAt(r.time, r.keepDateOf, undefined, tz)!;
         return { id: r.id, time, portion: r.portion.trim(), ...(r.notes.trim() ? { notes: r.notes.trim() } : {}) };
       });
       // Read fresh before writing, to catch a change made since this opened
@@ -175,34 +176,31 @@ export function FeedingEditor({ petId, schedule, onDone }: { petId: string; sche
 
 type MedForm = { name: string; dosage: string; frequency: string; times: string[]; start: string; end: string; notes: string };
 
-function dateInput(t: Medication["startDate"]): string {
+function dateInput(t: Medication["startDate"], tz?: string): string {
   const d = toDate(t as never);
-  return d ? dayKey(d) : "";
+  return d ? dayKey(d, tz) : "";
 }
-function dayAtNoon(key: string): Date | null {
+function dayAtHour(key: string, hour: number, tz?: string): Date | null {
   const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(key);
-  return m ? new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]), 12) : null;
+  return m ? instantIn(Number(m[1]), Number(m[2]) - 1, Number(m[3]), hour, 0, tz) : null;
 }
-/** Start of the day, as the app saves a start date (it compares whole days) */
-function dayStart(key: string): Date | null {
-  const d = dayAtNoon(key);
-  if (d) d.setHours(0, 0, 0, 0);
-  return d;
-}
+const dayAtNoon = (key: string, tz?: string) => dayAtHour(key, 12, tz);
+/** Start of the day, as the app saves a start date (it compares whole days, on the pet's home calendar) */
+const dayStart = (key: string, tz?: string) => dayAtHour(key, 0, tz);
 
-export function MedicationEditor({ petId, med, onDone }: { petId: string; med: Medication | null; onDone: (msg: string) => void }) {
+export function MedicationEditor({ petId, med, onDone, tz }: { petId: string; med: Medication | null; onDone: (msg: string) => void; tz?: string }) {
   const [opened] = useState<Medication | null>(med);
   const [form, setForm] = useState<MedForm>(() => ({
     name: med?.medicationName || "", dosage: med?.dosage || "", frequency: med?.frequency || "Daily",
-    times: (med?.scheduledTimes || []).map((t) => timeInput(t as never)).filter(Boolean),
-    start: med ? dateInput(med.startDate) : dayKey(new Date()), end: med?.endDate ? dateInput(med.endDate) : "", notes: med?.notes || "",
+    times: (med?.scheduledTimes || []).map((t) => timeInput(t as never, tz)).filter(Boolean),
+    start: med ? dateInput(med.startDate, tz) : dayKey(new Date(), tz), end: med?.endDate ? dateInput(med.endDate, tz) : "", notes: med?.notes || "",
   }));
   if (form.times.length === 0) form.times = ["08:00"];
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const set = (change: Partial<MedForm>) => setForm((f) => ({ ...f, ...change }));
-  const valid = form.name.trim() !== "" && form.times.every((t) => timeAt(t)) && !!dayStart(form.start)
-    && (!form.end || (!!dayStart(form.end) && form.end >= form.start));
+  const valid = form.name.trim() !== "" && form.times.every((t) => timeAt(t)) && !!dayStart(form.start, tz)
+    && (!form.end || (!!dayStart(form.end, tz) && form.end >= form.start));
 
   function setFrequency(f: string) {
     // Twice / three times a day: offer that many times
@@ -221,10 +219,10 @@ export function MedicationEditor({ petId, med, onDone }: { petId: string; med: M
       const { db } = firebase();
       const times = form.times.map((t, i) => {
         const old = opened?.scheduledTimes?.[i];
-        return old && timeInput(old as never) === t ? old : timeAt(t, old as never)!;
+        return old && timeInput(old as never, tz) === t ? old : timeAt(t, old as never, undefined, tz)!;
       });
-      const startOld = opened && dateInput(opened.startDate) === form.start ? opened.startDate : dayStart(form.start)!;
-      const endOld = opened?.endDate && dateInput(opened.endDate) === form.end ? opened.endDate : form.end ? dayAtNoon(form.end) : null;
+      const startOld = opened && dateInput(opened.startDate, tz) === form.start ? opened.startDate : dayStart(form.start, tz)!;
+      const endOld = opened?.endDate && dateInput(opened.endDate, tz) === form.end ? opened.endDate : form.end ? dayAtNoon(form.end, tz) : null;
       const mine: Omit<Medication, "id"> = {
         medicationName: form.name.trim(), dosage: form.dosage.trim(), frequency: form.frequency, scheduledTimes: times,
         startDate: startOld, endDate: endOld, notes: form.notes.trim(), isActive: stop ? false : (opened?.isActive !== false),
@@ -310,8 +308,8 @@ export function MedicationEditor({ petId, med, onDone }: { petId: string; med: M
 
 // MARK: - The card on the pet's page
 
-export default function CareEditor({ petId, petName, schedule, meds }: {
-  petId: string; petName: string; schedule: Schedule; meds: Medication[];
+export default function CareEditor({ petId, petName, schedule, meds, timeZone }: {
+  petId: string; petName: string; schedule: Schedule; meds: Medication[]; timeZone?: string;
 }) {
   const [mode, setMode] = useState<null | "feeding" | { med: Medication | null }>(null);
   const [done, setDone] = useState<string | null>(null);
@@ -335,8 +333,8 @@ export default function CareEditor({ petId, petName, schedule, meds }: {
         </div>
       )}
       {done && mode === null && <p className="font-inter mt-3" style={{ fontSize: "15px", color: "var(--success-green)" }} role="status">✓ {done}</p>}
-      {mode === "feeding" && <FeedingEditor petId={petId} schedule={schedule} onDone={finish} />}
-      {mode !== null && mode !== "feeding" && <MedicationEditor petId={petId} med={mode.med} onDone={finish} />}
+      {mode === "feeding" && <FeedingEditor petId={petId} schedule={schedule} onDone={finish} tz={timeZone} />}
+      {mode !== null && mode !== "feeding" && <MedicationEditor petId={petId} med={mode.med} onDone={finish} tz={timeZone} />}
       {mode === null && (schedule?.scheduleItems || []).some((m) => repeatSummary(schedule?.mealDays?.[m.id])) && (
         <p className="font-inter mt-3 text-(--slate-gray)" style={{ fontSize: "14px" }}>
           Meals that aren&apos;t every day need the latest PetBindr iPhone app to show the right days there.

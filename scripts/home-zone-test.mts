@@ -85,5 +85,14 @@ check("Tokyo inputs differ for the same moment", wallInputs(NINE_AM_LA, "Asia/To
 check("bad input: null", fromWallInputs("2026-12", "09:00", LA) === null && fromWallInputs("2026-12-01", "9am", LA) === null);
 check("shown on the home clock", fmtDayTime(NINE_AM_LA, LA).endsWith("9:00 AM") && fmtDayTime(NINE_AM_LA, "Asia/Tokyo").endsWith("2:00 AM"));
 
+// Sitter link dates on the pets' home clock (hand-check 19 finding 4): this
+// Tokyo browser's link for an LA pet ends at 11:59 PM LA on the last day
+const { dayAt } = await import("../app/app/links.ts");
+check("link's last day ends 11:59 PM at home", dayAt("2026-12-03", 23, 59, LA)?.toISOString() === "2026-12-04T07:59:00.000Z");
+check("link's first day starts midnight at home", dayAt("2026-12-01", 0, 0, LA)?.toISOString() === "2026-12-01T08:00:00.000Z");
+check("summer time too (PDT)", dayAt("2026-07-04", 23, 59, LA)?.toISOString() === "2026-07-05T06:59:00.000Z");
+check("no zone: the browser's (Tokyo)", dayAt("2026-12-03", 23, 59)?.toISOString() === "2026-12-03T14:59:00.000Z");
+check("a bad zone falls back to the browser's", dayAt("2026-12-03", 23, 59, "Nowhere/Here")?.toISOString() === "2026-12-03T14:59:00.000Z");
+
 console.log(`\n${ok} ok, ${bad} wrong`);
 process.exit(bad ? 1 : 0);
