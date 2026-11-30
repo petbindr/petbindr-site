@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { track } from "@vercel/analytics";
+import { loadQueue, shouldAutoRefresh } from "./loadQueue";
 import { glucoseUnitFor, glucoseText, parseGlucose, unitLabel, type GlucoseUnit } from "./glucose";
 
 // Cloud Functions base (override for local testing against the emulator)
@@ -140,22 +141,17 @@ export default function SitterLinkView() {
   const [data, setData] = useState<LinkData | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [lastLoaded, setLastLoaded] = useState<number | null>(null);
-  const loading = useRef(false);
-  const again = useRef(false);
   const havePhotos = useRef(false);
 
-  // One load at a time. A load asked for meanwhile (a check-off just saved) runs
-  // right after, so a reply read before the save can't put "Done" back to not done
-  // (it was dropped, and the red "give it now" came back for a dose just given).
-  // Photos come once; refreshes keep them (they were re-sent every 5 minutes).
-  const load = useCallback(async (link: string) => {
-    if (loading.current) { again.current = true; return; }
-    loading.current = true;
-    try {
-      do {
-        again.current = false;
+  // One load at a time (loadQueue). Photos come once; refreshes keep them (they
+  // were re-sent every 5 minutes). One queue per link (the hash is read once).
+  const queues = useRef(new Map<string, (refresh?: boolean) => Promise<void>>());
+  const load = useCallback((link: string, refresh = false) => {
+    let queue = queues.current.get(link);
+    if (!queue) {
+      queue = loadQueue(async (isOpen) => {
         try {
-          const fresh = await callFunction<LinkData>("getSitterLink", { link, v: 2, photos: !havePhotos.current });
+          const fresh = await callFunction<LinkData>("getSitterLink", { link, v: 2, photos: !havePhotos.current, refresh: !isOpen });
           setData((prev) => {
             if (fresh.state !== "active" || !havePhotos.current || !prev || prev.state !== "active") return fresh;
             const before = new Map(prev.pets.map((p) => [p.id, p]));
@@ -169,10 +165,10 @@ export default function SitterLinkView() {
         } catch (e) {
           setLoadError((e as Error).message);
         }
-      } while (again.current);
-    } finally {
-      loading.current = false;
+      });
+      queues.current.set(link, queue);
     }
+    return queue(refresh);
   }, []);
 
   useEffect(() => {
@@ -185,10 +181,12 @@ export default function SitterLinkView() {
       return;
     }
     load(link);
-    // Coming back to the page later: show what's been done since
+    // Coming back to the page later: show what's been done since (an open)
     const onVisible = () => document.visibilityState === "visible" && load(link);
     document.addEventListener("visibilitychange", onVisible);
-    const timer = setInterval(() => load(link), REFRESH_MS);
+    // Not while the page is hidden (a tab left open in the background reloaded
+    // every 5 minutes all day); coming back to it loads at once (above)
+    const timer = setInterval(() => shouldAutoRefresh(document.visibilityState) && load(link, true), REFRESH_MS);
     return () => {
       document.removeEventListener("visibilitychange", onVisible);
       clearInterval(timer);
@@ -246,10 +244,10 @@ export default function SitterLinkView() {
         <p className="font-inter text-center rounded-xl p-2 mb-3" role="status"
           style={{ fontSize: "0.875rem", background: "var(--tone-warn-bg, #FFF4E5)", color: "var(--tone-warn-text, #7A4A00)" }}>
           Couldn&rsquo;t refresh{lastLoaded ? `, showing what was here at ${new Intl.DateTimeFormat("en-US", { hour: "numeric", minute: "2-digit" }).format(lastLoaded)}` : ""}.{" "}
-          <button className="underline" onClick={() => token && load(token)}>Try again</button>
+          <button className="underline" onClick={() => token && load(token, true)}>Try again</button>
         </p>
       )}
-      <ActiveLink data={data} token={token!} onChanged={() => token && load(token)} />
+      <ActiveLink data={data} token={token!} onChanged={() => token && load(token, true)} />
     </>
   );
 }

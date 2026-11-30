@@ -328,11 +328,16 @@ function SignedIn({ user }: { user: User }) {
   ];
   const taskKey = taskPets.map((p) => `${p.id}:${p.feeding ? 1 : 0}${p.meds ? 1 : 0}`).join(",");
 
-  // Each pet's schedules and the last two days of check-offs, live
+  // Each pet's schedules and the last two days of check-offs, live. Moved on at
+  // midnight (dayKey): `since` stayed at the page's first day, so a tab left open
+  // for a week listened to a week of logs (2026-11-29 review).
+  const dayKey = startOfDay(now).getTime();
   useEffect(() => {
-    const since = Timestamp.fromDate(new Date(startOfDay(new Date()).getTime() - 86400000));
+    const since = Timestamp.fromDate(new Date(dayKey - 86400000));
     const stops: (() => void)[] = [];
-    setDays({});
+    // Keep what's shown for pets still here (no blank Today at midnight); drop the rest
+    const ids = new Set(taskPets.map((p) => p.id));
+    setDays((d) => Object.fromEntries(Object.entries(d).filter(([id]) => ids.has(id))));
     for (const pet of taskPets) {
       const set = (patch: Partial<PetDay>) =>
         setDays((d) => ({ ...d, [pet.id]: { ...d[pet.id], petId: pet.id, petName: pet.name, ...patch } }));
@@ -352,7 +357,7 @@ function SignedIn({ user }: { user: User }) {
     }
     return () => stops.forEach((s) => s());
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [db, taskKey]);
+  }, [db, taskKey, dayKey]);
 
   // Names for doses (the log keeps only the user's ID)
   const doseUserIds = Object.values(days).flatMap((d) => (d.medicationLogs || []).map((l) => l.givenBy || l.ownerId || "")).filter(Boolean);

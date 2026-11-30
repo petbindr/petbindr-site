@@ -56,7 +56,8 @@ export default function SitterLinkMaker({ uid, pets }: { uid: string; pets: PetL
   // Links you've made that are still on
   useEffect(() => {
     const { db } = firebase();
-    return onSnapshot(query(collection(db, "petShares"), where("ownerId", "==", uid), where("shareType", "==", "link")), (s) => {
+    return onSnapshot(query(collection(db, "petShares"), where("ownerId", "==", uid), where("shareType", "==", "link"), where("status", "==", "active")), (s) => {
+      // Only the ones still on (it listened to every link ever made; 2026-11-29 review)
       const byLink = new Map<string, LinkRow>();
       for (const d of s.docs) {
         const x = d.data();
