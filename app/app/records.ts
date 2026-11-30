@@ -143,10 +143,12 @@ export function reminderDoc(uid: string, petId: string, f: ReminderForm, id = cr
       id, ownerId: uid, petId,
       // Always there: the other owners' query asks for private == false
       private: f.private === true,
-      title: f.title.trim().slice(0, 200),
+      // A next copy keeps the title exactly (review 2026-12-02 #3: the rules
+      // match it with the one it follows, and the app saves stray spaces)
+      title: rolledFrom ? f.title.slice(0, 200) : f.title.trim().slice(0, 200),
       date: Timestamp.fromDate(f.date),
       category: (REMINDER_CATEGORIES as readonly string[]).includes(f.category) ? f.category : "Custom",
-      notes: f.notes.trim().slice(0, 5000),
+      notes: rolledFrom ? f.notes.slice(0, 5000) : f.notes.trim().slice(0, 5000),
       isCompleted: false,
       isRecurring: !!f.repeatDays,
       ...(f.repeatDays ? { recurringFrequencyDays: f.repeatDays } : {}),
@@ -167,29 +169,6 @@ export function reminderChanges(opened: ReminderForm, edited: ReminderForm): Rec
     out.recurringFrequencyDays = edited.repeatDays || null;
   }
   return out;
-}
-
-/** The app's CalendarStore.nextOccurrence: months for 30/60/90/180/365, else days;
- * counted from the original date, always after now */
-export function nextOccurrence(date: Date, days: number, now = new Date()): Date {
-  const months: Record<number, number> = { 30: 1, 60: 2, 90: 3, 180: 6, 365: 12 };
-  const at = (count: number) => {
-    const d = new Date(date);
-    if (months[days]) {
-      const day = d.getDate();
-      d.setDate(1);
-      d.setMonth(d.getMonth() + months[days] * count);
-      const last = new Date(d.getFullYear(), d.getMonth() + 1, 0).getDate();
-      d.setDate(Math.min(day, last)); // Jan 31 + 1 month = Feb 28, like Calendar
-      return d;
-    }
-    d.setDate(d.getDate() + Math.max(days, 1) * count);
-    return d;
-  };
-  let count = 1;
-  let next = at(count);
-  while (next <= now && count < 5000) next = at(++count);
-  return next;
 }
 
 /** The app's CalendarStore.nextReminderId: the next one's ID comes from this one's,

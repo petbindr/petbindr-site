@@ -10,16 +10,16 @@
 // Edits save only the fields changed, so a change made in the app meanwhile
 // isn't put back (as the app's FieldMerge does).
 import { useEffect, useState } from "react";
-import { collection, deleteDoc, doc, getDoc, onSnapshot, query, setDoc, updateDoc, where, writeBatch } from "firebase/firestore";
+import { collection, deleteDoc, doc, getDoc, onSnapshot, query, runTransaction, setDoc, updateDoc, where } from "firebase/firestore";
 import { firebase } from "./firebase";
 import {
-  vaccineDoc, vaccineChanges, allergyDoc, allergyChanges, reminderDoc, reminderChanges, nextOccurrence, nextReminderId, dayFromInput,
+  vaccineDoc, vaccineChanges, allergyDoc, allergyChanges, reminderDoc, reminderChanges, nextReminderId, dayFromInput,
   canDeleteReminder, mergeReminders,
   ALLERGY_CATEGORIES, ALLERGY_SEVERITIES, REMINDER_CATEGORIES, REMINDER_REPEATS,
   type VaccineForm, type AllergyForm, type ReminderForm,
 } from "./records";
 import { toDate, fmtDay, type HealthRecord } from "./health";
-import { fmtDayTime, wallInputs, fromWallInputs } from "./today";
+import { fmtDayTime, wallInputs, fromWallInputs, nextOccurrence } from "./today";
 
 const input = "w-full rounded-lg px-3 py-2 font-inter text-(--charcoal)";
 const inputStyle = { border: "1px solid var(--mist-gray)", background: "var(--input-bg, white)", fontSize: "16px" };
@@ -412,25 +412,27 @@ export function RemindersEditor({ petId, uid, petName, petOwnerId, timeZone }: {
   }
 
   // As the app's completeReminder: a repeating one makes its next one (same ID
-  // the app would give, so it's made once whichever checks it off)
+  // the app would give, so it's made once whichever checks it off). In a
+  // transaction that reads the next one first (review 2026-12-02 #7): only
+  // open reminders are listed here, so a next copy someone already checked off
+  // wasn't seen, and saving it whole opened it again.
   async function complete(r: ReminderDoc) {
     setError(null); setDone(null);
     try {
       const { db } = firebase();
-      const batch = writeBatch(db);
-      batch.update(doc(db, `customReminders/${r.id}`), { isCompleted: true });
-      if (r.isRecurring && r.recurringFrequencyDays && r.date) {
-        const nextId = await nextReminderId(r.id);
-        if (!reminders.some((x) => x.id === nextId)) {
-          // Still its maker's (and private if theirs was), whoever checks it off
-          const next = reminderDoc(r.ownerId || uid, petId, {
-            title: r.title || "", date: nextOccurrence(r.date.toDate(), r.recurringFrequencyDays), category: r.category || "Custom",
-            notes: r.notes || "", repeatDays: r.recurringFrequencyDays, private: r.private === true,
-          }, nextId, r.id);
-          batch.set(doc(db, `customReminders/${next.id}`), next.data);
-        }
-      }
-      await batch.commit();
+      const nextId = r.isRecurring && r.recurringFrequencyDays && r.date ? await nextReminderId(r.id) : null;
+      // Still its maker's (and private if theirs was), whoever checks it off;
+      // its date on the pet's home calendar (#11)
+      const next = nextId ? reminderDoc(r.ownerId || uid, petId, {
+        title: r.title || "", date: nextOccurrence(r.date!.toDate(), r.recurringFrequencyDays!, new Date(), timeZone),
+        category: r.category || "Custom", notes: r.notes || "", repeatDays: r.recurringFrequencyDays!, private: r.private === true,
+      }, nextId, r.id) : null;
+      await runTransaction(db, async (tx) => {
+        const nextRef = next ? doc(db, `customReminders/${next.id}`) : null;
+        const there = nextRef ? (await tx.get(nextRef)).exists() : true;
+        tx.update(doc(db, `customReminders/${r.id}`), { isCompleted: true });
+        if (nextRef && next && !there) tx.set(nextRef, next.data);
+      });
       setDone(`${r.title} done.`);
     } catch { setError(SAVE_ERROR); }
   }

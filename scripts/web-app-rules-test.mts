@@ -9,13 +9,13 @@ import { initializeApp } from "firebase/app";
 import { getAuth, connectAuthEmulator, createUserWithEmailAndPassword } from "firebase/auth";
 import {
   getFirestore, connectFirestoreEmulator, doc, setDoc, getDoc, getDocs, updateDoc, deleteDoc, deleteField,
-  collection, query, where, serverTimestamp, orderBy, limit, disableNetwork, enableNetwork, writeBatch,
+  collection, query, where, serverTimestamp, orderBy, limit, disableNetwork, enableNetwork, writeBatch, runTransaction,
 } from "firebase/firestore";
-import { feedingLogDoc, medicationLogDoc, doseLogId, tasksFor, doseChangeFields } from "../app/app/today.ts";
+import { feedingLogDoc, medicationLogDoc, doseLogId, tasksFor, doseChangeFields, nextOccurrence } from "../app/app/today.ts";
 import { undoOwnDose, undoOwnMeal, setOwnMealAmount, DOSE_KEPT, MEAL_KEPT } from "../app/app/undo.ts";
 import {
   healthRecordDoc, dayFromInput, vaccineDoc, vaccineChanges, allergyDoc, allergyChanges, reminderDoc, reminderChanges,
-  nextOccurrence, nextReminderId, canDeleteReminder, mergeReminders,
+  nextReminderId, canDeleteReminder, mergeReminders,
 } from "../app/app/records.ts";
 import { dayAt, linkMessage } from "../app/app/links.ts";
 import { feedingChanges, medicationChanges, newMedication, timeAt } from "../app/app/care.ts";
@@ -178,14 +178,30 @@ const ownersNext = reminderDoc("owner", "rex", { title: "Mine", date: nextOccurr
 check("the next one names the one it follows (rules, review 2026-12-01 #10)", ownersNext.data.rolledFrom === "owners");
 await denied("co-owner can't make one in the owner's name without it",
   setDoc(doc(db, "customReminders/noFrom"), reminderDoc("owner", "rex", { title: "Mine", date: nextOccurrence(rmWhen, 30), category: "Custom", notes: "", repeatDays: 30, private: false }, "noFrom").data));
-const doneBatch = writeBatch(db);
-doneBatch.update(doc(db, "customReminders/owners"), { isCompleted: true });
-doneBatch.set(doc(db, `customReminders/${ownersNextId}`), ownersNext.data);
-await doneBatch.commit();
+// As HealthEditors' complete (review 2026-12-02 #7): a transaction that reads the next one first
+const completeLikeWeb = (id: string, next: { id: string; data: Record<string, unknown> }) => runTransaction(db, async (tx) => {
+  const nextRef = doc(db, `customReminders/${next.id}`);
+  const there = (await tx.get(nextRef)).exists();
+  tx.update(doc(db, `customReminders/${id}`), { isCompleted: true });
+  if (!there) tx.set(nextRef, next.data);
+});
+await completeLikeWeb("owners", ownersNext);
 check("co-owner checks off the owner's reminder; the next is still the owner's",
   (await admin.doc("customReminders/owners").get()).get("isCompleted") === true &&
   (await admin.doc(`customReminders/${ownersNextId}`).get()).get("ownerId") === "owner");
 await denied("co-owner can't delete the owner's reminder", deleteDoc(doc(db, "customReminders/owners")));
+// Undone on the web and checked off again, while the owner had already ticked the next one: it stays ticked
+await admin.doc(`customReminders/${ownersNextId}`).update({ isCompleted: true });
+await admin.doc("customReminders/owners").update({ isCompleted: false });
+await completeLikeWeb("owners", ownersNext);
+check("checking off again doesn't reopen a next copy someone ticked (#7)",
+  (await admin.doc(`customReminders/${ownersNextId}`).get()).get("isCompleted") === true);
+// The app saves titles as typed: the next copy keeps them exactly, or the rules' title match refuses it (#3)
+await admin.doc("customReminders/spaced").set({ id: "spaced", ownerId: "owner", petId: "rex", title: " Flea  ", date: rmWhen, category: "Custom", notes: " n ", isCompleted: false, isRecurring: true, recurringFrequencyDays: 30, private: false });
+const spacedNext = reminderDoc("owner", "rex", { title: " Flea  ", date: nextOccurrence(rmWhen, 30), category: "Custom", notes: " n ", repeatDays: 30, private: false }, await nextReminderId("spaced"), "spaced");
+check("a next copy keeps the title as saved", spacedNext.data.title === " Flea  ");
+await completeLikeWeb("spaced", spacedNext);
+check("…so a co-owner's web check-off of it makes the next copy", (await admin.doc(`customReminders/${spacedNext.id}`).get()).exists);
 check("who may delete: maker yes, co-owner no, pet's owner yes, not a private one",
   canDeleteReminder({ ownerId: uid }, uid, "owner") && !canDeleteReminder({ ownerId: "owner" }, uid, "owner") &&
   canDeleteReminder({ ownerId: uid }, "owner", "owner") && !canDeleteReminder({ ownerId: uid, private: true }, "owner", "owner"));
@@ -199,6 +215,13 @@ check("next reminder ID matches the app's", (await nextReminderId("ABC-123")) ==
 const jan31 = new Date(2026, 0, 31, 9);
 check("monthly from Jan 31 goes to Feb 28, then Mar 31", nextOccurrence(jan31, 30, new Date(2026, 0, 31, 10)).getDate() === 28 &&
   nextOccurrence(jan31, 30, new Date(2026, 1, 28, 10)).getMonth() === 2 && nextOccurrence(jan31, 30, new Date(2026, 1, 28, 10)).getDate() === 31);
+// On the pet's home calendar (review 2026-12-02 #11): Denver pet, monthly, 11 PM Denver on Jan 31 = Feb 1 in UTC/New York
+const den = new Date("2026-02-01T06:00:00Z"); // Jan 31, 11:00 PM Denver
+const denNext = nextOccurrence(den, 30, new Date("2026-02-01T07:00:00Z"), "America/Denver");
+check("monthly in the pet's zone: Jan 31 11 PM Denver → Feb 28 11 PM Denver", denNext.toISOString() === "2026-03-01T06:00:00.000Z");
+check("daily across the spring clock change keeps 9 AM Denver",
+  nextOccurrence(new Date("2026-03-07T16:00:00Z"), 1, new Date("2026-03-07T17:00:00Z"), "America/Denver").toISOString() === "2026-03-08T15:00:00.000Z");
+check("keeps the seconds (same date as the app's)", nextOccurrence(new Date("2026-01-05T16:00:42.500Z"), 7, new Date("2026-01-05T17:00:00Z"), "America/Denver").toISOString() === "2026-01-12T16:00:42.500Z");
 check("weekly checked off late lands in the future", nextOccurrence(new Date(2026, 0, 1, 9), 7, new Date(2026, 0, 20, 12)).getDate() === 22);
 
 // Sitter links from the website (SitterLinkMaker): her links, and turning one off

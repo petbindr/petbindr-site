@@ -71,6 +71,34 @@ export function dateIn(y: number, m: number, d: number, h: number, mi: number, t
   return new Date(wanted - offsetAt(first));
 }
 
+/** The app's CalendarStore.nextOccurrence: months for 30/60/90/180/365, else days;
+ * counted from the original date, always after now. On the pet's home calendar
+ * (`tz`; review 2026-12-02 #11): a monthly reminder for a Denver pet stays on its
+ * Denver date in a Los Angeles browser, and the app and the web make the same
+ * next copy (same ID either way). Without `tz`, the browser's. */
+export function nextOccurrence(date: Date, days: number, now = new Date(), tz?: string): Date {
+  const months: Record<number, number> = { 30: 1, 60: 2, 90: 3, 180: 6, 365: 12 };
+  const p = partsIn(date, tz);
+  const extra = ((date.getTime() % 60000) + 60000) % 60000; // seconds (whole-minute offsets)
+  const at = (count: number) => {
+    let y = p.y, m = p.m, d = p.d;
+    if (months[days]) {
+      m += months[days] * count;
+      y += Math.floor(m / 12); m = ((m % 12) + 12) % 12;
+      const last = new Date(Date.UTC(y, m + 1, 0)).getUTCDate();
+      d = Math.min(d, last); // Jan 31 + 1 month = Feb 28, like Calendar
+    } else {
+      const shifted = new Date(Date.UTC(y, m, d + Math.max(days, 1) * count));
+      y = shifted.getUTCFullYear(); m = shifted.getUTCMonth(); d = shifted.getUTCDate();
+    }
+    return new Date(dateIn(y, m, d, p.h, p.mi, tz).getTime() + extra);
+  };
+  let count = 1;
+  let next = at(count);
+  while (next <= now && count < 5000) next = at(++count);
+  return next;
+}
+
 /** "Los Angeles time" while this browser is in another zone than the pets' home
  *  (the same offset now counts as the same), else null */
 export function awayLabel(zones: (string | undefined)[], now: Date, browserZone?: string): string | null {
