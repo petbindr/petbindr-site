@@ -9,13 +9,13 @@ import { initializeApp } from "firebase/app";
 import { getAuth, connectAuthEmulator, createUserWithEmailAndPassword } from "firebase/auth";
 import {
   getFirestore, connectFirestoreEmulator, doc, setDoc, getDoc, getDocs, updateDoc, deleteDoc, deleteField,
-  collection, query, where, serverTimestamp, orderBy, limit, disableNetwork, enableNetwork,
+  collection, query, where, serverTimestamp, orderBy, limit, disableNetwork, enableNetwork, writeBatch,
 } from "firebase/firestore";
 import { feedingLogDoc, medicationLogDoc, doseLogId, tasksFor, doseChangeFields } from "../app/app/today.ts";
 import { undoOwnDose, undoOwnMeal, setOwnMealAmount, DOSE_KEPT, MEAL_KEPT } from "../app/app/undo.ts";
 import {
   healthRecordDoc, dayFromInput, vaccineDoc, vaccineChanges, allergyDoc, allergyChanges, reminderDoc, reminderChanges,
-  nextOccurrence, nextReminderId,
+  nextOccurrence, nextReminderId, canDeleteReminder, mergeReminders,
 } from "../app/app/records.ts";
 import { dayAt, linkMessage } from "../app/app/links.ts";
 import { feedingChanges, medicationChanges, newMedication, timeAt } from "../app/app/care.ts";
@@ -144,7 +144,8 @@ const rm = reminderDoc(uid, "rex", { title: "Flea dose", date: rmWhen, category:
 await setDoc(doc(db, `customReminders/${rm.id}`), rm.data);
 const savedRm = (await getDoc(doc(db, `customReminders/${rm.id}`))).data();
 check("co-owner adds a repeating reminder in the app's shape",
-  ["id", "ownerId", "petId", "title", "date", "category", "notes", "isCompleted", "isRecurring"].every((k) => k in (savedRm || {})) &&
+  ["id", "ownerId", "petId", "private", "title", "date", "category", "notes", "isCompleted", "isRecurring"].every((k) => k in (savedRm || {})) &&
+  savedRm?.private === false &&
   savedRm?.ownerId === uid && savedRm?.isRecurring === true && savedRm?.recurringFrequencyDays === 30 && savedRm?.isCompleted === false);
 const rmOpened = { title: "Flea dose", date: rmWhen, category: "Medication", notes: "", repeatDays: 30 };
 await updateDoc(doc(db, `customReminders/${rm.id}`), reminderChanges(rmOpened, { ...rmOpened, repeatDays: null }));
@@ -152,9 +153,34 @@ const noRepeat = (await getDoc(doc(db, `customReminders/${rm.id}`))).data();
 check("turning repeat off clears both fields", noRepeat?.isRecurring === false && noRepeat?.recurringFrequencyDays === null);
 check("her reminders list (the app's query) finds it",
   (await getDocs(query(collection(db, "customReminders"), where("ownerId", "==", uid)))).docs.some((d) => d.id === rm.id));
-await denied("can't make a reminder for someone else", setDoc(doc(db, "customReminders/someone"), { ...rm.data, id: "someone", ownerId: "owner" }));
-await admin.doc("customReminders/owners").set({ id: "owners", ownerId: "owner", petId: "rex", title: "Mine", date: rmWhen, category: "Custom", notes: "", isCompleted: false, isRecurring: false });
-await denied("can't read the owner's own reminders", getDoc(doc(db, "customReminders/owners")));
+await denied("can't make a one-off reminder in someone else's name", setDoc(doc(db, "customReminders/someone"), { ...rm.data, id: "someone", ownerId: "owner", isRecurring: false }));
+await denied("can't make one in a stranger's name", setDoc(doc(db, "customReminders/someone"), { ...rm.data, id: "someone", ownerId: "stranger" }));
+// Fresh list 16 R1: the owner's reminders for the pet are shared with her, unless private
+await admin.doc("customReminders/owners").set({ id: "owners", ownerId: "owner", petId: "rex", title: "Mine", date: rmWhen, category: "Custom", notes: "", isCompleted: false, isRecurring: true, recurringFrequencyDays: 30, private: false });
+await admin.doc("customReminders/ownersPrivate").set({ id: "ownersPrivate", ownerId: "owner", petId: "rex", title: "Secret", date: rmWhen, category: "Custom", notes: "", isCompleted: false, isRecurring: false, private: true });
+check("co-owner reads the owner's shared reminder", (await getDoc(doc(db, "customReminders/owners"))).exists());
+await denied("can't read the owner's private reminder", getDoc(doc(db, "customReminders/ownersPrivate")));
+const sharedIds = (await getDocs(query(collection(db, "customReminders"), where("petId", "==", "rex"), where("private", "==", false)))).docs.map((d) => d.id);
+check("the pet's shared list (the web editor's query) has the owner's and hers, not the private one",
+  sharedIds.includes("owners") && sharedIds.includes(rm.id) && !sharedIds.includes("ownersPrivate"));
+await denied("can't make the owner's reminder private", updateDoc(doc(db, "customReminders/owners"), { private: true }));
+// Checking off the owner's repeating reminder: the next one stays the owner's (as HealthEditors' complete)
+const ownersNextId = await nextReminderId("owners");
+const ownersNext = reminderDoc("owner", "rex", { title: "Mine", date: nextOccurrence(rmWhen, 30), category: "Custom", notes: "", repeatDays: 30, private: false }, ownersNextId);
+const doneBatch = writeBatch(db);
+doneBatch.update(doc(db, "customReminders/owners"), { isCompleted: true });
+doneBatch.set(doc(db, `customReminders/${ownersNextId}`), ownersNext.data);
+await doneBatch.commit();
+check("co-owner checks off the owner's reminder; the next is still the owner's",
+  (await admin.doc("customReminders/owners").get()).get("isCompleted") === true &&
+  (await admin.doc(`customReminders/${ownersNextId}`).get()).get("ownerId") === "owner");
+await denied("co-owner can't delete the owner's reminder", deleteDoc(doc(db, "customReminders/owners")));
+check("who may delete: maker yes, co-owner no, pet's owner yes, not a private one",
+  canDeleteReminder({ ownerId: uid }, uid, "owner") && !canDeleteReminder({ ownerId: "owner" }, uid, "owner") &&
+  canDeleteReminder({ ownerId: uid }, "owner", "owner") && !canDeleteReminder({ ownerId: uid, private: true }, "owner", "owner"));
+check("merge lists each reminder once, mine first",
+  JSON.stringify(mergeReminders([{ id: "a", v: 1 }], [{ id: "a", v: 2 }, { id: "b", v: 3 }])) === JSON.stringify([{ id: "a", v: 1 }, { id: "b", v: 3 }]));
+check("making one private is an edit of that field", JSON.stringify(reminderChanges(rmOpened, { ...rmOpened, private: true })) === JSON.stringify({ private: true }));
 await deleteDoc(doc(db, `customReminders/${rm.id}`));
 check("co-owner deletes her reminder", !(await admin.doc(`customReminders/${rm.id}`).get()).exists);
 // Same next ID and date as the app (CalendarStore.nextReminderId / nextOccurrence)

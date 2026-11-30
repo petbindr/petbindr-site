@@ -3,16 +3,18 @@
 // Vaccines, allergies and reminders on petbindr.com/app for owners and
 // co-owners (2026-11-24, review #14: web parity for Android co-owners). Written
 // in the iPhone app's shapes (records.ts), so they show in the app, its
-// calendar, the Full Record and the Health Summary. The Firestore rules already
-// let owners and co-owners write pets/{petId}/healthRecords and allergies, and
-// anyone their own customReminders (scripts/web-app-rules-test.mts checks it).
+// calendar, the Full Record and the Health Summary. The Firestore rules let
+// owners and co-owners write pets/{petId}/healthRecords and allergies, and
+// the pet's reminders (shared ones; private ones only their maker), as
+// scripts/web-app-rules-test.mts checks.
 // Edits save only the fields changed, so a change made in the app meanwhile
 // isn't put back (as the app's FieldMerge does).
 import { useEffect, useState } from "react";
-import { collection, deleteDoc, doc, onSnapshot, query, setDoc, updateDoc, where, writeBatch } from "firebase/firestore";
+import { collection, deleteDoc, doc, getDoc, onSnapshot, query, setDoc, updateDoc, where, writeBatch } from "firebase/firestore";
 import { firebase } from "./firebase";
 import {
   vaccineDoc, vaccineChanges, allergyDoc, allergyChanges, reminderDoc, reminderChanges, nextOccurrence, nextReminderId, dayFromInput,
+  canDeleteReminder, mergeReminders,
   ALLERGY_CATEGORIES, ALLERGY_SEVERITIES, REMINDER_CATEGORIES, REMINDER_REPEATS,
   type VaccineForm, type AllergyForm, type ReminderForm,
 } from "./records";
@@ -307,10 +309,14 @@ export function AllergiesEditor({ petId, allergies }: { petId: string; allergies
 // ---------------- Reminders ----------------
 
 type ReminderDoc = { id: string; ownerId: string; petId: string; title?: string; date?: { toDate(): Date }; category?: string; notes?: string;
-  isCompleted?: boolean; isRecurring?: boolean; recurringFrequencyDays?: number | null };
+  isCompleted?: boolean; isRecurring?: boolean; recurringFrequencyDays?: number | null; private?: boolean };
 
-export function RemindersEditor({ petId, uid, petName }: { petId: string; uid: string; petName: string }) {
-  const [reminders, setReminders] = useState<ReminderDoc[]>([]);
+export function RemindersEditor({ petId, uid, petName, petOwnerId }: { petId: string; uid: string; petName: string; petOwnerId: string }) {
+  const [mine, setMine] = useState<ReminderDoc[]>([]);
+  const [shared, setShared] = useState<ReminderDoc[]>([]);
+  const reminders = mergeReminders(mine, shared);
+  const [names, setNames] = useState<Record<string, string>>({});
+  const [isPrivate, setIsPrivate] = useState(false);
   const [editing, setEditing] = useState<null | "new" | ReminderDoc>(null);
   const [opened, setOpened] = useState<ReminderForm | null>(null);
   const [title, setTitle] = useState("");
@@ -323,13 +329,31 @@ export function RemindersEditor({ petId, uid, petName }: { petId: string; uid: s
   const [error, setError] = useState<string | null>(null);
   const [done, setDone] = useState<string | null>(null);
 
-  // Same query as the app (CalendarStore): this person's reminders; this pet's kept here
+  // Same queries as the app (CalendarStore): the ones I made (private or
+  // not), and the shared ones anyone made for this pet
   useEffect(() => {
     const { db } = firebase();
-    return onSnapshot(query(collection(db, "customReminders"), where("ownerId", "==", uid)),
-      (s) => setReminders(s.docs.map((d) => ({ ...(d.data() as ReminderDoc), id: d.id })).filter((r) => r.petId === petId)),
-      () => setReminders([]));
+    const offMine = onSnapshot(query(collection(db, "customReminders"), where("ownerId", "==", uid)),
+      (s) => setMine(s.docs.map((d) => ({ ...(d.data() as ReminderDoc), id: d.id })).filter((r) => r.petId === petId)),
+      () => setMine([]));
+    const offShared = onSnapshot(query(collection(db, "customReminders"), where("petId", "==", petId), where("private", "==", false)),
+      (s) => setShared(s.docs.map((d) => ({ ...(d.data() as ReminderDoc), id: d.id }))),
+      () => setShared([]));
+    return () => { offMine(); offShared(); };
   }, [uid, petId]);
+
+  // "Added by": other people's names (publicProfiles; their profile is private)
+  const makers = [...new Set(reminders.map((r) => r.ownerId).filter((id) => id && id !== uid))].sort().join(",");
+  useEffect(() => {
+    const { db } = firebase();
+    for (const id of makers ? makers.split(",") : []) {
+      getDoc(doc(db, "publicProfiles", id)).then((d) => {
+        const name = String(d.get("displayName") || "").trim();
+        if (name) setNames((n) => ({ ...n, [id]: name }));
+      }).catch(() => {});
+    }
+  }, [makers]);
+  const addedBy = (r: ReminderDoc) => (r.ownerId === uid ? null : names[r.ownerId] || "another owner");
 
   const upcoming = reminders.filter((r) => !r.isCompleted)
     .sort((a, b) => (a.date?.toDate().getTime() || 0) - (b.date?.toDate().getTime() || 0));
@@ -339,13 +363,17 @@ export function RemindersEditor({ petId, uid, petName }: { petId: string; uid: s
     return {
       title: r?.title || "", date: r?.date?.toDate() || base, category: r?.category || "Custom",
       notes: r?.notes || "", repeatDays: r?.isRecurring ? (r.recurringFrequencyDays || 30) : null,
+      private: r?.private === true,
     };
   }
   function open(r: ReminderDoc | null) {
     const f = formOf(r);
     setEditing(r || "new"); setOpened(f); setError(null); setDone(null);
     setTitle(f.title); setDay(dayInput(f.date)); setTime(timeInput(f.date)); setCategory(f.category); setNotes(f.notes); setRepeat(f.repeatDays || 0);
+    setIsPrivate(f.private === true);
   }
+  // A new one, or one I made: only its maker makes it private
+  const editingMine = editing === "new" || (editing !== null && editing.ownerId === uid);
   const when = (() => {
     const d = dayFromInput(day);
     const m = /^(\d{2}):(\d{2})$/.exec(time);
@@ -358,7 +386,8 @@ export function RemindersEditor({ petId, uid, petName }: { petId: string; uid: s
   async function save() {
     if (!canSave || !editing) return;
     setSaving(true); setError(null);
-    const edited: ReminderForm = { title, date: when!, category, notes, repeatDays: repeat || null };
+    const edited: ReminderForm = { title, date: when!, category, notes, repeatDays: repeat || null,
+      private: editingMine ? isPrivate : opened?.private === true };
     try {
       const { db } = firebase();
       if (editing === "new") {
@@ -383,9 +412,10 @@ export function RemindersEditor({ petId, uid, petName }: { petId: string; uid: s
       if (r.isRecurring && r.recurringFrequencyDays && r.date) {
         const nextId = await nextReminderId(r.id);
         if (!reminders.some((x) => x.id === nextId)) {
-          const next = reminderDoc(uid, petId, {
+          // Still its maker's (and private if theirs was), whoever checks it off
+          const next = reminderDoc(r.ownerId || uid, petId, {
             title: r.title || "", date: nextOccurrence(r.date.toDate(), r.recurringFrequencyDays), category: r.category || "Custom",
-            notes: r.notes || "", repeatDays: r.recurringFrequencyDays,
+            notes: r.notes || "", repeatDays: r.recurringFrequencyDays, private: r.private === true,
           }, nextId);
           batch.set(doc(db, `customReminders/${next.id}`), next.data);
         }
@@ -407,11 +437,11 @@ export function RemindersEditor({ petId, uid, petName }: { petId: string; uid: s
 
   const now = new Date();
   return (
-    <Shell title="Your Reminders">
+    <Shell title="Reminders">
       {editing === null ? (
         <>
           <p className="font-inter text-(--slate-gray) mb-3" style={{ fontSize: "14px" }}>
-            Flea meds, grooming, a vet visit for {petName}. Yours only: they show in your calendar in the PetBindr app too.
+            Flea meds, grooming, a vet visit for {petName}. Everyone who owns {petName} sees them, in the PetBindr app too, unless you make one private.
           </p>
           {upcoming.length > 0 && (
             <ul className="space-y-2 mb-3">
@@ -426,6 +456,8 @@ export function RemindersEditor({ petId, uid, petName }: { petId: string; uid: s
                       <p style={{ fontSize: "14px", color: late ? "var(--error-red)" : "var(--slate-gray)" }}>
                         {d ? `${late ? "Was due " : ""}${d.toLocaleDateString([], { weekday: "short", month: "short", day: "numeric" })}, ${d.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}` : ""}
                         {repeatLabel ? ` · ${repeatLabel}` : ""}
+                        {r.private === true ? " · Private" : ""}
+                        {addedBy(r) ? ` · Added by ${addedBy(r)}` : ""}
                       </p>
                     </div>
                     <button className="underline text-(--bindr-navy) shrink-0" style={{ fontSize: "15px" }} onClick={() => complete(r)}
@@ -471,8 +503,26 @@ export function RemindersEditor({ petId, uid, petName }: { petId: string; uid: s
           <Field id="rm-notes" label="Note (optional)">
             <textarea id="rm-notes" className={input} style={inputStyle} rows={2} value={notes} onChange={(e) => setNotes(e.target.value)} />
           </Field>
+          {editingMine ? (
+            <div className="font-inter">
+              <label className="flex items-center gap-2 text-(--charcoal)">
+                <input type="checkbox" checked={isPrivate} onChange={(e) => setIsPrivate(e.target.checked)} aria-describedby="rm-private-help" />
+                Private
+              </label>
+              <p id="rm-private-help" className="text-(--slate-gray) mt-1" style={{ fontSize: "14px" }}>
+                {isPrivate
+                  ? "Only you see this reminder."
+                  : `Everyone who owns ${petName} sees it and can check it off. Sitters see it if it's due during their sit.`}
+              </p>
+            </div>
+          ) : (
+            <p className="font-inter text-(--slate-gray)" style={{ fontSize: "14px" }}>
+              Added by {addedBy(editing as ReminderDoc)}. Everyone who owns {petName} can change it or check it off.
+            </p>
+          )}
           <Err text={error} />
-          <Buttons saving={saving} canSave={canSave} onCancel={() => setEditing(null)} onDelete={editing !== "new" ? remove : undefined} />
+          <Buttons saving={saving} canSave={canSave} onCancel={() => setEditing(null)}
+            onDelete={editing !== "new" && canDeleteReminder(editing as ReminderDoc, uid, petOwnerId) ? remove : undefined} />
         </form>
       )}
     </Shell>

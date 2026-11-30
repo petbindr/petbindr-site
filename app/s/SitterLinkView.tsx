@@ -26,6 +26,7 @@ type TodayItem = {
   // Someone takes blood glucose readings with this medication (insulin): offer one with the check-off
   tracksGlucose?: boolean;
 };
+type SitReminder = { id: string; title: string; category: string; notes: string | null; due: string; time: string; done: boolean };
 type Vet = { role: string; name: string; vetName: string | null; phone: string | null; address: string | null };
 type Pet = {
   id: string;
@@ -47,6 +48,9 @@ type Pet = {
   vets: Vet[] | null;
   microchip?: { number: string; provider: string | null; registryPhone: string | null } | null;
   today: TodayItem[];
+  // The owners' reminders due during the sit (vet visit, flea meds), to know
+  // about, not to check off here (Fresh list 16 R2). Older servers: missing.
+  reminders?: SitReminder[];
   // Medication photos, once per medication (not copied onto every dose)
   medicationPhotos?: Record<string, string>;
 };
@@ -370,6 +374,35 @@ function ActiveLink({ data, token, onChanged, pending, onQueued }: {
                   {pet.today.map((item) => (
                     <TodayRow key={`${item.kind}-${item.id}-${item.due}`} item={item} pet={pet} tz={tz} token={token} onChanged={onChanged}
                       glucoseUnit={glucoseUnit} pending={pending} onQueued={onQueued} />
+                  ))}
+                </ul>
+              </div>
+            ))}
+          </div>
+        </Card>
+      )}
+
+      {!data.helper && data.pets.some((p) => (p.reminders || []).length > 0) && (
+        <Card title={`${owner}'s reminders`}>
+          <p className="font-inter text-(--slate-gray) mb-3" style={{ fontSize: "0.875rem" }}>
+            Due while you&apos;re looking after {data.pets.length > 1 ? "them" : data.pets[0].name}. {owner} checks these off.
+          </p>
+          <div className="space-y-4">
+            {data.pets.filter((p) => (p.reminders || []).length > 0).map((pet) => (
+              <div key={pet.id}>
+                {data.pets.length > 1 && <p className="font-inter font-semibold text-(--bindr-navy) mb-2">{pet.name}</p>}
+                <ul className="space-y-2">
+                  {(pet.reminders || []).map((r) => (
+                    <li key={r.id} className="font-inter text-(--charcoal)">
+                      <p>
+                        <span className="font-semibold">{r.title}</span>
+                        {r.done && <span className="text-(--slate-gray)"> · Done</span>}
+                      </p>
+                      <p className="text-(--slate-gray)" style={{ fontSize: "0.875rem" }}>
+                        {fmtDay(r.due, tz)}, {r.time}{r.category && r.category !== "Custom" ? ` · ${r.category}` : ""}
+                      </p>
+                      {r.notes && <p className="whitespace-pre-line" style={{ fontSize: "0.875rem" }}>{r.notes}</p>}
+                    </li>
                   ))}
                 </ul>
               </div>

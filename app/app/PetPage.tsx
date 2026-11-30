@@ -27,6 +27,9 @@ type PetData = {
   microchipInfo?: { chipNumber?: string; provider?: string; registryPhone?: string } | null;
   insuranceInfo?: { provider?: string; policyNumber?: string; phone?: string } | null;
   routinesAndBehaviors?: Record<string, string> | null;
+  ownerId?: string;
+  // Sitter's copy only: the owners' reminders due during the sit (Fresh list 16 R2)
+  sitReminders?: { id: string; title?: string; date?: Stamp; category?: string; notes?: string; isCompleted?: boolean }[];
 };
 type Allergy = { id: string; allergenName?: string; severity?: string; symptoms?: string; isActive?: boolean };
 type Feeding = {
@@ -260,6 +263,29 @@ export default function PetPage({ petId, onBack, sitter }: { petId: string; onBa
         </Card>
       )}
 
+      {sitter && (pet.sitReminders || []).length > 0 && (
+        <Card title={`${sitter.ownerName || "The owner"}'s reminders`}>
+          <p className="font-inter text-(--slate-gray) mb-2" style={{ fontSize: "14px" }}>
+            Due during your sit, to know about. {sitter.ownerName || "The owner"} checks these off.
+          </p>
+          <ul className="space-y-2">
+            {(pet.sitReminders || []).map((r) => {
+              const d = toDate(r.date);
+              return (
+                <li key={r.id} className="font-inter text-(--charcoal)">
+                  <p><span className="font-semibold">{r.title || "Reminder"}</span>{r.isCompleted ? <span className="text-(--slate-gray)"> · Done</span> : null}</p>
+                  <p className="text-(--slate-gray)" style={{ fontSize: "14px" }}>
+                    {d ? `${d.toLocaleDateString([], { weekday: "short", month: "short", day: "numeric" })}, ${d.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}` : ""}
+                    {r.category && r.category !== "Custom" ? ` · ${r.category}` : ""}
+                  </p>
+                  {r.notes && <p className="whitespace-pre-line" style={{ fontSize: "14px" }}>{r.notes}</p>}
+                </li>
+              );
+            })}
+          </ul>
+        </Card>
+      )}
+
       {pet.notes && <Card title="Notes"><p className="font-inter text-(--charcoal) whitespace-pre-line">{pet.notes}</p></Card>}
 
       {!sitter && !pet.isDeceased && firebase().auth.currentUser && (
@@ -276,7 +302,7 @@ export default function PetPage({ petId, onBack, sitter }: { petId: string; onBa
         <>
           <VaccinesEditor petId={petId} uid={user!.uid} records={records} />
           <AllergiesEditor petId={petId} allergies={allergies as AllergyDoc[]} />
-          <RemindersEditor petId={petId} uid={user!.uid} petName={name} />
+          <RemindersEditor petId={petId} uid={user!.uid} petName={name} petOwnerId={String(pet.ownerId || "")} />
         </>
       )}
 

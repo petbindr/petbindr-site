@@ -121,20 +121,25 @@ export function allergyChanges(opened: AllergyForm, edited: AllergyForm): Record
   return out;
 }
 
-// Reminders are each person's own (customReminders, ownerId = who made it), as
-// in the app: a co-owner's reminders show in their own app and on their web page.
+// Reminders (customReminders, ownerId = who made it). Since Fresh list 16 R1
+// (2026-11-30) a pet's owner and co-owners all see, edit and check off each
+// other's reminders for the pet, unless its maker made it private (private: true).
+// Only the maker changes `private`; delete: the maker or the pet's primary owner.
 export const REMINDER_CATEGORIES = ["Feeding", "Vet Visit", "Vaccination", "Medication", "Supplies", "Grooming", "Health", "Custom"] as const;
 export const REMINDER_REPEATS: [number, string][] = [
   [1, "Daily"], [7, "Weekly"], [14, "Every 2 weeks"], [21, "Every 3 weeks"], [28, "Every 4 weeks"], [30, "Monthly"],
   [42, "Every 6 weeks"], [60, "Every 2 months"], [90, "Every 3 months"], [180, "Every 6 months"], [365, "Yearly"],
 ];
-export type ReminderForm = { title: string; date: Date; category: string; notes: string; repeatDays: number | null };
+export type ReminderForm = { title: string; date: Date; category: string; notes: string; repeatDays: number | null; private?: boolean };
 
+/** `uid`: who made it (the next of a repeating one keeps its maker, whoever checks it off) */
 export function reminderDoc(uid: string, petId: string, f: ReminderForm, id = crypto.randomUUID().toUpperCase()) {
   return {
     id,
     data: {
       id, ownerId: uid, petId,
+      // Always there: the other owners' query asks for private == false
+      private: f.private === true,
       title: f.title.trim(),
       date: Timestamp.fromDate(f.date),
       category: (REMINDER_CATEGORIES as readonly string[]).includes(f.category) ? f.category : "Custom",
@@ -152,6 +157,7 @@ export function reminderChanges(opened: ReminderForm, edited: ReminderForm): Rec
   if (edited.date.getTime() !== opened.date.getTime()) out.date = Timestamp.fromDate(edited.date);
   if (edited.category !== opened.category) out.category = edited.category;
   if (edited.notes.trim() !== opened.notes.trim()) out.notes = edited.notes.trim();
+  if ((edited.private === true) !== (opened.private === true)) out.private = edited.private === true;
   if ((edited.repeatDays || null) !== (opened.repeatDays || null)) {
     out.isRecurring = !!edited.repeatDays;
     out.recurringFrequencyDays = edited.repeatDays || null;
@@ -184,6 +190,17 @@ export function nextOccurrence(date: Date, days: number, now = new Date()): Date
 
 /** The app's CalendarStore.nextReminderId: the next one's ID comes from this one's,
  * so checking off in the app and on the web (or twice) makes it once */
+/** Who may delete a reminder (the rules): its maker, or the pet's primary owner for a shared one */
+export function canDeleteReminder(r: { ownerId: string; private?: boolean }, uid: string, petOwnerId: string): boolean {
+  return r.ownerId === uid || (r.private !== true && petOwnerId === uid);
+}
+
+/** Mine and the shared ones for the pet, once each (mine first) */
+export function mergeReminders<T extends { id: string }>(mine: T[], shared: T[]): T[] {
+  const seen = new Set<string>();
+  return [...mine, ...shared].filter((r) => (seen.has(r.id) ? false : (seen.add(r.id), true)));
+}
+
 export async function nextReminderId(id: string): Promise<string> {
   const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(`next:${id}`)));
   const hex = Array.from(digest.slice(0, 16)).map((b) => b.toString(16).padStart(2, "0").toUpperCase()).join("");
