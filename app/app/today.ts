@@ -1,7 +1,9 @@
 // Today's feedings and doses for the web app (petbindr.com/app), worked out
 // the same way as the iPhone app (PetBindr/TodayTasks.swift) and the server
-// (functions/index.js shouldGiveOn / doseTimesToday). Times are the browser's
-// own time zone, which is the co-owner's.
+// (functions/index.js shouldGiveOn / doseTimesToday). Days and times are the
+// pet's home time zone (pets/{id}.homeTimeZone, Fresh list 16): a co-owner or
+// sitter in another zone sees the pet's day and clock, like the app and the
+// server. Without one (an older pet, or tests), the browser's own zone.
 
 export type FeedingAmount = "all" | "some" | "none";
 
@@ -18,6 +20,8 @@ export type TodayTask = {
   detail: string; // portion / dosage
   time: Date;
   done: Done | null;
+  /** The pet's home time zone (undefined: the browser's) */
+  timeZone?: string;
 };
 
 // Firestore values arrive as Timestamps; tests pass Dates
@@ -28,40 +32,97 @@ export function toDate(v: Stamp): Date | null {
   return typeof v.toDate === "function" ? v.toDate() : null;
 }
 
-export function startOfDay(d: Date): Date {
-  return new Date(d.getFullYear(), d.getMonth(), d.getDate());
+// MARK: - Calendar parts in a time zone (undefined: the browser's)
+
+/** A zone the browser knows, else undefined (the browser's own) */
+export function validZone(tz: unknown): string | undefined {
+  if (typeof tz !== "string" || !tz) return undefined;
+  try { new Intl.DateTimeFormat("en-US", { timeZone: tz }); return tz; } catch { return undefined; }
 }
 
-export function sameDay(a: Date, b: Date): boolean {
-  return a.getFullYear() === b.getFullYear() && a.getMonth() === b.getMonth() && a.getDate() === b.getDate();
+type Parts = { y: number; m: number; d: number; h: number; mi: number; wd: number }; // m: 0-11, wd: 0 = Sunday
+const formats = new Map<string, Intl.DateTimeFormat>();
+const WEEKDAYS: Record<string, number> = { Sun: 0, Mon: 1, Tue: 2, Wed: 3, Thu: 4, Fri: 5, Sat: 6 };
+
+export function partsIn(date: Date, tz?: string): Parts {
+  if (!tz) return { y: date.getFullYear(), m: date.getMonth(), d: date.getDate(), h: date.getHours(), mi: date.getMinutes(), wd: date.getDay() };
+  let f = formats.get(tz);
+  if (!f) {
+    f = new Intl.DateTimeFormat("en-US", { timeZone: tz, hourCycle: "h23", weekday: "short",
+      year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit" });
+    formats.set(tz, f);
+  }
+  const parts = f.formatToParts(date);
+  const get = (t: string) => parts.find((p) => p.type === t)?.value || "0";
+  return { y: Number(get("year")), m: Number(get("month")) - 1, d: Number(get("day")), h: Number(get("hour")) % 24,
+    mi: Number(get("minute")), wd: WEEKDAYS[get("weekday")] ?? 0 };
+}
+
+/** The instant that is y-m-d h:mi on the wall clock in tz (m 0-based; overflow rolls over like new Date) */
+export function dateIn(y: number, m: number, d: number, h: number, mi: number, tz?: string): Date {
+  if (!tz) return new Date(y, m, d, h, mi, 0, 0);
+  const wanted = Date.UTC(y, m, d, h, mi);
+  const offsetAt = (t: number) => {
+    const p = partsIn(new Date(t), tz);
+    return Date.UTC(p.y, p.m, p.d, p.h, p.mi) - Math.floor(t / 60000) * 60000;
+  };
+  // Twice, like the server's zonedInstant: right on clock-change days too
+  const first = wanted - offsetAt(wanted);
+  return new Date(wanted - offsetAt(first));
+}
+
+/** "Los Angeles time" while this browser is in another zone than the pets' home
+ *  (the same offset now counts as the same), else null */
+export function awayLabel(zones: (string | undefined)[], now: Date, browserZone?: string): string | null {
+  const offset = (tz?: string) => {
+    const p = new Intl.DateTimeFormat("en-US", { timeZone: tz, timeZoneName: "longOffset" }).formatToParts(now);
+    return p.find((x) => x.type === "timeZoneName")?.value || "";
+  };
+  const home = zones.find(Boolean);
+  if (!home || offset(home) === offset(browserZone)) return null;
+  return `${home.split("/").pop()!.replace(/_/g, " ")} time`;
+}
+
+export function startOfDay(d: Date, tz?: string): Date {
+  const p = partsIn(d, tz);
+  return dateIn(p.y, p.m, p.d, 0, 0, tz);
+}
+
+export function sameDay(a: Date, b: Date, tz?: string): boolean {
+  const pa = partsIn(a, tz), pb = partsIn(b, tz);
+  return pa.y === pb.y && pa.m === pb.m && pa.d === pb.d;
 }
 
 /** The app's feeding log ID: one per meal per day ("<item>_2026-11-12") */
-/** Local noon of that calendar day (see feedingLogDoc) */
-export function feedingDay(d: Date): Date {
-  return new Date(d.getFullYear(), d.getMonth(), d.getDate(), 12, 0, 0, 0);
+/** Noon of that calendar day in the pet's zone (see feedingLogDoc) */
+export function feedingDay(d: Date, tz?: string): Date {
+  const p = partsIn(d, tz);
+  return dateIn(p.y, p.m, p.d, 12, 0, tz);
 }
 
-export function feedingLogId(itemId: string, day: Date): string {
-  const p = (n: number) => String(n).padStart(2, "0");
-  return `${itemId}_${day.getFullYear()}-${p(day.getMonth() + 1)}-${p(day.getDate())}`;
+export function feedingLogId(itemId: string, day: Date, tz?: string): string {
+  const pad = (n: number) => String(n).padStart(2, "0");
+  const p = partsIn(day, tz);
+  return `${itemId}_${p.y}-${pad(p.m + 1)}-${pad(p.d)}`;
 }
 
 /** "Breakfast" / "Lunch" / "Dinner", from the time of day */
-export function mealName(time: Date): string {
-  const h = time.getHours();
+export function mealName(time: Date, tz?: string): string {
+  const h = partsIn(time, tz).h;
   if (h < 11) return "Breakfast";
   if (h < 16) return "Lunch";
   return "Dinner";
 }
 
 /** A schedule's time of day, on today's date */
-export function todayAt(time: Date, now: Date): Date {
-  return new Date(now.getFullYear(), now.getMonth(), now.getDate(), time.getHours(), time.getMinutes());
+export function todayAt(time: Date, now: Date, tz?: string): Date {
+  const t = partsIn(time, tz), n = partsIn(now, tz);
+  return dateIn(n.y, n.m, n.d, t.h, t.mi, tz);
 }
 
-function daysBetween(from: Date, to: Date): number {
-  return Math.round((startOfDay(to).getTime() - startOfDay(from).getTime()) / 86400000);
+function daysBetween(from: Date, to: Date, tz?: string): number {
+  const a = partsIn(from, tz), b = partsIn(to, tz);
+  return Math.round((Date.UTC(b.y, b.m, b.d) - Date.UTC(a.y, a.m, a.d)) / 86400000);
 }
 
 export type MedicationSchedule = {
@@ -70,13 +131,13 @@ export type MedicationSchedule = {
 };
 
 /** Whether a medication is due on `now`'s day (same rules as the app and server) */
-export function shouldGiveOn(s: MedicationSchedule, now: Date): boolean {
+export function shouldGiveOn(s: MedicationSchedule, now: Date, tz?: string): boolean {
   if (s.isActive === false) return false;
   const start = toDate(s.startDate);
   const end = toDate(s.endDate);
-  if (start && daysBetween(start, now) < 0) return false;
-  if (end && daysBetween(end, now) > 0) return false;
-  const days = start ? daysBetween(start, now) : 0;
+  if (start && daysBetween(start, now, tz) < 0) return false;
+  if (end && daysBetween(end, now, tz) > 0) return false;
+  const days = start ? daysBetween(start, now, tz) : 0;
   switch (s.frequency) {
     case "Every Other Day": return days % 2 === 0;
     case "Every 3 Days": return days % 3 === 0;
@@ -84,8 +145,9 @@ export function shouldGiveOn(s: MedicationSchedule, now: Date): boolean {
     case "Every 2 Weeks": return days % 14 === 0;
     case "Monthly": {
       if (!start) return true;
-      const daysInMonth = new Date(now.getFullYear(), now.getMonth() + 1, 0).getDate();
-      return now.getDate() === Math.min(start.getDate(), daysInMonth);
+      const n = partsIn(now, tz);
+      const daysInMonth = new Date(Date.UTC(n.y, n.m + 1, 0)).getUTCDate();
+      return n.d === Math.min(partsIn(start, tz).d, daysInMonth);
     }
     default: return true; // Daily, Twice Daily, Three Times Daily
   }
@@ -113,13 +175,14 @@ function repeatInterval(r: MealRepeat): { every: number; start: number } | null 
   return { every, start: Date.UTC(Number(m[1]), month - 1, day) };
 }
 
-/** Is a meal served on that day (the browser's calendar day)? */
-export function mealServedOn(r: MealRepeat, date: Date): boolean {
+/** Is a meal served on that day (the calendar day in tz, else the browser's)? */
+export function mealServedOn(r: MealRepeat, date: Date, tz?: string): boolean {
   const days = repeatWeekdays(r);
-  if (days) return days.has(date.getDay());
+  const p = partsIn(date, tz);
+  if (days) return days.has(p.wd);
   const iv = repeatInterval(r);
   if (iv) {
-    const diff = Math.round((Date.UTC(date.getFullYear(), date.getMonth(), date.getDate()) - iv.start) / 86400000);
+    const diff = Math.round((Date.UTC(p.y, p.m, p.d) - iv.start) / 86400000);
     return ((diff % iv.every) + iv.every) % iv.every === 0;
   }
   return true;
@@ -147,6 +210,8 @@ export type MedicationLog = { id: string; scheduleId?: string; scheduledTime?: S
 
 export type PetDay = {
   petId: string; petName: string;
+  /** pets/{id}.homeTimeZone: the pet's days and times (undefined: the browser's zone) */
+  timeZone?: string | null;
   feeding: FeedingSchedule; feedingLogs: FeedingLog[];
   medications: MedicationSchedule[]; medicationLogs: MedicationLog[];
 };
@@ -170,13 +235,13 @@ function doseShownBy(log: MedicationLog, names: Record<string, string>): string 
  *  (and the server's logsForDoses): logs scheduled in that hour; otherwise a log
  *  whose time is no longer on the schedule (the time was moved after it was given)
  *  goes to the nearest open time within 4 hours, on the same day. */
-export function logsForSlot(slot: Date, slots: Date[], logs: MedicationLog[]): MedicationLog[] {
+export function logsForSlot(slot: Date, slots: Date[], logs: MedicationLog[], tz?: string): MedicationLog[] {
   const at = (l: MedicationLog) => toDate(l.scheduledTime)!;
-  const sameHour = (a: Date, b: Date) => sameDay(a, b) && a.getHours() === b.getHours();
+  const sameHour = (a: Date, b: Date) => sameDay(a, b, tz) && partsIn(a, tz).h === partsIn(b, tz).h;
   const matched = logs.filter((l) => sameHour(at(l), slot));
   if (matched.length) return matched;
   const open = slots.filter((s) => !logs.some((l) => sameHour(at(l), s)));
-  const orphans = logs.filter((l) => sameDay(at(l), slot) && !slots.some((s) => sameHour(at(l), s)))
+  const orphans = logs.filter((l) => sameDay(at(l), slot, tz) && !slots.some((s) => sameHour(at(l), s)))
     .sort((a, b) => at(a).getTime() - at(b).getTime());
   const mine: MedicationLog[] = [];
   for (const l of orphans) {
@@ -192,14 +257,20 @@ export function logsForSlot(slot: Date, slots: Date[], logs: MedicationLog[]): M
 
 export function tasksFor(day: PetDay, now: Date, names: Record<string, string>): TodayTask[] {
   const tasks: TodayTask[] = [];
+  const tz = validZone(day.timeZone);
+  const todayId = (itemId: string) => feedingLogId(itemId, now, tz);
   for (const item of day.feeding?.scheduleItems || []) {
     const t = toDate(item.time);
-    if (!t || !mealServedOn(day.feeding?.mealDays?.[item.id], now)) continue; // a meal's day off
-    const time = todayAt(t, now);
-    const log = day.feedingLogs.find((l) => l.scheduleItemId === item.id && toDate(l.date) && sameDay(toDate(l.date)!, now));
+    if (!t || !mealServedOn(day.feeding?.mealDays?.[item.id], now, tz)) continue; // a meal's day off
+    const time = todayAt(t, now, tz);
+    // Today's log: by its ID (the pet's day, the same on every phone and the
+    // server), else by its date in the pet's zone (logs dated at another zone's noon)
+    const log = day.feedingLogs.find((l) => l.scheduleItemId === item.id && l.id === todayId(item.id)) ||
+      day.feedingLogs.find((l) => l.scheduleItemId === item.id && toDate(l.date) && sameDay(toDate(l.date)!, now, tz) &&
+        !/_\d{4}-\d{2}-\d{2}$/.test(l.id));
     tasks.push({
-      key: `${day.petId}-feed-${item.id}`, kind: "feeding", petId: day.petId, petName: day.petName,
-      itemId: item.id, title: mealName(time), detail: (item.portion || "").trim(), time,
+      key: `${day.petId}-feed-${item.id}`, kind: "feeding", petId: day.petId, petName: day.petName, timeZone: tz,
+      itemId: item.id, title: mealName(time, tz), detail: (item.portion || "").trim(), time,
       done: log ? {
         by: log.completedByName || "Someone", at: toDate(log.completedAt) || time,
         amount: log.amount === "some" || log.amount === "none" ? log.amount : "all",
@@ -208,23 +279,23 @@ export function tasksFor(day: PetDay, now: Date, names: Record<string, string>):
     });
   }
   for (const med of day.medications) {
-    if (!shouldGiveOn(med, now)) continue;
-    const slots = (med.scheduledTimes || []).map(toDate).filter((t): t is Date => !!t).map((t) => todayAt(t, now));
+    if (!shouldGiveOn(med, now, tz)) continue;
+    const slots = (med.scheduledTimes || []).map(toDate).filter((t): t is Date => !!t).map((t) => todayAt(t, now, tz));
     // Today's doses' logs for this medication: by the dose's own day, like the
     // app's todaysLogs and the server (Fresh list 15 O5: by when it was given,
     // today's 12 AM dose given at 11:55 PM read "not given" here)
     const medLogs = day.medicationLogs.filter((l) => {
       const due = toDate(l.scheduledTime);
-      return l.scheduleId === med.id && due && sameDay(due, now);
+      return l.scheduleId === med.id && due && sameDay(due, now, tz);
     });
     for (const time of slots) {
       // Like the app (MedicationLog.forSlot) and the server (logsForDoses): a log
       // for this time, or one made before the time was moved (2026-11-29 review #2:
       // the 8 AM dose moved to 10 AM after it was given read "not given" here)
-      const mine = logsForSlot(time, slots, medLogs);
+      const mine = logsForSlot(time, slots, medLogs, tz);
       const log = mine.find((l) => l.wasGiven !== false) || mine[0];
       tasks.push({
-        key: `${day.petId}-med-${med.id}-${time.getTime()}`, kind: "medication", petId: day.petId, petName: day.petName,
+        key: `${day.petId}-med-${med.id}-${time.getTime()}`, kind: "medication", petId: day.petId, petName: day.petName, timeZone: tz,
         itemId: med.id, title: med.medicationName || "Medication", detail: (med.dosage || "").trim(), time,
         done: log ? {
           by: doseShownBy(log, names),
@@ -241,12 +312,14 @@ export function tasksFor(day: PetDay, now: Date, names: Record<string, string>):
 // MARK: - What a check-off saves (the same fields as the app; see firestore.rules)
 
 /** pets/{petId}/feedingLogs/{id}: one per meal per day */
-export function feedingLogDoc(petId: string, itemId: string, uid: string, name: string, now: Date, amount: FeedingAmount, rowTime: Date = now) {
+export function feedingLogDoc(petId: string, itemId: string, uid: string, name: string, now: Date, amount: FeedingAmount, rowTime: Date = now, tz?: string) {
   // The day of the row tapped, not of the tap (a page left open past midnight).
-  // Stored at local noon, like the app (FeedingStore.feedingDay): at midnight, a
-  // co-owner in another time zone read it as the day before.
-  const day = feedingDay(rowTime);
-  const id = feedingLogId(itemId, day);
+  // Stored at noon of the pet's day (its home zone), like the app
+  // (FeedingStore.feedingDay) and the server: at midnight, a co-owner in another
+  // time zone read it as the day before.
+  const zone = validZone(tz);
+  const day = feedingDay(rowTime, zone);
+  const id = feedingLogId(itemId, day, zone);
   return {
     id,
     data: {

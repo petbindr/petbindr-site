@@ -18,7 +18,7 @@ import {
 } from "./sitter";
 
 /** The parts of the server's copy of a shared pet (sitterPetViews) used here */
-export type PetView = { name: string; ownerId: string; coOwnerIds: string[]; species?: string; breed?: string; isDeceased?: boolean };
+export type PetView = { name: string; ownerId: string; coOwnerIds: string[]; species?: string; breed?: string; isDeceased?: boolean; homeTimeZone?: string };
 
 // MARK: - Sit invites
 

@@ -30,12 +30,13 @@ import AccountCard from "./AccountCard";
 import { SitInvites, MyClients, type PetView } from "./SitterMode";
 import { toSit, isLive, isUpcoming, clientsFrom, sitsByPet, may, doneToday, type Sit, type ShareDoc } from "./sitter";
 import {
-  tasksFor, startOfDay, feedingLogDoc, medicationLogDoc, doseLogId, mayChangeDose, doseChangeFields,
+  tasksFor, startOfDay, feedingLogDoc, validZone, awayLabel, medicationLogDoc, doseLogId, mayChangeDose, doseChangeFields,
   type PetDay, type TodayTask, type FeedingAmount, type MedicationSchedule,
   type FeedingLog, type MedicationLog, type FeedingSchedule,
 } from "./today";
 
-type Pet = { id: string; name: string; species?: string; breed?: string; isDeceased?: boolean; ownerId?: string };
+// homeTimeZone: the household's zone, kept on the pet by the server (Fresh list 16)
+type Pet = { id: string; name: string; species?: string; breed?: string; isDeceased?: boolean; ownerId?: string; homeTimeZone?: string };
 
 const AMOUNT_TEXT: Record<FeedingAmount, string> = { all: "Ate it all", some: "Ate some", none: "Didn't eat" };
 
@@ -299,6 +300,7 @@ function SignedIn({ user }: { user: User }) {
           setViews((v) => ({ ...v, [s.petId]: {
             name: (d.name as string) || s.petName, ownerId: d.ownerId as string, coOwnerIds: (d.coOwnerIds as string[]) || [],
             species: d.species as string | undefined, breed: d.breed as string | undefined, isDeceased: d.isDeceased === true,
+            homeTimeZone: validZone(d.homeTimeZone),
           } }));
         } catch { /* not open to me (yet): left out */ }
       }
@@ -322,9 +324,10 @@ function SignedIn({ user }: { user: User }) {
   // Pets on Today: my own, and pets I'm sitting for right now, with only what
   // the share allows (feeding and medications have their own switches)
   const livePets = sitPets.filter((s) => isLive(s, now) && !views[s.petId]?.isDeceased);
-  const taskPets: { id: string; name: string; feeding: boolean; meds: boolean }[] = [
-    ...pets.map((p) => ({ id: p.id, name: p.name, feeding: true, meds: true })),
-    ...livePets.map((s) => ({ id: s.petId, name: views[s.petId]?.name || s.petName, feeding: may(s, "canViewFoodInstructions"), meds: may(s, "canViewMedications") })),
+  // Each pet's days and times are its home time zone's (tz; undefined: this browser's)
+  const taskPets: { id: string; name: string; feeding: boolean; meds: boolean; tz?: string }[] = [
+    ...pets.map((p) => ({ id: p.id, name: p.name, feeding: true, meds: true, tz: validZone(p.homeTimeZone) })),
+    ...livePets.map((s) => ({ id: s.petId, name: views[s.petId]?.name || s.petName, feeding: may(s, "canViewFoodInstructions"), meds: may(s, "canViewMedications"), tz: views[s.petId]?.homeTimeZone })),
   ];
   const taskKey = taskPets.map((p) => `${p.id}:${p.feeding ? 1 : 0}${p.meds ? 1 : 0}`).join(",");
 
@@ -333,7 +336,8 @@ function SignedIn({ user }: { user: User }) {
   // for a week listened to a week of logs (2026-11-29 review).
   const dayKey = startOfDay(now).getTime();
   useEffect(() => {
-    const since = Timestamp.fromDate(new Date(dayKey - 86400000));
+    // Two days back: a pet's home day can start up to a day before this browser's
+    const since = Timestamp.fromDate(new Date(dayKey - 2 * 86400000));
     const stops: (() => void)[] = [];
     // Keep what's shown for pets still here (no blank Today at midnight); drop the rest
     const ids = new Set(taskPets.map((p) => p.id));
@@ -376,7 +380,7 @@ function SignedIn({ user }: { user: User }) {
     const d = days[pet.id];
     if (!d) return [];
     return tasksFor({
-      petId: pet.id, petName: pet.name, feeding: d.feeding ?? null, feedingLogs: d.feedingLogs || [],
+      petId: pet.id, petName: pet.name, timeZone: pet.tz, feeding: d.feeding ?? null, feedingLogs: d.feedingLogs || [],
       medications: d.medications || [], medicationLogs: d.medicationLogs || [],
     }, now, { ...names, [user.uid]: myName || "You" })
       // A sitter's day: only from the sit's start to its end (a sit starting at
@@ -399,6 +403,7 @@ function SignedIn({ user }: { user: User }) {
   }
 
   const doneCount = tasks.filter((t) => t.done).length;
+  const away = awayLabel(taskPets.map((p) => p.tz), now);
   const ready = loaded.own && loaded.co && sitsLoaded;
   const sitting = clients.length > 0;
   const first = (myName || "").split(" ")[0];
@@ -451,6 +456,11 @@ function SignedIn({ user }: { user: User }) {
       ) : (
         <>
           <Card title={`Today${tasks.length ? ` · ${doneCount === tasks.length ? "All done" : `${doneCount} of ${tasks.length} done`}` : ""}`}>
+            {away && (
+              <p className="font-inter text-(--slate-gray) mb-2" style={{ fontSize: "13px" }}>
+                Times are {away}, where {taskPets.length > 1 ? "the pets live" : "the pet lives"}.
+              </p>
+            )}
             {tasks.length === 0 ? (
               <p className="font-inter text-(--charcoal)">No feedings or doses today.</p>
             ) : (
@@ -668,7 +678,7 @@ function TaskRow({ task, showPet, uid, myName, ownsPet }: { task: TodayTask; sho
       // Dates become Firestore timestamps when saved
       if (isFeeding) {
         // The row's day: a tap just after midnight on last night's row logged today's meal
-        const log = feedingLogDoc(task.petId, task.itemId, uid, myName, new Date(), amount, task.time);
+        const log = feedingLogDoc(task.petId, task.itemId, uid, myName, new Date(), amount, task.time, task.timeZone);
         await setDoc(doc(db, `${base}/feedingLogs/${log.id}`), log.data);
       } else {
         const log = medicationLogDoc(task.petId, task.itemId, task.title, task.detail, task.time, uid, new Date(), doseLogId(task.itemId, task.time));
@@ -714,7 +724,7 @@ function TaskRow({ task, showPet, uid, myName, ownsPet }: { task: TodayTask; sho
   return (
     <li className="py-3">
       <div className="flex items-center gap-3">
-        <div className="w-16 shrink-0 font-inter text-(--slate-gray)" style={{ fontSize: "14px" }}>{fmtTime(task.time)}</div>
+        <div className="w-16 shrink-0 font-inter text-(--slate-gray)" style={{ fontSize: "14px" }}>{fmtTime(task.time, task.timeZone)}</div>
         <div className="flex-1 min-w-0">
           <p className="font-inter font-semibold text-(--charcoal)">
             {isFeeding ? "🍽️ " : "💊 "}{showPet ? `${task.petName} · ` : ""}{task.title}
@@ -722,12 +732,12 @@ function TaskRow({ task, showPet, uid, myName, ownsPet }: { task: TodayTask; sho
           {task.detail && <p className="font-inter text-(--slate-gray)" style={{ fontSize: "14px" }}>{task.detail}</p>}
           {done && done.skipped && (
             <p className="font-inter" style={{ fontSize: "14px", color: "var(--slate-gray)" }}>
-              Skipped by {done.by} at {fmtTime(done.at)} (not given)
+              Skipped by {done.by} at {fmtTime(done.at, task.timeZone)} (not given)
             </p>
           )}
           {done && !done.skipped && (
             <p className="font-inter" style={{ fontSize: "14px", color: doneColor }}>
-              {doneMark} {isFeeding && amount !== "all" ? `${AMOUNT_TEXT[amount]} · ${done.by}` : `Done by ${done.by}`} at {fmtTime(done.at)}
+              {doneMark} {isFeeding && amount !== "all" ? `${AMOUNT_TEXT[amount]} · ${done.by}` : `Done by ${done.by}`} at {fmtTime(done.at, task.timeZone)}
             </p>
           )}
           {done?.pending && (
@@ -787,9 +797,11 @@ function TaskRow({ task, showPet, uid, myName, ownsPet }: { task: TodayTask; sho
 
 // MARK: - Pieces
 
-function fmtTime(d: Date) {
-  return d.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+/** In the pet's home time zone (Fresh list 16), else this browser's */
+function fmtTime(d: Date, tz?: string) {
+  return d.toLocaleTimeString([], { hour: "numeric", minute: "2-digit", ...(tz ? { timeZone: tz } : {}) });
 }
+
 
 // Missed-dose / missed-feeding alerts by email, for people without the iPhone
 // app (the server sends them when it can't send a notification). On unless

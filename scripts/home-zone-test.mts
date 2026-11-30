@@ -1,0 +1,71 @@
+// Web Today in the pet's home time zone (Fresh list 16 Z3): a browser in Tokyo
+// looking after a Los Angeles pet sees the LA day and clock, and its check-offs
+// get the same day and ID as the app's and the server's. Run: node scripts/home-zone-test.mts
+process.env.TZ = "Asia/Tokyo"; // this "browser" is in Tokyo
+const { tasksFor, feedingLogDoc, mealServedOn, shouldGiveOn, dateIn, awayLabel, feedingLogId } = await import("../app/app/today.ts");
+
+let ok = 0, bad = 0;
+const check = (label: string, cond: boolean) => { cond ? ok++ : bad++; console.log(cond ? "ok   " : "WRONG", label); };
+const ts = (date: Date) => ({ toDate: () => date });
+const LA = "America/Los_Angeles";
+
+// Friday Nov 13, 2026, 10:00 AM in LA = 3:00 AM Saturday Nov 14 in Tokyo
+const now = new Date("2026-11-13T18:00:00Z");
+const SEVEN_AM_LA = new Date("2026-01-01T15:00:00Z");
+const EIGHT_AM_LA = new Date("2026-01-01T16:00:00Z");
+const feeding = { scheduleItems: [{ id: "am", time: ts(SEVEN_AM_LA) }, { id: "fri", time: ts(new Date("2026-01-01T20:00:00Z")) }],
+  mealDays: { fri: { weekdays: [5] } } };
+const pet = (feedingLogs: object[], medicationLogs: object[] = [], medications: object[] = []) =>
+  ({ petId: "rex", petName: "Rex", timeZone: LA, feeding, feedingLogs, medications, medicationLogs });
+
+// Breakfast checked off by a sitter in LA (the app: noon LA, ID with the LA day)
+const sitterLog = { id: "am_2026-11-13", scheduleItemId: "am", completedByName: "Sam", completedBy: "sam",
+  completedAt: ts(new Date("2026-11-13T15:10:00Z")), date: ts(new Date("2026-11-13T20:00:00Z")) };
+const t1 = tasksFor(pet([sitterLog]) as never, now, {});
+const am = t1.find((t) => t.itemId === "am");
+check("breakfast is at 7:00 AM LA today (Nov 13)", am?.time.toISOString() === "2026-11-13T15:00:00.000Z");
+check("named for LA's morning (Breakfast, not Tokyo's midnight)", am?.title === "Breakfast");
+check("the LA sitter's check-off shows on the same day", am?.done?.by === "Sam");
+check("the task carries the pet's zone (times shown in LA)", am?.timeZone === LA);
+check("Friday-only meal is served (Friday in LA, Saturday in Tokyo)", !!t1.find((t) => t.itemId === "fri"));
+check("mealServedOn: the LA weekday", mealServedOn({ weekdays: [5] }, now, LA) && !mealServedOn({ weekdays: [5] }, now));
+
+// An old check-off from a co-owner in Tokyo, dated at Tokyo noon (= 7 PM the day before in LA): its ID says Nov 13
+const tokyoNoon = { ...sitterLog, completedByName: "Kei", date: ts(new Date("2026-11-13T03:00:00Z")) };
+check("an old log dated at another zone's noon counts by its ID's day", tasksFor(pet([tokyoNoon]) as never, now, {}).find((t) => t.itemId === "am")?.done?.by === "Kei");
+const yesterdayById = { ...sitterLog, id: "am_2026-11-12", completedByName: "Old", date: ts(new Date("2026-11-13T03:00:00Z")) };
+check("…and yesterday's ID isn't today's, whatever its date", !tasksFor(pet([yesterdayById]) as never, now, {}).find((t) => t.itemId === "am")?.done);
+const randomId = { ...sitterLog, id: "x9", completedByName: "Older", date: ts(new Date("2026-11-13T08:00:00Z")) }; // LA midnight
+check("a log without a day in its ID counts by its date in LA", tasksFor(pet([randomId]) as never, now, {}).find((t) => t.itemId === "am")?.done?.by === "Older");
+
+// A check-off made here (Tokyo browser) on the LA pet: LA's day, noon LA, the app's ID
+const made = feedingLogDoc("rex", "am", "u1", "Kei", now, "all", am!.time, LA);
+check("check-off ID has the LA day", made.id === "am_2026-11-13");
+check("dated noon LA", (made.data.date as Date).toISOString() === "2026-11-13T20:00:00.000Z");
+check("feedingLogId in LA vs this browser", feedingLogId("am", now, LA) === "am_2026-11-13" && feedingLogId("am", now) === "am_2026-11-14");
+
+// Doses: 8 AM LA daily; the log's scheduledTime is that instant
+const med = { id: "m1", medicationName: "Apoquel", frequency: "Daily", isActive: true, scheduledTimes: [ts(EIGHT_AM_LA)],
+  startDate: ts(new Date("2026-11-01T07:00:00Z")) };
+const doseLog = { id: "m1-x", scheduleId: "m1", scheduledTime: ts(new Date("2026-11-13T16:00:00Z")),
+  actualTime: ts(new Date("2026-11-13T16:05:00Z")), ownerId: "sam", wasGiven: true };
+const t2 = tasksFor(pet([], [doseLog], [med]) as never, now, { sam: "Sam" });
+const dose = t2.find((t) => t.kind === "medication");
+check("dose at 8:00 AM LA today", dose?.time.toISOString() === "2026-11-13T16:00:00.000Z");
+check("the LA dose log matches it", dose?.done?.by === "Sam");
+// Weekly from Friday Nov 6 (LA midnight = 5 PM Nov 6 Tokyo): due on LA's Friday
+const weekly = { ...med, frequency: "Weekly", startDate: ts(new Date("2026-11-06T08:00:00Z")) };
+check("weekly: due on the LA day", shouldGiveOn(weekly, now, LA) && !shouldGiveOn(weekly, now));
+
+// Clock changes in LA
+check("8 AM on the March change day (PDT)", dateIn(2026, 2, 8, 8, 0, LA).toISOString() === "2026-03-08T15:00:00.000Z");
+check("8 AM on the November change day (PST)", dateIn(2026, 10, 1, 8, 0, LA).toISOString() === "2026-11-01T16:00:00.000Z");
+
+// The "<city> time" label
+check("label while away", awayLabel([LA], now, "Asia/Tokyo") === "Los Angeles time");
+check("no label at home", awayLabel([LA], now, LA) === null);
+check("no label in a zone with the same clock (Vancouver)", awayLabel([LA], now, "America/Vancouver") === null);
+check("no label without a home zone", awayLabel([undefined], now, "Asia/Tokyo") === null);
+
+console.log(`\n${ok} ok, ${bad} wrong`);
+process.exit(bad ? 1 : 0);
