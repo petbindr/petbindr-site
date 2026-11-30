@@ -30,7 +30,7 @@ import AccountCard from "./AccountCard";
 import { SitInvites, MyClients, type PetView } from "./SitterMode";
 import { toSit, isLive, isUpcoming, clientsFrom, sitsByPet, may, doneToday, type Sit, type ShareDoc } from "./sitter";
 import {
-  tasksFor, startOfDay, feedingLogDoc, validZone, awayLabel, medicationLogDoc, doseLogId, mayChangeDose, doseChangeFields,
+  tasksFor, startOfDay, feedingLogDoc, validZone, awayLabels, medicationLogDoc, doseLogId, mayChangeDose, doseChangeFields,
   type PetDay, type TodayTask, type FeedingAmount, type MedicationSchedule,
   type FeedingLog, type MedicationLog, type FeedingSchedule,
 } from "./today";
@@ -364,7 +364,8 @@ function SignedIn({ user }: { user: User }) {
   }, [db, taskKey, dayKey]);
 
   // Names for doses (the log keeps only the user's ID)
-  const doseUserIds = Object.values(days).flatMap((d) => (d.medicationLogs || []).map((l) => l.givenBy || l.ownerId || "")).filter(Boolean);
+  // and for whoever last changed one ("Skipped by" names them even if they gave no dose that day, review 2026-12-01 #15)
+  const doseUserIds = Object.values(days).flatMap((d) => (d.medicationLogs || []).flatMap((l) => [l.givenBy || l.ownerId || "", l.changedBy || ""])).filter(Boolean);
   useEffect(() => {
     for (const uid of new Set(doseUserIds)) {
       if (names[uid]) continue;
@@ -403,7 +404,8 @@ function SignedIn({ user }: { user: User }) {
   }
 
   const doneCount = tasks.filter((t) => t.done).length;
-  const away = awayLabel(taskPets.map((p) => p.tz), now);
+  // Per pet: pets can have different home zones (review 2026-12-01 #15)
+  const away = awayLabels(taskPets, now);
   const ready = loaded.own && loaded.co && sitsLoaded;
   const sitting = clients.length > 0;
   const first = (myName || "").split(" ")[0];
@@ -456,9 +458,13 @@ function SignedIn({ user }: { user: User }) {
       ) : (
         <>
           <Card title={`Today${tasks.length ? ` · ${doneCount === tasks.length ? "All done" : `${doneCount} of ${tasks.length} done`}` : ""}`}>
-            {away && (
+            {away.shared ? (
               <p className="font-inter text-(--slate-gray) mb-2" style={{ fontSize: "13px" }}>
-                Times are {away}, where {taskPets.length > 1 ? "the pets live" : "the pet lives"}.
+                Times are {away.shared}, where {taskPets.length > 1 ? "the pets live" : "the pet lives"}.
+              </p>
+            ) : Object.keys(away.perPet).length > 0 && (
+              <p className="font-inter text-(--slate-gray) mb-2" style={{ fontSize: "13px" }}>
+                Times are each pet&apos;s home time.
               </p>
             )}
             {tasks.length === 0 ? (
@@ -466,7 +472,7 @@ function SignedIn({ user }: { user: User }) {
             ) : (
               <ul className="divide-y divide-(--mist-gray)">
                 {tasks.map((t) => (
-                  <TaskRow key={t.key} task={t} showPet={taskPets.length > 1} uid={user.uid} myName={myName || user.email || "Someone"}
+                  <TaskRow key={t.key} task={t} showPet={taskPets.length > 1} zoneLabel={away.perPet[t.petId]} uid={user.uid} myName={myName || user.email || "Someone"}
                     ownsPet={ownIds.has(t.petId)} />
                 ))}
               </ul>
@@ -634,7 +640,7 @@ function AddAnotherPet({ uid }: { uid: string }) {
 
 // MARK: - A row on Today
 
-function TaskRow({ task, showPet, uid, myName, ownsPet }: { task: TodayTask; showPet: boolean; uid: string; myName: string; ownsPet: boolean }) {
+function TaskRow({ task, showPet, zoneLabel, uid, myName, ownsPet }: { task: TodayTask; showPet: boolean; zoneLabel?: string; uid: string; myName: string; ownsPet: boolean }) {
   const { db } = firebase();
   const [busy, setBusy] = useState(false);
   const [choosing, setChoosing] = useState(false);
@@ -724,7 +730,10 @@ function TaskRow({ task, showPet, uid, myName, ownsPet }: { task: TodayTask; sho
   return (
     <li className="py-3">
       <div className="flex items-center gap-3">
-        <div className="w-16 shrink-0 font-inter text-(--slate-gray)" style={{ fontSize: "14px" }}>{fmtTime(task.time, task.timeZone)}</div>
+        <div className="w-16 shrink-0 font-inter text-(--slate-gray)" style={{ fontSize: "14px" }}>
+          {fmtTime(task.time, task.timeZone)}
+          {zoneLabel && <span className="block" style={{ fontSize: "11px" }}>{zoneLabel}</span>}
+        </div>
         <div className="flex-1 min-w-0">
           <p className="font-inter font-semibold text-(--charcoal)">
             {isFeeding ? "🍽️ " : "💊 "}{showPet ? `${task.petName} · ` : ""}{task.title}

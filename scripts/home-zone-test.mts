@@ -2,7 +2,7 @@
 // looking after a Los Angeles pet sees the LA day and clock, and its check-offs
 // get the same day and ID as the app's and the server's. Run: node scripts/home-zone-test.mts
 process.env.TZ = "Asia/Tokyo"; // this "browser" is in Tokyo
-const { tasksFor, feedingLogDoc, mealServedOn, shouldGiveOn, dateIn, awayLabel, feedingLogId } = await import("../app/app/today.ts");
+const { tasksFor, feedingLogDoc, mealServedOn, shouldGiveOn, dateIn, awayLabel, awayLabels, wallInputs, fromWallInputs, fmtDayTime, feedingLogId } = await import("../app/app/today.ts");
 
 let ok = 0, bad = 0;
 const check = (label: string, cond: boolean) => { cond ? ok++ : bad++; console.log(cond ? "ok   " : "WRONG", label); };
@@ -66,6 +66,24 @@ check("label while away", awayLabel([LA], now, "Asia/Tokyo") === "Los Angeles ti
 check("no label at home", awayLabel([LA], now, LA) === null);
 check("no label in a zone with the same clock (Vancouver)", awayLabel([LA], now, "America/Vancouver") === null);
 check("no label without a home zone", awayLabel([undefined], now, "Asia/Tokyo") === null);
+
+// Today's away label per pet (review 2026-12-01 #15)
+const DEN = "America/Denver";
+const both = awayLabels([{ id: "a", tz: LA }, { id: "b", tz: LA }], now, "Asia/Tokyo");
+check("same home zone: one label above the list", both.shared === "Los Angeles time" && Object.keys(both.perPet).length === 0);
+const mixed = awayLabels([{ id: "a", tz: LA }, { id: "b", tz: DEN }], now, "Asia/Tokyo");
+check("two home zones: a label per pet", mixed.shared === null && mixed.perPet.a === "Los Angeles time" && mixed.perPet.b === "Denver time");
+const halfHome = awayLabels([{ id: "a", tz: LA }, { id: "b", tz: DEN }], now, LA);
+check("browser in one pet's zone: only the other pet labeled", halfHome.shared === null && !halfHome.perPet.a && halfHome.perPet.b === "Denver time");
+check("at home: no labels", awayLabels([{ id: "a", tz: LA }], now, LA).shared === null && Object.keys(awayLabels([{ id: "a", tz: LA }], now, LA).perPet).length === 0);
+
+// Reminder times on the pet's home clock (review 2026-12-01 #15)
+const NINE_AM_LA = new Date("2026-12-01T17:00:00Z");
+check("inputs show the home clock", JSON.stringify(wallInputs(NINE_AM_LA, LA)) === JSON.stringify({ day: "2026-12-01", time: "09:00" }));
+check("inputs read back on the home clock", fromWallInputs("2026-12-01", "09:00", LA)?.getTime() === NINE_AM_LA.getTime());
+check("Tokyo inputs differ for the same moment", wallInputs(NINE_AM_LA, "Asia/Tokyo").day === "2026-12-02");
+check("bad input: null", fromWallInputs("2026-12", "09:00", LA) === null && fromWallInputs("2026-12-01", "9am", LA) === null);
+check("shown on the home clock", fmtDayTime(NINE_AM_LA, LA).endsWith("9:00 AM") && fmtDayTime(NINE_AM_LA, "Asia/Tokyo").endsWith("2:00 AM"));
 
 console.log(`\n${ok} ok, ${bad} wrong`);
 process.exit(bad ? 1 : 0);

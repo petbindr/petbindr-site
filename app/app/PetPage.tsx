@@ -11,7 +11,7 @@ import { collection, doc, onSnapshot } from "firebase/firestore";
 import { getBlob, ref } from "firebase/storage";
 import { asImage, downloadName, safeKind } from "./attachments";
 import { firebase } from "./firebase";
-import { toDate, repeatSummary, type MedicationSchedule, type MealRepeat } from "./today";
+import { toDate, repeatSummary, fmtDayTime, validZone, type MedicationSchedule, type MealRepeat } from "./today";
 import AddToRecord from "./AddToRecord";
 import CareEditor from "./CareEditor";
 import { VaccinesEditor, AllergiesEditor, RemindersEditor, type AllergyDoc } from "./HealthEditors";
@@ -29,6 +29,8 @@ type PetData = {
   insuranceInfo?: { provider?: string; policyNumber?: string; phone?: string } | null;
   routinesAndBehaviors?: Record<string, string> | null;
   ownerId?: string;
+  // The pet's home time zone (Fresh list 16; on the sitter's copy too)
+  homeTimeZone?: string;
   // Sitter's copy only: the owners' reminders due during the sit (Fresh list 16 R2)
   sitReminders?: { id: string; title?: string; date?: Stamp; category?: string; notes?: string; isCompleted?: boolean }[];
 };
@@ -276,7 +278,8 @@ export default function PetPage({ petId, onBack, sitter }: { petId: string; onBa
                 <li key={r.id} className="font-inter text-(--charcoal)">
                   <p><span className="font-semibold">{r.title || "Reminder"}</span>{r.isCompleted ? <span className="text-(--slate-gray)"> · Done</span> : null}</p>
                   <p className="text-(--slate-gray)" style={{ fontSize: "14px" }}>
-                    {d ? `${d.toLocaleDateString([], { weekday: "short", month: "short", day: "numeric" })}, ${d.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}` : ""}
+                    {/* On the pet's home clock, like the app (review 2026-12-01 #15) */}
+                    {d ? fmtDayTime(d, validZone(pet.homeTimeZone)) : ""}
                     {r.category && r.category !== "Custom" ? ` · ${r.category}` : ""}
                   </p>
                   {r.notes && <p className="whitespace-pre-line" style={{ fontSize: "14px" }}>{r.notes}</p>}
@@ -303,7 +306,7 @@ export default function PetPage({ petId, onBack, sitter }: { petId: string; onBa
         <>
           <VaccinesEditor petId={petId} uid={user!.uid} records={records} />
           <AllergiesEditor petId={petId} allergies={allergies as AllergyDoc[]} />
-          <RemindersEditor petId={petId} uid={user!.uid} petName={name} petOwnerId={String(pet.ownerId || "")} />
+          <RemindersEditor petId={petId} uid={user!.uid} petName={name} petOwnerId={String(pet.ownerId || "")} timeZone={validZone(pet.homeTimeZone)} />
         </>
       )}
 

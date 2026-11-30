@@ -19,6 +19,7 @@ import {
   type VaccineForm, type AllergyForm, type ReminderForm,
 } from "./records";
 import { toDate, fmtDay, type HealthRecord } from "./health";
+import { fmtDayTime, wallInputs, fromWallInputs } from "./today";
 
 const input = "w-full rounded-lg px-3 py-2 font-inter text-(--charcoal)";
 const inputStyle = { border: "1px solid var(--mist-gray)", background: "var(--input-bg, white)", fontSize: "16px" };
@@ -28,9 +29,6 @@ const SAVE_ERROR = "Couldn't save that. Check your connection and try again.";
 function dayInput(d: Date | null): string {
   if (!d) return "";
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
-}
-function timeInput(d: Date): string {
-  return `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
 }
 
 function Shell({ title, children }: { title: string; children: React.ReactNode }) {
@@ -311,7 +309,8 @@ export function AllergiesEditor({ petId, allergies }: { petId: string; allergies
 type ReminderDoc = { id: string; ownerId: string; petId: string; title?: string; date?: { toDate(): Date }; category?: string; notes?: string;
   isCompleted?: boolean; isRecurring?: boolean; recurringFrequencyDays?: number | null; private?: boolean };
 
-export function RemindersEditor({ petId, uid, petName, petOwnerId }: { petId: string; uid: string; petName: string; petOwnerId: string }) {
+/** timeZone: the pet's home zone; reminder times are shown and entered on that clock, like the app (review 2026-12-01 #15) */
+export function RemindersEditor({ petId, uid, petName, petOwnerId, timeZone }: { petId: string; uid: string; petName: string; petOwnerId: string; timeZone?: string }) {
   const [mine, setMine] = useState<ReminderDoc[]>([]);
   const [shared, setShared] = useState<ReminderDoc[]>([]);
   const reminders = mergeReminders(mine, shared);
@@ -330,13 +329,28 @@ export function RemindersEditor({ petId, uid, petName, petOwnerId }: { petId: st
   const [done, setDone] = useState<string | null>(null);
 
   // Same queries as the app (CalendarStore): the ones I made (private or
-  // not), and the shared ones anyone made for this pet
+  // not), and the shared ones anyone made for this pet. Only this pet's open
+  // ones (review 2026-12-01 #15: every reminder of mine, done ones included,
+  // was read for each pet page); equality filters only, so no extra index.
   useEffect(() => {
     const { db } = firebase();
-    const offMine = onSnapshot(query(collection(db, "customReminders"), where("ownerId", "==", uid)),
-      (s) => setMine(s.docs.map((d) => ({ ...(d.data() as ReminderDoc), id: d.id })).filter((r) => r.petId === petId)),
+    const filled = new Set<string>();
+    const offMine = onSnapshot(query(collection(db, "customReminders"), where("ownerId", "==", uid), where("petId", "==", petId), where("isCompleted", "==", false)),
+      (s) => {
+        const list = s.docs.map((d) => ({ ...(d.data() as ReminderDoc), id: d.id }));
+        setMine(list);
+        // Made on the web before shared reminders (Fresh list 16 R1) with no
+        // `private`: co-owners' query (private == false) never found them. Fill
+        // it in once, as the app does.
+        for (const r of list) {
+          if (r.private === undefined && !filled.has(r.id)) {
+            filled.add(r.id);
+            updateDoc(doc(db, `customReminders/${r.id}`), { private: false }).catch(() => {});
+          }
+        }
+      },
       () => setMine([]));
-    const offShared = onSnapshot(query(collection(db, "customReminders"), where("petId", "==", petId), where("private", "==", false)),
+    const offShared = onSnapshot(query(collection(db, "customReminders"), where("petId", "==", petId), where("private", "==", false), where("isCompleted", "==", false)),
       (s) => setShared(s.docs.map((d) => ({ ...(d.data() as ReminderDoc), id: d.id }))),
       () => setShared([]));
     return () => { offMine(); offShared(); };
@@ -359,7 +373,9 @@ export function RemindersEditor({ petId, uid, petName, petOwnerId }: { petId: st
     .sort((a, b) => (a.date?.toDate().getTime() || 0) - (b.date?.toDate().getTime() || 0));
 
   function formOf(r: ReminderDoc | null): ReminderForm {
-    const base = new Date(); base.setDate(base.getDate() + 1); base.setHours(9, 0, 0, 0);
+    // Tomorrow 9 AM on the pet's home clock
+    const tomorrow = wallInputs(new Date(Date.now() + 86400000), timeZone);
+    const base = fromWallInputs(tomorrow.day, "09:00", timeZone) || new Date();
     return {
       title: r?.title || "", date: r?.date?.toDate() || base, category: r?.category || "Custom",
       notes: r?.notes || "", repeatDays: r?.isRecurring ? (r.recurringFrequencyDays || 30) : null,
@@ -369,18 +385,12 @@ export function RemindersEditor({ petId, uid, petName, petOwnerId }: { petId: st
   function open(r: ReminderDoc | null) {
     const f = formOf(r);
     setEditing(r || "new"); setOpened(f); setError(null); setDone(null);
-    setTitle(f.title); setDay(dayInput(f.date)); setTime(timeInput(f.date)); setCategory(f.category); setNotes(f.notes); setRepeat(f.repeatDays || 0);
+    setTitle(f.title); setDay(wallInputs(f.date, timeZone).day); setTime(wallInputs(f.date, timeZone).time); setCategory(f.category); setNotes(f.notes); setRepeat(f.repeatDays || 0);
     setIsPrivate(f.private === true);
   }
   // A new one, or one I made: only its maker makes it private
   const editingMine = editing === "new" || (editing !== null && editing.ownerId === uid);
-  const when = (() => {
-    const d = dayFromInput(day);
-    const m = /^(\d{2}):(\d{2})$/.exec(time);
-    if (!d || !m) return null;
-    d.setHours(Number(m[1]), Number(m[2]), 0, 0);
-    return d;
-  })();
+  const when = fromWallInputs(day, time, timeZone);
   const canSave = title.trim() !== "" && !!when;
 
   async function save() {
@@ -454,7 +464,7 @@ export function RemindersEditor({ petId, uid, petName, petOwnerId }: { petId: st
                     <div className="min-w-0 flex-1">
                       <p className="font-semibold text-(--charcoal)">{r.title}</p>
                       <p style={{ fontSize: "14px", color: late ? "var(--error-red)" : "var(--slate-gray)" }}>
-                        {d ? `${late ? "Was due " : ""}${d.toLocaleDateString([], { weekday: "short", month: "short", day: "numeric" })}, ${d.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}` : ""}
+                        {d ? `${late ? "Was due " : ""}${fmtDayTime(d, timeZone)}` : ""}
                         {repeatLabel ? ` · ${repeatLabel}` : ""}
                         {r.private === true ? " · Private" : ""}
                         {addedBy(r) ? ` · Added by ${addedBy(r)}` : ""}

@@ -160,9 +160,17 @@ await admin.doc("customReminders/owners").set({ id: "owners", ownerId: "owner", 
 await admin.doc("customReminders/ownersPrivate").set({ id: "ownersPrivate", ownerId: "owner", petId: "rex", title: "Secret", date: rmWhen, category: "Custom", notes: "", isCompleted: false, isRecurring: false, private: true });
 check("co-owner reads the owner's shared reminder", (await getDoc(doc(db, "customReminders/owners"))).exists());
 await denied("can't read the owner's private reminder", getDoc(doc(db, "customReminders/ownersPrivate")));
-const sharedIds = (await getDocs(query(collection(db, "customReminders"), where("petId", "==", "rex"), where("private", "==", false)))).docs.map((d) => d.id);
+// Open ones only (review 2026-12-01 #15)
+const sharedIds = (await getDocs(query(collection(db, "customReminders"), where("petId", "==", "rex"), where("private", "==", false), where("isCompleted", "==", false)))).docs.map((d) => d.id);
 check("the pet's shared list (the web editor's query) has the owner's and hers, not the private one",
   sharedIds.includes("owners") && sharedIds.includes(rm.id) && !sharedIds.includes("ownersPrivate"));
+const mineIds = (await getDocs(query(collection(db, "customReminders"), where("ownerId", "==", uid), where("petId", "==", "rex"), where("isCompleted", "==", false)))).docs.map((d) => d.id);
+check("my open reminders for this pet (the web editor's other query)", mineIds.includes(rm.id) && !mineIds.includes("owners"));
+// Made on the web before shared reminders: no `private`; the editor fills it in once
+await admin.doc("customReminders/preR1").set({ id: "preR1", ownerId: uid, petId: "rex", title: "Old", date: rmWhen, category: "Custom", notes: "", isCompleted: false, isRecurring: false });
+await updateDoc(doc(db, "customReminders/preR1"), { private: false });
+check("an old reminder of mine gets private: false, so the owner sees it", (await admin.doc("customReminders/preR1").get()).get("private") === false);
+await admin.doc("customReminders/preR1").delete();
 await denied("can't make the owner's reminder private", updateDoc(doc(db, "customReminders/owners"), { private: true }));
 // Checking off the owner's repeating reminder: the next one stays the owner's (as HealthEditors' complete)
 const ownersNextId = await nextReminderId("owners");

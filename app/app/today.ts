@@ -74,13 +74,54 @@ export function dateIn(y: number, m: number, d: number, h: number, mi: number, t
 /** "Los Angeles time" while this browser is in another zone than the pets' home
  *  (the same offset now counts as the same), else null */
 export function awayLabel(zones: (string | undefined)[], now: Date, browserZone?: string): string | null {
-  const offset = (tz?: string) => {
-    const p = new Intl.DateTimeFormat("en-US", { timeZone: tz, timeZoneName: "longOffset" }).formatToParts(now);
+  const home = zones.find(Boolean);
+  return home ? zoneAwayLabel(home, now, browserZone) : null;
+}
+
+/** One pet's "Los Angeles time" while this browser's clock differs from its home zone, else null */
+export function zoneAwayLabel(tz: string | undefined, now: Date, browserZone?: string): string | null {
+  const offset = (z?: string) => {
+    const p = new Intl.DateTimeFormat("en-US", { timeZone: z, timeZoneName: "longOffset" }).formatToParts(now);
     return p.find((x) => x.type === "timeZoneName")?.value || "";
   };
-  const home = zones.find(Boolean);
-  if (!home || offset(home) === offset(browserZone)) return null;
-  return `${home.split("/").pop()!.replace(/_/g, " ")} time`;
+  if (!tz || offset(tz) === offset(browserZone)) return null;
+  return `${tz.split("/").pop()!.replace(/_/g, " ")} time`;
+}
+
+/** Today's away note, per pet (review 2026-12-01 #15: it used the first pet's zone
+ *  for all). `shared`: every pet keeps the same away label, shown once above the
+ *  list; otherwise `perPet` names each away pet's label, shown on its rows. */
+export function awayLabels(pets: { id: string; tz?: string }[], now: Date, browserZone?: string):
+  { shared: string | null; perPet: Record<string, string> } {
+  const perPet: Record<string, string> = {};
+  for (const p of pets) {
+    const label = zoneAwayLabel(p.tz, now, browserZone);
+    if (label) perPet[p.id] = label;
+  }
+  const labels = pets.map((p) => perPet[p.id] ?? null);
+  const shared = labels.length > 0 && labels.every((l) => l !== null && l === labels[0]) ? labels[0] : null;
+  return { shared, perPet: shared ? {} : perPet };
+}
+
+/** "Mon, Dec 1, 9:00 AM" on the pet's home clock (tz undefined: the browser's) */
+export function fmtDayTime(d: Date, tz?: string): string {
+  const z = tz ? { timeZone: tz } : {};
+  return `${d.toLocaleDateString([], { weekday: "short", month: "short", day: "numeric", ...z })}, ${d.toLocaleTimeString([], { hour: "numeric", minute: "2-digit", ...z })}`;
+}
+
+/** A date and time input's values ("2026-12-01", "09:00") for d on the pet's home clock */
+export function wallInputs(d: Date, tz?: string): { day: string; time: string } {
+  const p = partsIn(d, tz);
+  const two = (n: number) => String(n).padStart(2, "0");
+  return { day: `${p.y}-${two(p.m + 1)}-${two(p.d)}`, time: `${two(p.h)}:${two(p.mi)}` };
+}
+
+/** Back from those inputs: that day and time on the pet's home clock, or null */
+export function fromWallInputs(day: string, time: string, tz?: string): Date | null {
+  const d = /^(\d{4})-(\d{2})-(\d{2})$/.exec(day), t = /^(\d{2}):(\d{2})$/.exec(time);
+  if (!d || !t) return null;
+  const at = dateIn(Number(d[1]), Number(d[2]) - 1, Number(d[3]), Number(t[1]), Number(t[2]), tz);
+  return isNaN(at.getTime()) ? null : at;
 }
 
 export function startOfDay(d: Date, tz?: string): Date {
