@@ -383,9 +383,11 @@ function ActiveLink({ data, token, onChanged, pending, onQueued }: {
       )}
 
       {!data.helper && data.pets.some((p) => (p.reminders || []).length > 0) && (
-        <Card title={`${owner}'s reminders`}>
+        // Named for the pet, not the link's maker: a co-owner's link shows
+        // reminders the other owner added too (hand-check 18)
+        <Card title={data.pets.length > 1 ? "Reminders" : `${data.pets[0].name}'s reminders`}>
           <p className="font-inter text-(--slate-gray) mb-3" style={{ fontSize: "0.875rem" }}>
-            Due while you&apos;re looking after {data.pets.length > 1 ? "them" : data.pets[0].name}. {owner} checks these off.
+            Due while you&apos;re looking after {data.pets.length > 1 ? "them" : data.pets[0].name}, just so you know. {data.pets.length > 1 ? "Their" : `${data.pets[0].name}'s`} family checks these off.
           </p>
           <div className="space-y-4">
             {data.pets.filter((p) => (p.reminders || []).length > 0).map((pet) => (

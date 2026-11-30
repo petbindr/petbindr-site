@@ -264,9 +264,9 @@ export default function PetPage({ petId, onBack, sitter }: { petId: string; onBa
       )}
 
       {sitter && (pet.sitReminders || []).length > 0 && (
-        <Card title={`${sitter.ownerName || "The owner"}'s reminders`}>
+        <Card title={`${name}'s reminders`}>
           <p className="font-inter text-(--slate-gray) mb-2" style={{ fontSize: "14px" }}>
-            Due during your sit, to know about. {sitter.ownerName || "The owner"} checks these off.
+            Due during your sit, just so you know. {name}&apos;s family checks these off.
           </p>
           <ul className="space-y-2">
             {(pet.sitReminders || []).map((r) => {
