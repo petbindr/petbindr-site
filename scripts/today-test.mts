@@ -73,6 +73,13 @@ check("summary: every day", repeatSummary(undefined) === null);
   const mid = { ...med, scheduledTimes: [ts(new Date(2026, 0, 1, 1, 0))] };
   const t5 = tasksFor({ ...day(late), medications: [mid] } as never, at(2), { u1: "Ruth" });
   check("yesterday's 10 PM dose given at 12:30 AM: today's 1 AM not done", t5[0]?.done === null);
+  // Fresh list 15 O5: today's 12 AM dose given at 11:55 PM last night is done
+  // (the app and the server file a dose by its own day; web Today kept only
+  // logs made today, so it read "not given")
+  const early = [{ id: "e", scheduleId: "m1", scheduledTime: ts(at(0, 0)), actualTime: ts(new Date(2026, 10, 11, 23, 55)), ownerId: "u1", wasGiven: true }];
+  const zero = { ...med, scheduledTimes: [ts(new Date(2026, 0, 1, 0, 0))] };
+  const t6 = tasksFor({ ...day(early), medications: [zero] } as never, at(0, 20), { u1: "Ruth" });
+  check("today's 12 AM dose given at 11:55 PM: done", t6[0]?.done?.logId === "e");
   // An exact match wins over a moved log, and the helper agrees with tasksFor
   const both = [...logs, { id: "g10", scheduleId: "m1", scheduledTime: ts(at(10)), actualTime: ts(at(10, 1)), ownerId: "u1", wasGiven: true }];
   check("exact hour match first", logsForSlot(at(10), [at(10)], both as never).map((l) => l.id).join() === "g10");

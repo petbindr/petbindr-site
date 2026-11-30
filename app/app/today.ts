@@ -203,10 +203,12 @@ export function tasksFor(day: PetDay, now: Date, names: Record<string, string>):
   for (const med of day.medications) {
     if (!shouldGiveOn(med, now)) continue;
     const slots = (med.scheduledTimes || []).map(toDate).filter((t): t is Date => !!t).map((t) => todayAt(t, now));
-    // Today's logs for this medication (logged today, like the app's todaysLogs)
+    // Today's doses' logs for this medication: by the dose's own day, like the
+    // app's todaysLogs and the server (Fresh list 15 O5: by when it was given,
+    // today's 12 AM dose given at 11:55 PM read "not given" here)
     const medLogs = day.medicationLogs.filter((l) => {
-      const at = toDate(l.actualTime);
-      return l.scheduleId === med.id && at && sameDay(at, now) && toDate(l.scheduledTime);
+      const due = toDate(l.scheduledTime);
+      return l.scheduleId === med.id && due && sameDay(due, now);
     });
     for (const time of slots) {
       // Like the app (MedicationLog.forSlot) and the server (logsForDoses): a log
