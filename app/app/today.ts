@@ -143,7 +143,7 @@ export function repeatSummary(r: MealRepeat): string | null {
 
 export type FeedingSchedule = { scheduleItems?: { id: string; time?: Stamp; portion?: string }[]; mealDays?: Record<string, MealRepeat> } | null;
 export type FeedingLog = { id: string; scheduleItemId?: string; date?: Stamp; completedAt?: Stamp; completedBy?: string; completedByName?: string; amount?: string; pending?: boolean };
-export type MedicationLog = { id: string; scheduleId?: string; scheduledTime?: Stamp; actualTime?: Stamp; ownerId?: string; givenBy?: string; notes?: string; wasGiven?: boolean; pending?: boolean };
+export type MedicationLog = { id: string; scheduleId?: string; scheduledTime?: Stamp; actualTime?: Stamp; ownerId?: string; givenBy?: string; notes?: string; wasGiven?: boolean; changedBy?: string; changedAt?: Stamp; pending?: boolean };
 
 export type PetDay = {
   petId: string; petName: string;
@@ -157,6 +157,13 @@ function doseBy(log: MedicationLog, names: Record<string, string>): string {
   if (m) return m[1];
   const uid = log.givenBy || log.ownerId || "";
   return names[uid] || "Someone";
+}
+
+/** Who the row names: whoever last changed the dose ("Didn't Give It" / "Given
+ *  After All", which keep the log its giver's), else who logged it. An owner
+ *  marking a sitter's dose not given read "Skipped by" the sitter (hand-check 17). */
+function doseShownBy(log: MedicationLog, names: Record<string, string>): string {
+  return (log.changedBy && names[log.changedBy]) || doseBy(log, names);
 }
 
 /** The logs that count for one dose time, the same as the app's MedicationLog.forSlot
@@ -220,7 +227,9 @@ export function tasksFor(day: PetDay, now: Date, names: Record<string, string>):
         key: `${day.petId}-med-${med.id}-${time.getTime()}`, kind: "medication", petId: day.petId, petName: day.petName,
         itemId: med.id, title: med.medicationName || "Medication", detail: (med.dosage || "").trim(), time,
         done: log ? {
-          by: doseBy(log, names), at: toDate(log.actualTime) || time, amount: "all", logId: log.id,
+          by: doseShownBy(log, names),
+          // A skipped dose: when it was marked not given, if known
+          at: (log.wasGiven === false && toDate(log.changedAt)) || toDate(log.actualTime) || time, amount: "all", logId: log.id,
           byUserId: log.givenBy || log.ownerId || "", pending: log.pending === true, skipped: log.wasGiven === false,
         } : null,
       });

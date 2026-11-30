@@ -22,6 +22,12 @@ const med = { id: "m1", medicationName: "Insulin", dosage: "2 units", frequency:
 const day = (logs: object[]) => ({ petId: "rex", petName: "Rex", feeding: null, feedingLogs: [], medications: [med], medicationLogs: logs });
 const skipped = tasksFor(day([{ id: "l1", scheduleId: "m1", scheduledTime: ts(new Date(2026, 10, 12, 8, 0)), actualTime: ts(new Date(2026, 10, 12, 8, 5)), ownerId: "u1", wasGiven: false }]) as never, now, { u1: "Ruth" });
 check("skipped dose: done, marked skipped", !!skipped[0]?.done && skipped[0].done.skipped === true);
+check("skipped dose with no change: named by who logged it", skipped[0]?.done?.by === "Ruth");
+// An owner marked a sitter's dose "Didn't Give It" (hand-check 17: read "Skipped by Sam")
+const ownerSkipped = tasksFor(day([{ id: "l3", scheduleId: "m1", scheduledTime: ts(new Date(2026, 10, 12, 8, 0)), actualTime: ts(new Date(2026, 10, 12, 8, 5)), ownerId: "sam", wasGiven: false, changedBy: "jordan", changedAt: ts(new Date(2026, 10, 12, 8, 40)) }]) as never, now, { sam: "Sam", jordan: "Jordan" });
+check("changed dose: named by who changed it", ownerSkipped[0]?.done?.by === "Jordan");
+check("skipped dose: at the time it was marked", ownerSkipped[0]?.done?.at.getMinutes() === 40);
+check("still the sitter's log (who may change it)", ownerSkipped[0]?.done?.byUserId === "sam");
 const given = tasksFor(day([{ id: "l2", scheduleId: "m1", scheduledTime: ts(new Date(2026, 10, 12, 8, 0)), actualTime: ts(new Date(2026, 10, 12, 8, 5)), ownerId: "u1", wasGiven: true, pending: true }]) as never, now, { u1: "Ruth" });
 check("given dose: not skipped", given[0]?.done?.skipped === false);
 check("unsent dose: pending", given[0]?.done?.pending === true);

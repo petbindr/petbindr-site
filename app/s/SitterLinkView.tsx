@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { track } from "@vercel/analytics";
 import { loadQueue, shouldAutoRefresh } from "./loadQueue";
 import { glucoseUnitFor, glucoseText, parseGlucose, unitLabel, type GlucoseUnit } from "./glucose";
+import { CALL_TIMEOUT_MS, OFFLINE_MESSAGE, callFunctionAt } from "./callFunction";
 import { addPending, flushPending, pendingKey, readPending, removePending, type PendingCheckOff } from "./pendingCheckOffs";
 
 // Cloud Functions base (override for local testing against the emulator)
@@ -67,32 +68,8 @@ type LinkData =
       reason?: "noLongerOwner" | null;
     };
 
-const OFFLINE_MESSAGE = "Couldn't reach PetBindr. Check your connection and try again.";
-
-async function callFunction<T>(name: string, data: Record<string, unknown>): Promise<T> {
-  let res: Response;
-  try {
-    res = await fetch(`${FUNCTIONS_URL}/${name}`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ data }),
-      referrerPolicy: "no-referrer",
-    });
-  } catch {
-    // No signal or the request was blocked: the browser's own text ("Load failed",
-    // "Failed to fetch") meant nothing to a sitter standing next to the pet
-    throw new Error(OFFLINE_MESSAGE);
-  }
-  const json = await res.json().catch(() => ({}));
-  if (!res.ok || json.error) {
-    // Unexpected server errors come back as the bare word "INTERNAL"
-    const status = json?.error?.status;
-    const friendly = status && !["INTERNAL", "UNAVAILABLE", "UNKNOWN", "DEADLINE_EXCEEDED"].includes(status);
-    const err = new Error(friendly && json.error.message ? json.error.message : "Something went wrong. Please try again.");
-    (err as Error & { status?: string }).status = status;
-    throw err;
-  }
-  return json.result as T;
+function callFunction<T>(name: string, data: Record<string, unknown>, timeoutMs?: number): Promise<T> {
+  return callFunctionAt<T>(FUNCTIONS_URL, name, data, timeoutMs);
 }
 
 /** This browser's storage for queued check-offs, or null where it's blocked */
@@ -170,7 +147,9 @@ export default function SitterLinkView() {
     if (!queue) {
       queue = loadQueue(async (isOpen) => {
         try {
-          const fresh = await callFunction<LinkData>("getSitterLink", { link, v: 2, photos: !havePhotos.current, refresh: !isOpen });
+          const fresh = await callFunction<LinkData>("getSitterLink", { link, v: 2, photos: !havePhotos.current, refresh: !isOpen },
+            // The first load carries the pets' photos: give it longer on a slow phone
+            havePhotos.current ? CALL_TIMEOUT_MS : 45_000);
           setData((prev) => {
             if (fresh.state !== "active" || !havePhotos.current || !prev || prev.state !== "active") return fresh;
             const before = new Map(prev.pets.map((p) => [p.id, p]));
