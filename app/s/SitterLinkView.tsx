@@ -6,7 +6,8 @@ import { loadQueue, shouldAutoRefresh } from "./loadQueue";
 import { glucoseUnitFor, glucoseText, parseGlucose, unitLabel, type GlucoseUnit } from "./glucose";
 import { CALL_TIMEOUT_MS, callFunctionAt, isPassingError } from "./callFunction";
 import {
-  addPending, flushNotes, flushPending, pendingKey, queuedCheckOffs, readPending, storageKey, undoPending, type PendingCheckOff,
+  addPending, flushNotes, flushPending, pendingKey, queuedCheckOffs, readPending, settleRow, storageKey, undoPending, withFlushLock,
+  type LocksLike, type PendingCheckOff,
 } from "./pendingCheckOffs";
 
 // Cloud Functions base (override for local testing against the emulator)
@@ -197,12 +198,17 @@ export default function SitterLinkView() {
     if (flushing.current || readPending(linkStorage(), link).length === 0) return;
     flushing.current = true;
     try {
-      const result = await flushPending(linkStorage(), link, (p) => sendCheckOff(link, p), isPassingError);
-      setPending(result.left);
-      const notes = flushNotes(result, firstName(ownerRef.current));
-      if (notes.length) setQueueNote((prev) => [...prev, ...notes]);
-      if (result.saved.length) setSavedLate((prev) => [...prev, ...result.saved]);
-      if (result.sent || result.refused.length) load(link, true);
+      // One tab at a time (review 2026-12-02 #6); another tab's sends reach
+      // this one as storage events
+      const locks = typeof navigator !== "undefined" ? (navigator as { locks?: LocksLike }).locks : undefined;
+      await withFlushLock(locks, linkStorage(), link, async () => {
+        const result = await flushPending(linkStorage(), link, (p) => sendCheckOff(link, p), isPassingError);
+        setPending(result.left);
+        const notes = flushNotes(result, firstName(ownerRef.current));
+        if (notes.length) setQueueNote((prev) => [...prev, ...notes]);
+        if (result.saved.length) setSavedLate((prev) => [...prev, ...result.saved]);
+        if (result.sent || result.refused.length) load(link, true);
+      });
     } finally {
       flushing.current = false;
     }
@@ -736,6 +742,8 @@ function TodayRow({ item, pet, tz, token, onChanged, glucoseUnit, pending, onQue
       await callFunction("sitterLinkCheckOff", {
         link: token, petId: pet.id, kind: item.kind, itemId: item.id, due: Date.parse(item.due), undo: true,
       });
+      // Nothing queued for this row is sent after it (review 2026-12-02 #6)
+      onQueued(settleRow(linkStorage(), token, { petId: pet.id, kind: item.kind, itemId: item.id, due: Date.parse(item.due) }));
       setDone(null);
       setChoosing(false);
       onChanged();
@@ -774,6 +782,9 @@ function TodayRow({ item, pet, tz, token, onChanged, glucoseUnit, pending, onQue
         ...(glucose !== null ? { glucose } : {}),
       });
       setDone(result.done);
+      // A queued Undo (or another tab's queued check-off) for this row isn't
+      // sent after it: it deleted this check-off (review 2026-12-02 #6)
+      onQueued(settleRow(linkStorage(), token, { petId: pet.id, kind: item.kind, itemId: item.id, due: Date.parse(item.due) }));
       // Someone else gave it first: their check-off stands, and the reading wasn't saved
       if (result.already && glucose !== null) {
         setError(`${result.done?.by || "Someone"} already gave this dose, so the reading wasn't saved. Send it to the owner in an update instead.`);

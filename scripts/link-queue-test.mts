@@ -1,6 +1,6 @@
 // Checks for app/s/pendingCheckOffs.ts (sitter link check-offs made with no
 // signal, Fresh list 15 O1). Run: node scripts/link-queue-test.mts
-import { addPending, flushNotes, flushPending, pendingKey, queuedCheckOffs, readPending, removePending, undoPending, type PendingCheckOff } from "../app/s/pendingCheckOffs.ts";
+import { addPending, flushLockKey, flushNotes, flushPending, pendingKey, queuedCheckOffs, readPending, removePending, settleRow, STORAGE_LOCK_MS, undoPending, withFlushLock, type LocksLike, type PendingCheckOff } from "../app/s/pendingCheckOffs.ts";
 import { isPassingError, OFFLINE_MESSAGE } from "../app/s/callFunction.ts";
 
 let ok = 0, bad = 0;
@@ -127,6 +127,59 @@ addPending(store, LINK, { ...dose, at: now });
 list = readPending(store, LINK);
 check("tapping again after Undo puts the check-off back", list.length === 1 && !list[0].undo);
 removePending(store, LINK, pendingKey(dose));
+
+// Review 2026-12-02 #6: a direct save after a queued Undo drops the Undo, so
+// the next flush doesn't delete the new check-off
+undoPending(store, LINK, dinner, now);
+check("queued Undo waiting", readPending(store, LINK).some((p) => p.undo));
+const afterSettle = settleRow(store, LINK, dinner);
+check("direct check-off drops the queued Undo for that row", afterSettle.length === 0 && readPending(store, LINK).length === 0);
+sent = [];
+await flushPending(store, LINK, async (p) => { sent.push(p); return {}; }, isPassingError);
+check("nothing sent after it", sent.length === 0);
+// ...and a direct Undo drops a check-off queued (another tab) for that row
+addPending(store, LINK, dinner);
+addPending(store, LINK, dose);
+settleRow(store, LINK, dinner);
+list = readPending(store, LINK);
+check("direct Undo drops only that row's queued check-off", list.length === 1 && list[0].itemId === "med1");
+removePending(store, LINK, pendingKey(dose));
+
+// One tab sends at a time: Web Locks
+{
+  const held = new Set<string>();
+  const locks: LocksLike = {
+    request: async (name, { ifAvailable }, cb) => {
+      if (held.has(name) && ifAvailable) return cb(null);
+      held.add(name);
+      try { return await cb({ name }); } finally { held.delete(name); }
+    },
+  };
+  let runs = 0;
+  let release!: () => void;
+  const first = withFlushLock(locks, store, LINK, () => new Promise<void>((res) => { runs++; release = res; }));
+  const second = await withFlushLock(locks, store, LINK, async () => { runs++; });
+  check("Web Locks: a second tab doesn't send while the first does", second === false && runs === 1);
+  release();
+  check("Web Locks: the first one ran", (await first) === true);
+  check("Web Locks: free again after", (await withFlushLock(locks, store, LINK, async () => { runs++; })) === true && runs === 2);
+}
+// ...and a storage lock where there are no Web Locks
+{
+  let t = now;
+  let runs = 0;
+  let release!: () => void;
+  const first = withFlushLock(null, store, LINK, () => new Promise<void>((res) => { runs++; release = res; }), () => t);
+  const second = await withFlushLock(null, store, LINK, async () => { runs++; }, () => t);
+  check("storage lock: a second tab doesn't send while the first does", second === false && runs === 1);
+  release();
+  await first;
+  check("storage lock: released after", mem.get(flushLockKey(LINK)) === undefined);
+  store.setItem(flushLockKey(LINK), `${now}:x`);  // a tab closed while sending
+  t = now + STORAGE_LOCK_MS + 1;
+  check("storage lock: a stale one doesn't block for good", (await withFlushLock(null, store, LINK, async () => { runs++; }, () => t)) === true && runs === 2);
+  check("no storage at all: sends", (await withFlushLock(null, null, LINK, async () => { runs++; })) === true && runs === 3);
+}
 
 // Resending one that did arrive answers "already" on the server: functions
 // scripts/link-one-log-test.cjs (tests/run-all.sh link-one-log)

@@ -80,6 +80,62 @@ export function removePending(store: KeyValueStore | null, link: string, key: st
   return list;
 }
 
+/**
+ * A direct check-off or Undo of a row settles it: whatever is still queued for
+ * that row (a queued Undo, or a check-off another tab queued) is dropped, so
+ * the next flush doesn't undo the new check-off or redo the undone one
+ * (review 2026-12-02 #6: a queued Undo deleted the check-off made after it).
+ */
+export function settleRow(store: KeyValueStore | null, link: string,
+  row: Pick<PendingCheckOff, "petId" | "kind" | "itemId" | "due">): PendingCheckOff[] {
+  return removePending(store, link, pendingKey(row));
+}
+
+/** The part of navigator.locks (Web Locks) used here */
+export type LocksLike = {
+  request: (name: string, options: { ifAvailable: boolean }, callback: (lock: unknown) => Promise<void>) => Promise<unknown>;
+};
+// The storage lock (browsers without Web Locks) lasts at most this long, so a
+// tab closed while sending doesn't stop the others for good
+export const STORAGE_LOCK_MS = 60_000;
+export const flushLockKey = (link: string) => `petbindr-link-flushing:${link}`;
+
+/**
+ * Runs `fn` (sending the queue) in one tab at a time (review 2026-12-02 #6: two
+ * tabs of the link could send the same entries at once). Web Locks where the
+ * browser has them, else a short-lived lock in localStorage. False if another
+ * tab is sending: its storage events update this tab's rows.
+ */
+export async function withFlushLock(locks: LocksLike | null | undefined, store: KeyValueStore | null,
+  link: string, fn: () => Promise<void>, now = () => Date.now()): Promise<boolean> {
+  if (locks) {
+    let ran = false;
+    await locks.request(`petbindr-link-flush:${link}`, { ifAvailable: true }, async (lock) => {
+      if (!lock) return;
+      ran = true;
+      await fn();
+    });
+    return ran;
+  }
+  const key = flushLockKey(link);
+  const mine = `${now()}:${Math.random()}`;
+  try {
+    const held = store?.getItem(key);
+    if (held && now() < Number(held.split(":")[0]) + STORAGE_LOCK_MS) return false;
+    store?.setItem(key, mine);
+    // Another tab that wrote at the same moment: the last write wins
+    if (store && store.getItem(key) !== mine) return false;
+  } catch {
+    // No storage: just this tab
+  }
+  try {
+    await fn();
+  } finally {
+    try { if (store?.getItem(key) === mine) store.removeItem(key); } catch { /* */ }
+  }
+  return true;
+}
+
 /** Takes this exact entry off: one that replaced it meanwhile (tapped again) stays */
 function removeExact(store: KeyValueStore | null, link: string, entry: PendingCheckOff) {
   const list = readPending(store, link).filter((p) => entryId(p) !== entryId(entry));
