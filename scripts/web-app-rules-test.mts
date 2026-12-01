@@ -118,6 +118,15 @@ check("vaccine edit saves only what changed (lot number and a typed title kept, 
   editedVx?.vaccinationData?.vaccineName === "Rabies (3 year)" && editedVx?.vaccinationData?.lotNumber === "L123" &&
   editedVx?.title === "Annual Rabies Booster" && editedVx?.vaccinationData?.nextDueDate === null && editedVx?.vaccinationData?.administeredBy === "Vet Co");
 check("vaccine with no changes writes nothing", Object.keys(vaccineChanges(vxOpened, vxOpened)).length === 0);
+// A rename past 200 characters is cut like a new record's title, not refused (review 2026-12-02 #13)
+const longName = "R".repeat(250);
+await updateDoc(doc(db, `pets/rex/healthRecords/${vx.id}`), vaccineChanges({ ...vxOpened, vaccineName: "Rabies (3 year)" }, { ...vxOpened, vaccineName: longName }, ""));
+const longVx = (await getDoc(doc(db, `pets/rex/healthRecords/${vx.id}`))).data();
+check("vaccine rename over 200 characters saves, cut to 200", longVx?.title?.length === 200 && longVx?.vaccinationData?.vaccineName?.length === 200);
+const longNew = vaccineDoc("rex", uid, { vaccineName: longName, given: day, nextDue: null, administeredBy: "A".repeat(250), notes: "" });
+await setDoc(doc(db, `pets/rex/healthRecords/${longNew.id}`), longNew.data);
+check("new vaccine with a 250-character name saves, cut to 200", (await getDoc(doc(db, `pets/rex/healthRecords/${longNew.id}`))).data()?.vaccinationData?.vaccineName?.length === 200);
+await deleteDoc(doc(db, `pets/rex/healthRecords/${longNew.id}`));
 await deleteDoc(doc(db, `pets/rex/healthRecords/${vx.id}`));
 check("co-owner deletes a vaccine", !(await getDoc(doc(db, `pets/rex/healthRecords/${vx.id}`))).exists());
 const vxOther = vaccineDoc("other", uid, { vaccineName: "Rabies", given: day, nextDue: null, administeredBy: "", notes: "" });

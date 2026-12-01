@@ -93,7 +93,8 @@ addPending(store, LINK, dose); addPending(store, LINK, { ...dinner, label: "Rex:
 r = await flushPending(store, LINK, async (p) => p.kind === "medication"
   ? { already: true, mine: false, done: { by: "Jordan" } } : { already: true, mine: true, done: { by: "Tyler" } }, isPassingError);
 check("someone else's first: reported with the reading lost", r.already.length === 1 && r.already[0].by === "Jordan" &&
-  r.already[0].glucoseLost === true && r.saved.length === 1 && r.saved[0].itemId === "dinner");
+  r.already[0].glucoseLost === true && r.saved.length === 0);
+// "already, mine" was saved by an earlier send: not listed as "Saved for" again (review 2026-12-02 #15)
 const notes = flushNotes(r, "Ruth");
 check("note names who and the reading", notes.length === 1 && /already checked off by Jordan/.test(notes[0]) && /glucose reading/.test(notes[0]));
 check("…told to tell the owner directly, not in an update (none after the link ends)", /tell Ruth directly/.test(notes[0]) && !/in an update/.test(notes[0]));
@@ -120,6 +121,12 @@ check("the row no longer shows it queued", queuedCheckOffs(list).length === 0);
 sent = [];
 r = await flushPending(store, LINK, async (p) => { sent.push(p); return { undone: false }; }, isPassingError);
 check("the Undo is sent, then gone", sent.length === 1 && sent[0].undo === true && readPending(store, LINK).length === 0 && r.saved.length === 0);
+check("and it's reported as undone (dropped from \"Saved for\")", r.undone.length === 1 && pendingKey(r.undone[0]) === pendingKey(dose));
+// A check-off then its Undo in one send: neither is "Saved for" the owner (review 2026-12-02 #15)
+addPending(store, LINK, { ...dinner, at: now - 2000 });
+addPending(store, LINK, { ...dinner, undo: true, at: now - 1000 });
+r = await flushPending(store, LINK, async (p) => p.undo ? { undone: true } : { done: {} }, isPassingError);
+check("check-off then Undo in one send: not saved", r.saved.length === 0 && r.undone.length === 1);
 undoPending(store, LINK, dose, now);
 r = await flushPending(store, LINK, async () => { throw new Error(OFFLINE); }, isPassingError);
 check("an Undo with no signal waits too", r.left.length === 1 && r.left[0].undo === true);

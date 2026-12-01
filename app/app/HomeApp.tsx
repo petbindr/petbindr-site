@@ -319,7 +319,7 @@ function SignedIn({ user }: { user: User }) {
   // Same array until the pets change: a new one each minute reset the link maker's pet choice
   const linkPets = useMemo(() => pets.filter((p) => !p.isDeceased).map((p) => ({ id: p.id, name: p.name, tz: p.homeTimeZone })),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [petKey, pets.map((p) => p.name).join("|")]);
+    [petKey, pets.map((p) => `${p.name}\u0000${p.homeTimeZone ?? ""}`).join("|")]);
 
   // Pets on Today: my own, and pets I'm sitting for right now, with only what
   // the share allows (feeding and medications have their own switches)

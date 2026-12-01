@@ -10,6 +10,8 @@ const check = (label: string, cond: boolean) => { cond ? ok++ : bad++; console.l
 const server = createServer((req, res) => {
   if (req.url === "/hang") return;  // never answers
   if (req.url === "/stall") { res.writeHead(200, { "Content-Type": "application/json" }); res.write('{"result":'); return; }
+  if (req.url === "/garbled") { res.writeHead(200, { "Content-Type": "text/html" }); return res.end("<html>captive portal</html>"); }
+  if (req.url === "/empty") { res.writeHead(200, { "Content-Type": "application/json" }); return res.end("{}"); }
   if (req.url === "/crash") { res.writeHead(502); return res.end("Bad gateway"); }
   if (req.url === "/internal") { res.writeHead(500, { "Content-Type": "application/json" }); return res.end(JSON.stringify({ error: { status: "INTERNAL", message: "INTERNAL" } })); }
   if (req.url === "/fail") { res.writeHead(400, { "Content-Type": "application/json" }); return res.end(JSON.stringify({ error: { status: "FAILED_PRECONDITION", message: "This link has ended." } })); }
@@ -32,6 +34,10 @@ check("a bare 502 is passing (kept in the queue)", isPassingError(await errOf(ca
 check("INTERNAL is passing", isPassingError(await errOf(callFunctionAt(base, "internal", {}, 500))));
 check("a refusal isn't (taken off, told)", !isPassingError(await errOf(callFunctionAt(base, "fail", {}, 500))));
 check("no signal is", isPassingError(new Error(OFFLINE_MESSAGE)));
+// A 200 whose body can't be read isn't a success (it was undefined, and the
+// check-off code's TypeError took the queued item off; review 2026-12-02 #15)
+check("a 200 with an unreadable body is passing (kept)", isPassingError(await errOf(callFunctionAt(base, "garbled", {}, 500))));
+check("a 200 with no result is passing (kept)", isPassingError(await errOf(callFunctionAt(base, "empty", {}, 500))));
 server.closeAllConnections(); server.close();
 check("no server at all: no signal", (await err(callFunctionAt("http://127.0.0.1:9", "ok", {}, 500))) === OFFLINE_MESSAGE);
 

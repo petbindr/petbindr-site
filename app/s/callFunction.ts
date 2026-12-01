@@ -32,6 +32,15 @@ export async function callFunctionAt<T>(base: string, name: string, data: Record
     json = await res.json().catch(() => ({}));
     // The answer's body stopped arriving: no signal too, not an empty success
     if (controller.signal.aborted) throw new Error(OFFLINE_MESSAGE);
+    // An answer that isn't readable (a proxy's page, a cut-off body): not a
+    // success. It was "undefined", and the check-off code threw a TypeError
+    // that took the queued item off (review 2026-12-02 #15). Passing, so it
+    // stays queued; re-sending is safe (the server answers "already").
+    if (res.ok && !json.error && !("result" in json)) {
+      const err = new Error("Something went wrong. Please try again.") as CallError;
+      err.httpStatus = 502;
+      throw err;
+    }
   } finally {
     clearTimeout(timer);
   }

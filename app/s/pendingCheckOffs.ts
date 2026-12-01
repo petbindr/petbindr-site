@@ -153,7 +153,8 @@ export type SendAnswer = { already?: boolean; mine?: boolean; undone?: boolean; 
 
 export type FlushResult = {
   sent: number;
-  saved: PendingCheckOff[]; // check-offs saved now (not Undos, not "already")
+  saved: PendingCheckOff[]; // check-offs saved now (not Undos, not "already", not undone later in the same send)
+  undone: PendingCheckOff[]; // Undos sent: rows that are no longer saved (review 2026-12-02 #15)
   // The server said no (link ended, meal no longer on the schedule, too late):
   // taken off the queue, and told to the sitter
   refused: { entry: PendingCheckOff; message: string }[];
@@ -172,7 +173,7 @@ export async function flushPending(
   store: KeyValueStore | null, link: string,
   send: (entry: PendingCheckOff) => Promise<unknown>, keep: (error: unknown) => boolean, now = Date.now(),
 ): Promise<FlushResult> {
-  const result: FlushResult = { sent: 0, saved: [], refused: [], already: [], left: [] };
+  const result: FlushResult = { sent: 0, saved: [], undone: [], refused: [], already: [], left: [] };
   const tried = new Set<string>();
   for (;;) {
     // Re-read each time: a tap made meanwhile is sent too, and one that
@@ -183,12 +184,15 @@ export async function flushPending(
     try {
       const answer = ((await send(next)) || {}) as SendAnswer;
       result.sent++;
-      if (!next.undo) {
-        if (answer.already && answer.mine === false) {
-          result.already.push({ entry: next, by: answer.done?.by || "Someone", glucoseLost: typeof next.glucose === "number" });
-        } else {
-          result.saved.push(next);
-        }
+      if (next.undo) {
+        // A queued Undo took it back: not "saved for" the owner any more
+        result.saved = result.saved.filter((p) => pendingKey(p) !== pendingKey(next));
+        result.undone.push(next);
+      } else if (answer.already && answer.mine === false) {
+        result.already.push({ entry: next, by: answer.done?.by || "Someone", glucoseLost: typeof next.glucose === "number" });
+      } else if (!answer.already) {
+        // "already, mine" was saved before (shown then), not now
+        result.saved.push(next);
       }
     } catch (e) {
       if (keep(e)) break;

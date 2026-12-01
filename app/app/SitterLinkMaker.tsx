@@ -10,6 +10,7 @@ import { collection, doc, onSnapshot, query, where, updateDoc, serverTimestamp }
 import { httpsCallable } from "firebase/functions";
 import { firebase } from "./firebase";
 import { dayAt, linkMessage } from "./links";
+import { dayKey } from "./care";
 
 type PetLite = { id: string; name?: string; tz?: string };
 
@@ -29,8 +30,9 @@ const SEES: { key: string; label: string; on: boolean }[] = [
 
 const DAY = 86_400_000;
 
-function inputDay(d: Date): string {
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+// A date input's day in the pets' home zone, not the browser's (review 2026-12-02 #12)
+function inputDay(d: Date, tz?: string): string {
+  return dayKey(d, tz);
 }
 
 type LinkRow = { linkId: string; sitterName: string; petNames: string[]; endDate: Date | null; opens: number; shareIds: string[] };
@@ -79,6 +81,14 @@ export default function SitterLinkMaker({ uid, pets }: { uid: string; pets: PetL
   const homeZone = pets.find((p) => chosen.includes(p.id) && p.tz)?.tz;
   const startDate = dayAt(start, 0, 0, homeZone);
   const endDate = dayAt(end, 23, 59, homeZone);
+  // Until the owner picks dates, the defaults follow the pets' zone (it can
+  // arrive after this mounts): today and three days on, on the pets' calendar
+  const [datesPicked, setDatesPicked] = useState(false);
+  useEffect(() => {
+    if (datesPicked) return;
+    setStart(inputDay(new Date(), homeZone));
+    setEnd(inputDay(new Date(Date.now() + 3 * DAY), homeZone));
+  }, [homeZone, datesPicked]);
   const days = startDate && endDate ? Math.round((endDate.getTime() - startDate.getTime()) / DAY) : 0;
   const problem = useMemo(() => {
     if (!chosen.length) return "Choose at least one pet.";
@@ -189,11 +199,11 @@ export default function SitterLinkMaker({ uid, pets }: { uid: string; pets: PetL
           <div className="flex gap-3">
             <div className="flex-1">
               <label className={label} htmlFor="sl-start" style={{ fontSize: "14px" }}>First day</label>
-              <input id="sl-start" type="date" className={input} style={inputStyle} value={start} min={inputDay(new Date())} onChange={(e) => setStart(e.target.value)} />
+              <input id="sl-start" type="date" className={input} style={inputStyle} value={start} min={inputDay(new Date(), homeZone)} onChange={(e) => { setDatesPicked(true); setStart(e.target.value); }} />
             </div>
             <div className="flex-1">
               <label className={label} htmlFor="sl-end" style={{ fontSize: "14px" }}>Last day</label>
-              <input id="sl-end" type="date" className={input} style={inputStyle} value={end} min={start} onChange={(e) => setEnd(e.target.value)} />
+              <input id="sl-end" type="date" className={input} style={inputStyle} value={end} min={start} onChange={(e) => { setDatesPicked(true); setEnd(e.target.value); }} />
             </div>
           </div>
           <fieldset>

@@ -53,9 +53,10 @@ export function notesChangedSinceOpened(opened: string, latest: string, mine: st
 
 function vaccinationFields(v: { vaccineName: string; nextDueDate?: Date | null; administeredBy?: string }) {
   return {
-    vaccineName: v.vaccineName.trim(),
+    // The rules cap these at 200 too (review 2026-12-02 #13)
+    vaccineName: v.vaccineName.trim().slice(0, 200),
     ...(v.nextDueDate ? { nextDueDate: Timestamp.fromDate(v.nextDueDate) } : {}),
-    ...(v.administeredBy && v.administeredBy.trim() ? { administeredBy: v.administeredBy.trim() } : {}),
+    ...(v.administeredBy && v.administeredBy.trim() ? { administeredBy: v.administeredBy.trim().slice(0, 200) } : {}),
   };
 }
 
@@ -75,11 +76,12 @@ const sameDay = (a: Date | null, b: Date | null) => (a ? a.getTime() : null) ===
  * attachments the app may have added, and a co-owner's other edits) */
 export function vaccineChanges(opened: VaccineForm, edited: VaccineForm, openedTitle = ""): Record<string, unknown> {
   const out: Record<string, unknown> = {};
-  const name = edited.vaccineName.trim();
-  if (name !== opened.vaccineName.trim()) {
+  const name = edited.vaccineName.trim().slice(0, 200);
+  if (name !== opened.vaccineName.trim().slice(0, 200)) {
     out["vaccinationData.vaccineName"] = name;
     // The title follows the name only when it was the name (a title typed in
     // the app, like "Annual Rabies Booster", stays)
+    // name is cut to the rules' 200, like a new record's (review 2026-12-02 #13)
     if (!openedTitle.trim() || openedTitle.trim() === opened.vaccineName.trim()) out.title = name;
   }
   if (!sameDay(opened.given, edited.given)) out.date = Timestamp.fromDate(edited.given);
@@ -87,7 +89,7 @@ export function vaccineChanges(opened: VaccineForm, edited: VaccineForm, openedT
     out["vaccinationData.nextDueDate"] = edited.nextDue ? Timestamp.fromDate(edited.nextDue) : null;
   }
   if (edited.administeredBy.trim() !== opened.administeredBy.trim()) {
-    out["vaccinationData.administeredBy"] = edited.administeredBy.trim() || null;
+    out["vaccinationData.administeredBy"] = edited.administeredBy.trim().slice(0, 200) || null;
   }
   if (edited.notes.trim() !== opened.notes.trim()) out.notes = edited.notes.trim().slice(0, 5000);
   return out;

@@ -206,7 +206,9 @@ export default function SitterLinkView() {
         setPending(result.left);
         const notes = flushNotes(result, firstName(ownerRef.current));
         if (notes.length) setQueueNote((prev) => [...prev, ...notes]);
-        if (result.saved.length) setSavedLate((prev) => [...prev, ...result.saved]);
+        // An Undo sent now takes back one saved in an earlier send (review 2026-12-02 #15)
+        if (result.saved.length || result.undone.length) setSavedLate((prev) => [
+          ...prev.filter((p) => !result.undone.some((u) => pendingKey(u) === pendingKey(p))), ...result.saved]);
         if (result.sent || result.refused.length) load(link, true);
       });
     } finally {
