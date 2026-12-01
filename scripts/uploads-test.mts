@@ -4,7 +4,7 @@
 import {
   fitWithin, compressPetPhoto, attachmentPath, attachmentDoc, attachmentsAfter, pickedKind, pdfProblem,
   petPhotoPath, petPhotoFields, storedLocation, photoFileName, contentTypeFor, requireOnline, uploadAll,
-  deleteRecordThenFiles, uploadErrorMessage, trialLimitMessage, UploadRefused, newId,
+  deleteRecordThenFiles, recordOwnsFile, ownedRecordPaths, uploadErrorMessage, trialLimitMessage, UploadRefused, newId,
   RECORD_PHOTO, PET_PHOTO_MAX_BYTES, RECORD_FILE_MAX_BYTES, MAX_ATTACHMENTS, OFFLINE_MESSAGE, NOT_A_FILE_WE_TAKE, PDF_TOO_BIG, UPLOAD_FAILED,
 } from "../app/app/uploads.ts";
 
@@ -106,15 +106,45 @@ check("trial limit message says how many are left", trialLimitMessage(3).include
 
 // Delete a record with files (HealthStore.deleteRecord)
 {
+  const own = (n: string) => ({ storagePath: `health-records/pet1/rec1/${n}` });
   const order: string[] = [];
-  const left = await deleteRecordThenFiles(["f1", "f2"], async () => { order.push("record"); },
-    async (p) => { order.push(p); if (p === "f2") throw new Error("gone"); });
+  const left = await deleteRecordThenFiles("pet1", "rec1", [own("f1"), own("f2")], async () => { order.push("record"); },
+    async (p) => { order.push(p.split("/").pop()!); if (p.endsWith("f2")) throw new Error("gone"); });
   check("record first, then each file", order.join() === "record,f1,f2");
   check("a file that can't be removed is counted, not an error", left === 1);
   const order2: string[] = [];
   let threw = false;
-  try { await deleteRecordThenFiles(["f1"], async () => { throw new Error("denied"); }, async (p) => { order2.push(p); }); } catch { threw = true; }
+  try { await deleteRecordThenFiles("pet1", "rec1", [own("f1")], async () => { throw new Error("denied"); }, async (p) => { order2.push(p); }); } catch { threw = true; }
   check("a failed record delete keeps its files", threw && order2.length === 0);
+}
+
+// Only the record's own folder is deleted (review fl22 #1: a sitter-made record
+// can name any path; deleting it must not delete the pet's photo or other files)
+{
+  const planted = [
+    "pet-photos/pet1/profile.jpg",
+    "health-records/pet1/other-rec/a_x.pdf",
+    "health-records/pet1/rec1",
+    "health-records/pet1/rec1/",
+    "health-records/pet1/rec1/../other-rec/a_x.pdf",
+    "health-records/pet1/rec1//a.jpg",
+    "health-records/pet2/rec1/a.jpg",
+    "diary-photos/pet1/e1/photo_0.jpg",
+    "profile-photos/owner1/profile.jpg",
+    "health-records/pet1/rec10/a.jpg",
+  ];
+  for (const p of planted) check(`not the record's file: ${p}`, !recordOwnsFile("pet1", "rec1", p));
+  check("the record's own file", recordOwnsFile("pet1", "rec1", "health-records/pet1/rec1/abc_shot.jpg"));
+  check("no path, no file", !recordOwnsFile("pet1", "rec1", undefined) && !recordOwnsFile("pet1", "rec1", ""));
+  check("no IDs, no file", !recordOwnsFile("", "", "health-records///a.jpg"));
+  const deleted: string[] = [];
+  let recordGone = false;
+  const left = await deleteRecordThenFiles("pet1", "rec1",
+    [{ storagePath: "pet-photos/pet1/profile.jpg" }, { storagePath: "health-records/pet1/rec1/abc_x.pdf" }, { storagePath: "health-records/pet1/other/def_y.jpg" }, {}],
+    async () => { recordGone = true; }, async (p) => { deleted.push(p); });
+  check("a planted pet-photos path isn't deleted; the record's own file is", recordGone && left === 0 && deleted.join() === "health-records/pet1/rec1/abc_x.pdf");
+  check("ownedRecordPaths keeps only the folder's files",
+    ownedRecordPaths("pet1", "rec1", [{ storagePath: "pet-photos/pet1/profile.jpg" }, { storagePath: "health-records/pet1/rec1/z" }]).join() === "health-records/pet1/rec1/z");
 }
 
 console.log(`${ok} passed, ${bad} wrong`);

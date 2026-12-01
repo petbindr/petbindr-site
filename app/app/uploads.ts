@@ -177,9 +177,24 @@ export async function uploadAll<P, A>(pending: P[], upload: (p: P) => Promise<A>
   return done;
 }
 
+/** Whether a record may delete the file at `path`: only its own folder,
+ *  health-records/{petId}/{recordId}/. A record's storagePath is free text
+ *  (a sitter who can add records writes it), so a path naming the pet's photo
+ *  or another record's file is dropped from the record and left in Storage
+ *  (review fl22 #1; HealthStore.recordOwnsFile in the app). */
+export function recordOwnsFile(petId: string, recordId: string, path: string | undefined | null): path is string {
+  if (!path || !petId || !recordId) return false;
+  const folder = `health-records/${petId}/${recordId}/`;
+  if (!path.startsWith(folder)) return false;
+  const rest = path.slice(folder.length);
+  return rest.length > 0 && !rest.split("/").some((seg) => seg === "" || seg === "." || seg === "..");
+}
+
 /** HealthStore.deleteRecord: the record first (a failed delete keeps its
- *  files), then each file; a file that can't be removed is left behind */
-export async function deleteRecordThenFiles(paths: string[], deleteRecord: () => Promise<unknown>, deleteFile: (path: string) => Promise<unknown>): Promise<number> {
+ *  files), then each file in the record's own folder; a file that can't be
+ *  removed is left behind, and a path outside the folder is never deleted */
+export async function deleteRecordThenFiles(petId: string, recordId: string, files: { storagePath?: string }[], deleteRecord: () => Promise<unknown>, deleteFile: (path: string) => Promise<unknown>): Promise<number> {
+  const paths = ownedRecordPaths(petId, recordId, files);
   await deleteRecord();
   let left = 0;
   for (const p of paths) {
@@ -283,15 +298,20 @@ export async function removeFromRecord(storage: FirebaseStorage, db: Firestore, 
     if (gone) tx.update(recordRef, { attachments: attachmentsAfter(list, [], [attachmentId]) });
     return gone;
   });
-  if (removed?.storagePath) await deleteObject(ref(storage, removed.storagePath)).catch(() => {});
+  if (removed && recordOwnsFile(petId, recordId, removed.storagePath)) await deleteObject(ref(storage, removed.storagePath)).catch(() => {});
+}
+
+/** The files a record may delete when it goes: paths in its own folder only
+ *  (recordOwnsFile); any other path is left in Storage */
+export function ownedRecordPaths(petId: string, recordId: string, files: { storagePath?: string }[]): string[] {
+  return files.map((f) => f.storagePath).filter((p): p is string => recordOwnsFile(petId, recordId, p));
 }
 
 /** Deletes a record and its files (HealthStore.deleteRecord). Returns how many
- *  files couldn't be removed. */
+ *  files couldn't be removed. Only files in the record's own folder are deleted. */
 export async function deleteRecordWithFiles(storage: FirebaseStorage, db: Firestore, petId: string, recordId: string, files: { storagePath?: string }[]): Promise<number> {
-  const paths = files.map((f) => f.storagePath).filter((p): p is string => !!p);
-  if (paths.length) requireOnline();
-  return deleteRecordThenFiles(paths, () => deleteDoc(doc(db, `pets/${petId}/healthRecords/${recordId}`)),
+  if (ownedRecordPaths(petId, recordId, files).length) requireOnline();
+  return deleteRecordThenFiles(petId, recordId, files, () => deleteDoc(doc(db, `pets/${petId}/healthRecords/${recordId}`)),
     (p) => deleteObject(ref(storage, p)));
 }
 

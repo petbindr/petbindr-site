@@ -21,7 +21,7 @@ import {
 import { toDate, fmtDay, type HealthRecord } from "./health";
 import { fmtDayTime, wallInputs, fromWallInputs, nextOccurrence } from "./today";
 import { Files, PickFiles } from "./RecordFiles";
-import { attachToRecord, deleteRecordWithFiles, newId, uploadRecordFiles, uploadErrorMessage, UploadRefused, type PendingFile } from "./uploads";
+import { attachToRecord, deleteRecordWithFiles, newId, ownedRecordPaths, uploadRecordFiles, uploadErrorMessage, UploadRefused, type PendingFile } from "./uploads";
 import { deleteObject, ref as fileRef } from "firebase/storage";
 
 const input = "w-full rounded-lg px-3 py-2 font-inter text-(--charcoal)";
@@ -155,7 +155,8 @@ export function VaccinesEditor({ petId, uid, records }: { petId: string; uid: st
   async function remove() {
     if (!editing || editing === "new") return;
     // With its files (HealthStore.deleteRecord: the record, then each file)
-    const files = (live?.attachments || []).filter((a) => a.storagePath);
+    // Only files in the record's own folder are deleted (review fl22 #1)
+    const files = ownedRecordPaths(petId, editing.id, live?.attachments || []).map((storagePath) => ({ storagePath }));
     const what = files.length ? ` and its ${files.length === 1 ? "file" : `${files.length} files`}` : "";
     if (!window.confirm(`Delete this ${name.trim() || "vaccine"} record${what}? This can't be undone.`)) return;
     setSaving(true); setError(null);
