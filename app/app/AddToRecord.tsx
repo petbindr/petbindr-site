@@ -11,6 +11,9 @@ import { useState } from "react";
 import { doc, setDoc, updateDoc } from "firebase/firestore";
 import { firebase } from "./firebase";
 import { healthRecordDoc, dayFromInput, notesChangedSinceOpened } from "./records";
+import { deleteObject, ref } from "firebase/storage";
+import { PickFiles } from "./RecordFiles";
+import { uploadRecordFiles, UploadRefused, type PendingFile } from "./uploads";
 
 type Mode = null | "weight" | "visit" | "notes";
 
@@ -35,6 +38,7 @@ export default function AddToRecord({ petId, petName, uid, regularVet, lastUnit,
   const [vet, setVet] = useState("");
   const [diagnosis, setDiagnosis] = useState("");
   const [treatment, setTreatment] = useState("");
+  const [files, setFiles] = useState<PendingFile[]>([]);
   // Shared
   const [day, setDay] = useState(todayInput());
   const [note, setNote] = useState("");
@@ -48,6 +52,7 @@ export default function AddToRecord({ petId, petName, uid, regularVet, lastUnit,
     setDone(null);
     setDay(todayInput());
     setNote("");
+    setFiles([]);
     if (next === "notes") { setPetNotes(notes); setOpenedNotes(notes); }
     // The unit of the latest weigh-in, now that records have loaded (it was fixed at
     // "lbs" when this mounted, so 5.2 meant as kg was saved as 5.2 lbs)
@@ -92,13 +97,22 @@ export default function AddToRecord({ petId, petName, uid, regularVet, lastUnit,
           title: reason.trim(), notes: note,
           vetVisitData: { clinicName: clinic.trim(), reason: reason.trim(), veterinarianName: vet.trim(), diagnosis: diagnosis.trim(), treatment: treatment.trim() },
         });
-        await setDoc(doc(db, `pets/${petId}/healthRecords/${rec.id}`), rec.data);
+        // Files first, as the app does (Fresh list 22 #9); if the record then
+        // can't be saved, nothing points to them, so they're removed again
+        const { storage, auth } = firebase();
+        const attached = files.length && auth.currentUser ? await uploadRecordFiles(storage, db, auth.currentUser, petId, rec.id, files) : [];
+        try {
+          await setDoc(doc(db, `pets/${petId}/healthRecords/${rec.id}`), { ...rec.data, attachments: attached });
+        } catch (e) {
+          for (const a of attached) await deleteObject(ref(storage, a.storagePath)).catch(() => {});
+          throw e;
+        }
         setDone("Vet visit saved.");
-        setReason(""); setVet(""); setDiagnosis(""); setTreatment("");
+        setReason(""); setVet(""); setDiagnosis(""); setTreatment(""); setFiles([]);
       }
       setMode(null);
-    } catch {
-      setError("Couldn't save that. Check your connection and try again.");
+    } catch (e) {
+      setError(e instanceof UploadRefused ? e.message : "Couldn't save that. Check your connection and try again.");
     } finally {
       setSaving(false);
     }
@@ -165,6 +179,10 @@ export default function AddToRecord({ petId, petName, uid, regularVet, lastUnit,
               <div>
                 <label className={label} htmlFor="rec-treat" style={{ fontSize: "14px" }}>Treatment (optional)</label>
                 <input id="rec-treat" maxLength={5000} className={input} style={inputStyle} value={treatment} onChange={(e) => setTreatment(e.target.value)} />
+              </div>
+              <div>
+                <p className={label} style={{ fontSize: "14px" }}>Files (optional: an invoice, lab results)</p>
+                <PickFiles files={files} onChange={setFiles} disabled={saving} />
               </div>
             </>
           )}

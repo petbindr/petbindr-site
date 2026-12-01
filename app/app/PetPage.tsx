@@ -1,15 +1,18 @@
 "use client";
 
 // A pet's page on petbindr.com/app (co-owners): what someone looking after
-// the pet needs, read live from the same data as the app. Read-only for now;
-// changes are made in the iPhone app. Leaves out what a co-owner can't read
+// the pet needs, read live from the same data as the app. Owners and co-owners
+// edit most of it here (the editors below), including the pet's photo and
+// health-record files (uploads.ts); sitters only read. Leaves out what a co-owner can't read
 // in the app either: the owner's household (home codes, Wi-Fi, emergency
 // contacts) stays theirs.
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { collection, doc, onSnapshot } from "firebase/firestore";
 import { getBlob, ref } from "firebase/storage";
-import { asImage, downloadName, safeKind } from "./attachments";
+import { asImage } from "./attachments";
+import { Files } from "./RecordFiles";
+import { petPhotoJpeg, setPetPhoto, requireOnline, uploadErrorMessage } from "./uploads";
 import { firebase } from "./firebase";
 import { toDate, repeatSummary, fmtDayTime, validZone, type MedicationSchedule, type MealRepeat } from "./today";
 import AddToRecord from "./AddToRecord";
@@ -17,7 +20,7 @@ import CareEditor from "./CareEditor";
 import { VaccinesEditor, AllergiesEditor, RemindersEditor, type AllergyDoc } from "./HealthEditors";
 import HealthSummary from "./HealthSummary";
 import { wallIn, type Medication, type Schedule } from "./care";
-import { latestVaccines, weightSummary, newest, fmtDay, fmtWeight, type HealthRecord, type Attachment } from "./health";
+import { latestVaccines, weightSummary, newest, fmtDay, fmtWeight, type HealthRecord } from "./health";
 
 type Stamp = Parameters<typeof toDate>[0];
 type Vet = { name?: string; veterinarianName?: string; phoneNumber?: string; address?: string; city?: string; state?: string; zipCode?: string };
@@ -54,6 +57,12 @@ export default function PetPage({ petId, onBack, sitter }: { petId: string; onBa
   const [photo, setPhoto] = useState<string | null>(null);
   const [records, setRecords] = useState<HealthRecord[]>([]);
   const [summary, setSummary] = useState(false);
+  // The pet's photo from the website (Fresh list 22 #9). It's always
+  // profile.jpg, so photoURL doesn't change: `photoVersion` loads it again.
+  const [photoVersion, setPhotoVersion] = useState(0);
+  const [photoBusy, setPhotoBusy] = useState(false);
+  const [photoError, setPhotoError] = useState<string | null>(null);
+  const photoPicker = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     const base = `pets/${petId}`;
@@ -83,7 +92,23 @@ export default function PetPage({ petId, onBack, sitter }: { petId: string; onBa
       .then((b) => { if (cancelled) return; objectUrl = URL.createObjectURL(asImage(b)); setPhoto(objectUrl); })
       .catch(() => {});
     return () => { cancelled = true; if (objectUrl) URL.revokeObjectURL(objectUrl); };
-  }, [storage, pet?.photoURL]);
+  }, [storage, pet?.photoURL, photoVersion]);
+
+  async function changePhoto(file: File | undefined) {
+    if (!file) return;
+    setPhotoBusy(true); setPhotoError(null);
+    try {
+      requireOnline();
+      if (!file.type.startsWith("image/") || file.type === "image/svg+xml") throw new UploadRefusedPhoto();
+      await setPetPhoto(storage, db, petId, await petPhotoJpeg(file));
+      setPhotoVersion((v) => v + 1);
+    } catch (e) {
+      setPhotoError(e instanceof UploadRefusedPhoto ? "That isn't a photo. Pick a JPEG or PNG." : uploadErrorMessage(e));
+    } finally {
+      setPhotoBusy(false);
+      if (photoPicker.current) photoPicker.current.value = "";
+    }
+  }
 
   useEffect(() => { window.scrollTo(0, 0); setSummary(false); }, [petId]);
 
@@ -154,8 +179,18 @@ export default function PetPage({ petId, onBack, sitter }: { petId: string; onBa
       {owner && (
         <div className="flex flex-wrap gap-2">
           <button className="btn-ghost" style={{ padding: "8px 14px" }} onClick={() => setSummary(true)}>Health Summary (print)</button>
+          {!pet.isDeceased && (
+            <>
+              <input ref={photoPicker} type="file" accept="image/*" hidden onChange={(e) => changePhoto(e.target.files?.[0])}
+                aria-label={`Choose a photo of ${name}`} />
+              <button className="btn-ghost" style={{ padding: "8px 14px" }} disabled={photoBusy} onClick={() => photoPicker.current?.click()}>
+                {photoBusy ? "Uploading…" : pet.photoURL ? "Change Photo" : "Add a Photo"}
+              </button>
+            </>
+          )}
         </div>
       )}
+      {owner && photoError && <p className="font-inter" role="alert" style={{ fontSize: "14px", color: "var(--error-red)" }}>{photoError}</p>}
 
       {sitter && (
         <p className="font-inter rounded-xl px-4 py-3 text-(--charcoal)" style={{ background: "var(--pure-white)", border: "1px solid var(--mist-gray)", fontSize: "15px" }}>
@@ -194,7 +229,7 @@ export default function PetPage({ petId, onBack, sitter }: { petId: string; onBa
         </Card>
       )}
 
-      <HealthCard records={records} deceased={!!pet.isDeceased} />
+      <HealthCard records={records} deceased={!!pet.isDeceased} editPetId={owner && !pet.isDeceased ? petId : undefined} />
 
       {(items.length > 0 || info?.foodName || pet.foodInstructions) && (
         <Card title="Feeding">
@@ -315,11 +350,13 @@ export default function PetPage({ petId, onBack, sitter }: { petId: string; onBa
       <p className="font-inter text-center text-(--slate-gray)" style={{ fontSize: "14px" }}>
         {sitter
           ? `You see what ${sitter.ownerName || "the owner"} chose to share. Something missing? Ask them to change what you can see.`
-          : "For everything else (photos, files, other health records), use the PetBindr iPhone app or ask the owner to change it."}
+          : "Other kinds of health records (lab results, dental, documents) are added in the PetBindr iPhone app."}
       </p>
     </div>
   );
 }
+
+class UploadRefusedPhoto extends Error {}
 
 // MARK: - Wording
 
@@ -389,7 +426,9 @@ const STATUS: Record<string, { text: (d: Date | null) => string; color: string }
   noDate: { text: () => "No due date", color: "var(--slate-gray)" },
 };
 
-function HealthCard({ records, deceased }: { records: HealthRecord[]; deceased: boolean }) {
+function HealthCard({ records, deceased, editPetId }: { records: HealthRecord[]; deceased: boolean; editPetId?: string }) {
+  // Owners and co-owners add and remove files here (Fresh list 22 #9)
+  const edit = (id: string, label: string) => (editPetId ? { petId: editPetId, recordId: id, label } : undefined);
   const [now] = useState(() => new Date());
   const [all, setAll] = useState(false);
   if (records.length === 0) return null;
@@ -415,7 +454,7 @@ function HealthCard({ records, deceased }: { records: HealthRecord[]; deceased: 
                     <span className="text-(--slate-gray)">Given {fmtDay(v.given)} · </span>
                     <span style={{ color: STATUS[v.status].color, fontWeight: 600 }}>{STATUS[v.status].text(v.nextDue)}</span>
                   </p>
-                  <Files files={v.attachments} />
+                  <Files files={v.attachments} edit={edit(v.id, `the ${v.name} record`)} />
                 </li>
               ))}
             </ul>
@@ -454,7 +493,7 @@ function HealthCard({ records, deceased }: { records: HealthRecord[]; deceased: 
                     {v.treatment && <Labeled label="Treatment" value={v.treatment} />}
                     {toDate(v.followUpDate) && <Labeled label="Follow-up" value={fmtDay(toDate(v.followUpDate))} />}
                     {r.notes && <p className="text-(--slate-gray) whitespace-pre-line" style={{ fontSize: "14px" }}>{r.notes}</p>}
-                    <Files files={r.attachments} />
+                    <Files files={r.attachments} edit={edit(r.id, `the ${v.reason || r.title || "vet visit"} record`)} />
                   </li>
                 );
               })}
@@ -474,7 +513,7 @@ function HealthCard({ records, deceased }: { records: HealthRecord[]; deceased: 
                     <p className="text-(--slate-gray)" style={{ fontSize: "14px" }}>
                       {[m.dosage, m.frequency, `${fmtDay(toDate(m.startDate) || toDate(r.date))}${end ? ` – ${fmtDay(end)}` : ""}`, m.prescribedBy && `by ${m.prescribedBy}`, m.reason].filter(Boolean).join(" · ")}
                     </p>
-                    <Files files={r.attachments} />
+                    <Files files={r.attachments} edit={edit(r.id, `the ${m.medicationName || r.title || "medication"} record`)} />
                   </li>
                 );
               })}
@@ -492,7 +531,7 @@ function HealthCard({ records, deceased }: { records: HealthRecord[]; deceased: 
                     <p className="text-(--charcoal)"><span className="text-(--slate-gray)">{fmtDay(toDate(r.date))} · </span><span className="font-semibold">{l.testName || r.title}</span>
                       {l.isAbnormal && <span style={{ color: "var(--error-red)", fontWeight: 600 }}> · Abnormal</span>}</p>
                     {l.resultSummary && <p className="text-(--slate-gray)" style={{ fontSize: "14px" }}>{l.resultSummary}</p>}
-                    <Files files={r.attachments} />
+                    <Files files={r.attachments} edit={edit(r.id, `the ${l.testName || r.title || "lab result"} record`)} />
                   </li>
                 );
               })}
@@ -509,6 +548,7 @@ function HealthCard({ records, deceased }: { records: HealthRecord[]; deceased: 
                   <li key={r.id}>
                     <p className="text-(--charcoal)"><span className="text-(--slate-gray)">{fmtDay(toDate(r.date))} · </span><span className="font-semibold">{d.procedureType || r.title}</span></p>
                     {toDate(d.nextRecommendedDate) && <Labeled label="Next" value={fmtDay(toDate(d.nextRecommendedDate))} />}
+                    <Files files={r.attachments} edit={edit(r.id, `the ${d.procedureType || r.title || "dental"} record`)} />
                   </li>
                 );
               })}
@@ -522,7 +562,7 @@ function HealthCard({ records, deceased }: { records: HealthRecord[]; deceased: 
               {documents.map((r) => (
                 <li key={r.id}>
                   <p className="text-(--charcoal)"><span className="text-(--slate-gray)">{fmtDay(toDate(r.date))} · </span><span className="font-semibold">{r.title}</span></p>
-                  <Files files={r.attachments} />
+                  <Files files={r.attachments} edit={edit(r.id, `the ${r.title || "document"} record`)} />
                 </li>
               ))}
             </ul>
@@ -544,60 +584,6 @@ function Sub({ title, children }: { title: string; children: React.ReactNode }) 
     <div>
       <h3 className="font-semibold uppercase tracking-wide text-(--slate-gray) mb-2" style={{ fontSize: "13px" }}>{title}</h3>
       {children}
-    </div>
-  );
-}
-
-/** Attached files (vaccine certificates, invoices, lab PDFs): opened through
- *  Storage, so the storage rules decide who can see them */
-function Files({ files }: { files?: Attachment[] }) {
-  const [opening, setOpening] = useState<string | null>(null);
-  const [failed, setFailed] = useState(false);
-  const list = (files || []).filter((f) => f.storagePath);
-  if (!list.length) return null;
-  async function open(f: Attachment) {
-    // Open the tab now (pop-up blockers allow it only straight from the tap), then fill it
-    const win = window.open("", "_blank");
-    setOpening(f.storagePath!);
-    setFailed(false);
-    try {
-      const { storage } = firebase();
-      const stored = await getBlob(ref(storage, f.storagePath!));
-      // Never opened with the type it was stored with: a blob: URL is a
-      // petbindr.com page, so an HTML or SVG file would run here and could
-      // read the sign-in (review 2026-12-01 #1). Images and PDFs open with a
-      // type taken from their first bytes; anything else is downloaded.
-      const kind = safeKind(new Uint8Array(await stored.slice(0, 16).arrayBuffer()));
-      const url = URL.createObjectURL(new Blob([stored], { type: kind.open ? kind.type : "application/octet-stream" }));
-      if (kind.open) {
-        if (win) win.location.href = url; else window.location.href = url;
-      } else {
-        win?.close();
-        const a = document.createElement("a");
-        a.href = url;
-        a.download = downloadName(f.fileName);
-        a.rel = "noopener";
-        document.body.appendChild(a);
-        a.click();
-        a.remove();
-      }
-      // Let it go once the new tab has it (each opened file stayed in memory)
-      setTimeout(() => URL.revokeObjectURL(url), 60_000);
-    } catch {
-      win?.close();
-      setFailed(true);
-    } finally {
-      setOpening(null);
-    }
-  }
-  return (
-    <div className="flex flex-wrap gap-x-4 gap-y-1 mt-1" style={{ fontSize: "14px" }}>
-      {list.map((f) => (
-        <button key={f.storagePath} className="underline text-(--bindr-navy)" onClick={() => open(f)} disabled={!!opening}>
-          {opening === f.storagePath ? "Opening…" : `📎 ${f.fileName || "File"}`}
-        </button>
-      ))}
-      {failed && <span style={{ color: "var(--error-red)" }}>Couldn&apos;t open it. Try again.</span>}
     </div>
   );
 }

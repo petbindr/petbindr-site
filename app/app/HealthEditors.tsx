@@ -20,6 +20,9 @@ import {
 } from "./records";
 import { toDate, fmtDay, type HealthRecord } from "./health";
 import { fmtDayTime, wallInputs, fromWallInputs, nextOccurrence } from "./today";
+import { Files, PickFiles } from "./RecordFiles";
+import { attachToRecord, deleteRecordWithFiles, newId, uploadRecordFiles, uploadErrorMessage, UploadRefused, type PendingFile } from "./uploads";
+import { deleteObject, ref as fileRef } from "firebase/storage";
 
 const input = "w-full rounded-lg px-3 py-2 font-inter text-(--charcoal)";
 const inputStyle = { border: "1px solid var(--mist-gray)", background: "var(--input-bg, white)", fontSize: "16px" };
@@ -83,6 +86,8 @@ export function VaccinesEditor({ petId, uid, records }: { petId: string; uid: st
   const [error, setError] = useState<string | null>(null);
   const [done, setDone] = useState<string | null>(null);
   const [showAll, setShowAll] = useState(false);
+  // Photos and PDFs to attach on Save (Fresh list 22 #9)
+  const [pending, setPending] = useState<PendingFile[]>([]);
 
   function formOf(r: HealthRecord | null): VaccineForm {
     return {
@@ -95,7 +100,7 @@ export function VaccinesEditor({ petId, uid, records }: { petId: string; uid: st
   }
   function open(r: HealthRecord | null) {
     const f = formOf(r);
-    setEditing(r || "new"); setOpened(f); setError(null); setDone(null);
+    setEditing(r || "new"); setOpened(f); setError(null); setDone(null); setPending([]);
     setName(f.vaccineName); setGiven(dayInput(f.given)); setNextDue(dayInput(f.nextDue)); setBy(f.administeredBy); setNotes(f.notes);
   }
   const givenDay = dayFromInput(given);
@@ -107,10 +112,19 @@ export function VaccinesEditor({ petId, uid, records }: { petId: string; uid: st
     setSaving(true); setError(null);
     const edited: VaccineForm = { vaccineName: name, given: givenDay!, nextDue: dueDay, administeredBy: by, notes };
     try {
-      const { db } = firebase();
+      const { db, storage, auth } = firebase();
       if (editing === "new") {
-        const rec = vaccineDoc(petId, uid, edited);
-        await setDoc(doc(db, `pets/${petId}/healthRecords/${rec.id}`), rec.data);
+        const rec = vaccineDoc(petId, uid, edited, new Date(), newId());
+        // Files first, as the app does; if the record then can't be saved,
+        // nothing points to them, so they're removed again
+        const files = pending.length && auth.currentUser
+          ? await uploadRecordFiles(storage, db, auth.currentUser, petId, rec.id, pending) : [];
+        try {
+          await setDoc(doc(db, `pets/${petId}/healthRecords/${rec.id}`), { ...rec.data, attachments: files });
+        } catch (e) {
+          for (const a of files) await deleteObject(fileRef(storage, a.storagePath)).catch(() => {});
+          throw e;
+        }
         setDone(`${edited.vaccineName.trim()} saved.`);
       } else {
         const changes = vaccineChanges(opened!, edited, editing.title || "");
@@ -124,24 +138,40 @@ export function VaccinesEditor({ petId, uid, records }: { petId: string; uid: st
             tx.update(ref, vaccineChangesOn(snap.data().vaccinationData, changes));
           });
         } else if (Object.keys(changes).length) await updateDoc(ref, changes);
+        if (pending.length && auth.currentUser) {
+          try {
+            await attachToRecord(storage, db, auth.currentUser, petId, editing.id, pending);
+          } catch (e) {
+            // The details are saved; only the files didn't go
+            throw new UploadRefused(`The changes are saved, but the files weren't attached. ${uploadErrorMessage(e)}`);
+          }
+        }
         setDone("Vaccine saved.");
       }
-      setEditing(null);
-    } catch { setError(SAVE_ERROR); } finally { setSaving(false); }
+      setEditing(null); setPending([]);
+    } catch (e) { setError(e instanceof UploadRefused ? e.message : SAVE_ERROR); } finally { setSaving(false); }
   }
 
   async function remove() {
     if (!editing || editing === "new") return;
-    if (!window.confirm(`Delete this ${name.trim() || "vaccine"} record? This can't be undone.`)) return;
+    // With its files (HealthStore.deleteRecord: the record, then each file)
+    const files = (live?.attachments || []).filter((a) => a.storagePath);
+    const what = files.length ? ` and its ${files.length === 1 ? "file" : `${files.length} files`}` : "";
+    if (!window.confirm(`Delete this ${name.trim() || "vaccine"} record${what}? This can't be undone.`)) return;
     setSaving(true); setError(null);
     try {
-      await deleteDoc(doc(firebase().db, `pets/${petId}/healthRecords/${editing.id}`));
+      const { db, storage } = firebase();
+      if (files.length) await deleteRecordWithFiles(storage, db, petId, editing.id, files);
+      else await deleteDoc(doc(db, `pets/${petId}/healthRecords/${editing.id}`));
       setDone("Vaccine deleted."); setEditing(null);
-    } catch { setError("Couldn't delete that. Check your connection and try again."); } finally { setSaving(false); }
+    } catch (e) {
+      setError(e instanceof UploadRefused ? e.message : "Couldn't delete that. Check your connection and try again.");
+    } finally { setSaving(false); }
   }
 
   const shown = showAll ? vaccines : vaccines.slice(0, 6);
-  const hasFiles = editing && editing !== "new" && (editing.attachments || []).length > 0;
+  // The record as saved now (files added or removed meanwhile show)
+  const live = editing && editing !== "new" ? records.find((r) => r.id === editing.id) || editing : null;
   return (
     <Shell title="Vaccines">
       {editing === null ? (
@@ -192,10 +222,14 @@ export function VaccinesEditor({ petId, uid, records }: { petId: string; uid: st
           <Field id="vx-notes" label="Note (optional)">
             <textarea id="vx-notes" className={input} style={inputStyle} rows={2} value={notes} onChange={(e) => setNotes(e.target.value)} />
           </Field>
-          {hasFiles && <p className="font-inter text-(--slate-gray)" style={{ fontSize: "14px" }}>This record has files attached. To delete it, use the iPhone app.</p>}
+          <div>
+            <p className={labelCls} style={{ fontSize: "14px" }}>Files (optional)</p>
+            {live && <Files files={live.attachments} edit={{ petId, recordId: live.id, label: "this record" }} />}
+            <PickFiles files={pending} onChange={setPending} disabled={saving} />
+          </div>
           <Err text={error} />
           <Buttons saving={saving} canSave={canSave} onCancel={() => setEditing(null)}
-            onDelete={editing !== "new" && !hasFiles ? remove : undefined} />
+            onDelete={editing !== "new" ? remove : undefined} />
         </form>
       )}
     </Shell>
