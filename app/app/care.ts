@@ -19,7 +19,7 @@ function toDate(v: Stamp): Date | null {
 
 export type Meal = { id: string; time?: Stamp | Date; portion?: string; notes?: string };
 export type FeedingInfo = { foodName?: string; defaultPortion?: string; specialBowl?: string; feedingLocation?: string; specialInstructions?: string };
-export type Schedule = { feedingInfo?: FeedingInfo; scheduleItems?: Meal[]; mealDays?: Record<string, MealRepeat> } | null;
+export type Schedule = { feedingInfo?: FeedingInfo; scheduleItems?: Meal[]; mealDays?: Record<string, MealRepeat>; timesZone?: string } | null;
 
 /** Something changed here and elsewhere since the editor opened */
 export class ChangedElsewhere extends Error {
@@ -83,6 +83,17 @@ export function timeInput(t: Stamp | Date | undefined, tz?: string): string {
   if (!d) return "";
   const w = wallIn(d, tz);
   return `${String(w.h).padStart(2, "0")}:${String(w.mi).padStart(2, "0")}`;
+}
+
+/**
+ * The zone a schedule's times are written on (review 2026-12-03 #3): the stored
+ * list's (`timesZone`, set by the server), else the pet's home zone the page
+ * shows, else the browser's. Times typed here are put on this clock and it is
+ * sent as `timesZoneRead`, so the server can move them if the pet's home zone
+ * changed meanwhile (an offline save sent later, or a move in progress).
+ */
+export function listZone(current: { timesZone?: string } | null | undefined, tz?: string): string {
+  return current?.timesZone || tz || Intl.DateTimeFormat().resolvedOptions().timeZone;
 }
 
 /** A meal or dose time: the time of day on the pet's home clock. An existing
@@ -194,6 +205,7 @@ export function feedingChanges(opened: Schedule, mine: NonNullable<Schedule>, cu
 export type Medication = {
   id: string; petId?: string; medicationName?: string; dosage?: string; frequency?: string;
   scheduledTimes?: (Stamp | Date)[]; startDate?: Stamp | Date; endDate?: Stamp | Date | null; notes?: string; isActive?: boolean;
+  timesZone?: string; // the zone the stored times are on (set by the server)
 };
 const MED_FIELDS = ["medicationName", "dosage", "frequency", "scheduledTimes", "startDate", "endDate", "notes", "isActive"] as const;
 

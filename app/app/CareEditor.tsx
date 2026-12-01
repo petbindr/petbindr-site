@@ -9,7 +9,7 @@ import { deleteField, doc, getDoc, setDoc, updateDoc } from "firebase/firestore"
 import { firebase } from "./firebase";
 import { repeatSummary, toDate, type MealRepeat } from "./today";
 import {
-  ChangedElsewhere, FREQUENCIES, dayKey, feedingChanges, instantIn, medicationChanges, newId, newMedication, timeAt, timeInput, timesPerDay,
+  ChangedElsewhere, FREQUENCIES, dayKey, feedingChanges, instantIn, listZone, medicationChanges, newId, newMedication, timeAt, timeInput, timesPerDay,
   type FeedingInfo, type Meal, type Medication, type Schedule,
 } from "./care";
 
@@ -73,21 +73,25 @@ export function FeedingEditor({ petId, schedule, onDone, tz }: { petId: string; 
       const { db } = firebase();
       const ref = doc(db, `pets/${petId}/feedingSchedule/schedule`);
       const info: FeedingInfo = { ...(opened?.feedingInfo || {}), foodName: food.trim(), defaultPortion: portion.trim() };
+      // Read fresh before writing, to catch a change made since this opened
+      const snap = await getDoc(ref);
+      const current = snap.exists() ? (snap.data() as Schedule) : null;
+      // Typed times go on the stored list's clock, and that zone is sent (review 2026-12-03 #3)
+      const zone = listZone(current, tz);
       const mealDays: Record<string, MealRepeat> = {};
       const meals: Meal[] = rows.map((r) => {
         const rule = ruleFor(r, opened?.mealDays?.[r.id], tz);
         if (rule) mealDays[r.id] = rule;
         const old = opened?.scheduleItems?.find((m) => m.id === r.id);
         // Unchanged time: the stored value as it was (same date), so it doesn't count as an edit
-        const time = old && timeInput(old.time, tz) === r.time ? old.time : timeAt(r.time, r.keepDateOf, undefined, tz)!;
+        const time = old && timeInput(old.time, tz) === r.time ? old.time : timeAt(r.time, r.keepDateOf, undefined, zone)!;
         return { id: r.id, time, portion: r.portion.trim(), ...(r.notes.trim() ? { notes: r.notes.trim() } : {}) };
       });
-      // Read fresh before writing, to catch a change made since this opened
-      const snap = await getDoc(ref);
-      const current = snap.exists() ? (snap.data() as Schedule) : null;
       const out = feedingChanges(opened, { feedingInfo: info, scheduleItems: meals, mealDays }, current, deleteField);
-      if (out.create) await setDoc(ref, out.create);
-      else if (out.update && Object.keys(out.update).length) await updateDoc(ref, out.update);
+      if (out.create) await setDoc(ref, { ...out.create, timesZoneRead: zone });
+      else if (out.update && Object.keys(out.update).length) {
+        await updateDoc(ref, "scheduleItems" in out.update ? { ...out.update, timesZoneRead: zone } : out.update);
+      }
       onDone("Feeding schedule saved.");
     } catch (e) {
       setError(errorText(e));
@@ -217,9 +221,14 @@ export function MedicationEditor({ petId, med, onDone, tz }: { petId: string; me
     setError(null);
     try {
       const { db } = firebase();
+      const ref = opened ? doc(db, `pets/${petId}/medicationSchedules/${opened.id}`) : null;
+      const snap = ref ? await getDoc(ref) : null;
+      const current = snap && snap.exists() ? ({ ...(snap.data() as Medication), id: snap.id }) : null;
+      // Typed times go on the stored list's clock, and that zone is sent (review 2026-12-03 #3)
+      const zone = listZone(current, tz);
       const times = form.times.map((t, i) => {
         const old = opened?.scheduledTimes?.[i];
-        return old && timeInput(old as never, tz) === t ? old : timeAt(t, old as never, undefined, tz)!;
+        return old && timeInput(old as never, tz) === t ? old : timeAt(t, old as never, undefined, zone)!;
       });
       const startOld = opened && dateInput(opened.startDate, tz) === form.start ? opened.startDate : dayStart(form.start, tz)!;
       const endOld = opened?.endDate && dateInput(opened.endDate, tz) === form.end ? opened.endDate : form.end ? dayAtNoon(form.end, tz) : null;
@@ -229,14 +238,12 @@ export function MedicationEditor({ petId, med, onDone, tz }: { petId: string; me
       };
       if (!opened) {
         const m = newMedication(petId, mine);
-        await setDoc(doc(db, `pets/${petId}/medicationSchedules/${m.id}`), m);
+        await setDoc(doc(db, `pets/${petId}/medicationSchedules/${m.id}`), { ...m, timesZoneRead: zone });
         onDone(`${m.medicationName} added.`);
       } else {
-        const ref = doc(db, `pets/${petId}/medicationSchedules/${opened.id}`);
-        const snap = await getDoc(ref);
-        const current = snap.exists() ? ({ ...(snap.data() as Medication), id: snap.id }) : null;
         const changes = medicationChanges(opened, { ...mine, id: opened.id }, current, deleteField);
-        if (Object.keys(changes).length) await updateDoc(ref, changes);
+        if ("scheduledTimes" in changes) changes.timesZoneRead = zone;
+        if (Object.keys(changes).length) await updateDoc(ref!, changes);
         onDone(stop ? `${mine.medicationName} stopped.` : `${mine.medicationName} saved.`);
       }
     } catch (e) {
