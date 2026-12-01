@@ -14,8 +14,9 @@ const ACCEPT = "image/*,application/pdf,.pdf";
 
 /** Attached files (vaccine certificates, invoices, lab PDFs): opened through
  *  Storage, so the storage rules decide who can see them. With `edit` (owners
- *  and co-owners), files can be added and taken off. */
-export function Files({ files, edit }: { files?: Attachment[]; edit?: { petId: string; recordId: string; label: string } }) {
+ *  and co-owners), files can be added and taken off. `noAdd`: taken off only,
+ *  in a form whose own PickFiles adds them on Save (it showed two add buttons). */
+export function Files({ files, edit, noAdd }: { files?: Attachment[]; edit?: { petId: string; recordId: string; label: string }; noAdd?: boolean }) {
   const [opening, setOpening] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -107,7 +108,7 @@ export function Files({ files, edit }: { files?: Attachment[]; edit?: { petId: s
           )}
         </span>
       ))}
-      {edit && (
+      {edit && !noAdd && (
         <>
           <input ref={picker} type="file" accept={ACCEPT} multiple hidden onChange={(e) => add(e.target.files)}
             aria-label={`Add photos or PDFs to ${edit.label}`} />

@@ -224,7 +224,7 @@ export function VaccinesEditor({ petId, uid, records }: { petId: string; uid: st
           </Field>
           <div>
             <p className={labelCls} style={{ fontSize: "14px" }}>Files (optional)</p>
-            {live && <Files files={live.attachments} edit={{ petId, recordId: live.id, label: "this record" }} />}
+            {live && <Files files={live.attachments} edit={{ petId, recordId: live.id, label: "this record" }} noAdd />}
             <PickFiles files={pending} onChange={setPending} disabled={saving} />
           </div>
           <Err text={error} />
