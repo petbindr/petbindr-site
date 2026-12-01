@@ -107,7 +107,7 @@ function SignedOut() {
         const source = arrivalSource();
         await setDoc(doc(db, "users", result.user.uid), {
           id: result.user.uid, email: result.user.email || cleanEmail, displayName,
-          createdAt: serverTimestamp(), showOverdueReminders: false, overdueReminderPetIds: [],
+          createdAt: serverTimestamp(), showOverdueReminders: true, overdueReminderPetIds: [],
           ...(Object.keys(source).length ? { signupSource: { ...source, via: "web" } } : {}),
         });
         try { await httpsCallable(functions, "sendVerificationEmail")(); } catch { /* the app nudges later */ }

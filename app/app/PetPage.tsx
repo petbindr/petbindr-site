@@ -463,7 +463,7 @@ function HealthCard({ records, deceased }: { records: HealthRecord[]; deceased: 
         )}
 
         {prescriptions.length > 0 && (
-          <Sub title="Prescriptions">
+          <Sub title="Past medication">
             <ul className="space-y-2">
               {prescriptions.map((r) => {
                 const m = r.medicationData || {};

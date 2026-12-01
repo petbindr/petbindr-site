@@ -11,8 +11,8 @@ const description = "Feeding, medications, the vet and how to reach the owner, s
 export const metadata: Metadata = {
   title: "Pet Care Info · PetBindr",
   description,
-  openGraph: { title: "Pet care info, shared with you", description, siteName: "PetBindr", type: "website", images: [{ url: "/opengraph-image", width: 1200, height: 630 }] },
-  twitter: { card: "summary_large_image", title: "Pet care info, shared with you", description, images: ["/opengraph-image"] },
+  openGraph: { title: "Pet care info, shared with you", description, siteName: "PetBindr", type: "website", images: [{ url: "/s/opengraph-image", width: 1200, height: 630 }] },
+  twitter: { card: "summary_large_image", title: "Pet care info, shared with you", description, images: ["/s/opengraph-image"] },
   robots: { index: false, follow: false },
   referrer: "no-referrer",
 };
