@@ -70,7 +70,8 @@ const sections: { title: string; body: React.ReactNode }[] = [
           dates, which pets it covers, and your phone number if you choose to show it. When someone
           opens a link, we record when it was opened and the kind of device (for example
           &ldquo;iPhone&rdquo; or &ldquo;Android phone&rdquo;) so you can see it&rsquo;s been used,
-          plus the check-offs made on it. We don&rsquo;t ask people using a link for an account,
+          plus the check-offs made on it, and each time someone views your home access on a link you
+          turned it on for. We don&rsquo;t ask people using a link for an account,
           name, or email, and we don&rsquo;t store anything else about them. Like any website, our
           hosting providers keep short-lived technical request logs.
         </p>
@@ -123,7 +124,7 @@ const sections: { title: string; body: React.ReactNode }[] = [
         <p>
           <strong>People you choose.</strong> When you share a pet, the person you invite sees only
           what you allowed. Your home access details are shown only to people you turn on
-          &ldquo;Home access&rdquo; for. See{" "}
+          &ldquo;Home access&rdquo; for, including a sitter link you turn it on for. See{" "}
           <Link href="/security" className={link}>How we protect your info</Link>.
         </p>
         <p>

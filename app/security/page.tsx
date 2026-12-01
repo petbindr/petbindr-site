@@ -17,8 +17,10 @@ export const metadata: Metadata = {
 // Photos: true since 2026-11-06 (SDK loading + removeDownloadTokens + one-time token cleanup).
 // Recently Viewed: true since 2026-11-06 (getSharedHousehold logs to households/{uid}/accessLog;
 // rules: owner read only, no client writes).
-// Links (2026-11-24): LINK_FORCED_OFF in functions/src/links.js (no home codes, no editing, no
-// sits); helperPermissions (feedings + allergies only); SITTER_LINK_MAX_DAYS 30; helper end date
+// Links (2026-11-24): LINK_FORCED_OFF in functions/src/links.js (no editing, no
+// sits; home codes only with the link's own switch, Fresh list 22 2026-12-01: getSitterLinkHomeAccess
+// checks the switch and the link's dates, logs each view to accessLog + recentOpens; never on
+// helper links, rules refuse turning it on there); helperPermissions (feedings + allergies only); SITTER_LINK_MAX_DAYS 30; helper end date
 // optional; opens logged on the share (openCount, recentOpens with device). Delete Account in the
 // app (Settings) and on petbindr.com/app (AccountCard) deletes links too (functions/src/account.js).
 
@@ -55,7 +57,7 @@ const sections: { title: string; body: React.ReactNode }[] = [
         <p>
           The same screen shows <strong>Recently Viewed</strong>: each time someone you&rsquo;ve
           shared with opens your home info, it&rsquo;s recorded there with their name and the
-          time. Only you can see this list, and no one you&rsquo;ve shared with can change or
+          time (for a link, the name you gave the link). Only you can see this list, and no one you&rsquo;ve shared with can change or
           delete it.
         </p>
       </>
@@ -94,8 +96,12 @@ const sections: { title: string; body: React.ReactNode }[] = [
           keeps working until you turn it off, or until the end date you set, if you set one.
         </p>
         <p>
-          No link ever shows your home access codes, and no one can use a link to change your
-          pet&rsquo;s records or plan sits. On a link, people can check off feedings and doses you
+          A link shows your home access codes only if you switch on <strong>Show Home Access on
+          This Link</strong> for it (it&rsquo;s off unless you do). Even then, the codes appear
+          only when the person taps <strong>Show home access</strong>, only while the link is
+          active, and each view is recorded in the link&rsquo;s <strong>Recently Opened</strong>{" "}
+          list and your <strong>Recently Viewed</strong> list. Helper links never show them. No one
+          can use a link to change your pet&rsquo;s records or plan sits. On a link, people can check off feedings and doses you
           shared, and a sitter can send you a note or photos.
         </p>
         <p>

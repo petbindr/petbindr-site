@@ -109,7 +109,9 @@ const sections: { title: string; body: React.ReactNode }[] = [
           at most 30 days away. A <strong>helper link</strong> (for someone in your household, such
           as a child, who helps with feedings) shows only feedings and allergies and keeps working
           until you turn it off or reach the end date you set, if any. You can turn off any link at
-          any time, and home access details are never shown on a link.
+          any time. Home access details are shown on a sitter link only if you turn that on for the
+          link, only while the link is active, and never on a helper link; each time they&rsquo;re
+          viewed it&rsquo;s recorded for you to see.
         </p>
         <p>
           <strong>If someone shares with you:</strong> use what you see only to care for their pets

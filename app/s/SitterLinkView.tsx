@@ -69,6 +69,9 @@ type LinkData =
       startsAt?: string | null;
       endDate: string | null; now: string; pets: Pet[];
       emergencyContacts: { name: string; relationship: string | null; phone: string }[] | null;
+      // The owner turned on home access for this link (Fresh list 22). The codes
+      // aren't here: getSitterLinkHomeAccess sends them on a tap, and logs it.
+      homeAccess?: boolean;
     }
   | {
       state: "notFound" | "turnedOff" | "expired" | "notStarted"; ownerName: string | null; sitterName: string | null;
@@ -479,6 +482,8 @@ function ActiveLink({ data, token, onChanged, onOutcome, pending, onQueued }: {
       {/* Not on helper links: they're often for kids, and the privacy policy says
           they collect only check-offs (2026-11-18 review, item 18) */}
       {!startsAt && !data.helper && <SendUpdateCard data={data} token={token} owner={owner} />}
+
+      {data.homeAccess === true && !startsAt && !data.helper && <HomeAccessCard token={token} owner={owner} />}
 
       {(emergencyVets.length > 0 || contacts.length > 0) && (
         <Card title="In an emergency" tone="alert">
@@ -1100,6 +1105,68 @@ function PetCard({ pet }: { pet: Pet }) {
           </Section>
         )}
       </div>
+    </Card>
+  );
+}
+
+// The owner's home codes, only on a tap (each tap is a logged view, so the
+// owner's "Recently Viewed" means someone looked, not that the page loaded).
+// Not kept anywhere in the browser; hidden again with Hide.
+const HOME_ACCESS_LABELS: [string, string][] = [
+  ["keyLocation", "Key"], ["lockboxCode", "Lockbox code"], ["alarmCode", "Alarm code"],
+  ["alarmInstructions", "Alarm instructions"], ["gateCode", "Gate code"], ["wifiSSID", "Wi-Fi network"],
+  ["wifiPassword", "Wi-Fi password"], ["parkingInstructions", "Parking"], ["lightingAutomation", "Lights"],
+  ["additionalNotes", "Notes"],
+];
+
+function HomeAccessCard({ token, owner }: { token: string; owner: string }) {
+  const [info, setInfo] = useState<Record<string, string> | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const show = async () => {
+    setBusy(true);
+    setError(null);
+    try {
+      const result = await callFunction<{ homeAccess: Record<string, string> }>("getSitterLinkHomeAccess", { link: token });
+      setInfo(result.homeAccess || {});
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Couldn't load home access. Please try again.");
+    } finally {
+      setBusy(false);
+    }
+  };
+  const rows = info ? HOME_ACCESS_LABELS.filter(([k]) => info[k]) : [];
+  return (
+    <Card title="Home access">
+      {info === null ? (
+        <>
+          <p className="font-inter text-(--charcoal) mb-3" style={{ fontSize: "1rem" }}>
+            {owner} shared how to get in (codes, key, Wi-Fi). {owner} can see each time it&rsquo;s viewed.
+          </p>
+          <button type="button" className="btn-coral" style={{ padding: "10px 18px" }} onClick={show} disabled={busy}>
+            {busy ? "Loading…" : "Show home access"}
+          </button>
+        </>
+      ) : (
+        <>
+          {rows.length === 0 ? (
+            <p className="font-inter text-(--charcoal)">{owner} hasn&rsquo;t added home access details yet.</p>
+          ) : (
+            <dl className="font-inter space-y-2">
+              {rows.map(([k, label]) => (
+                <div key={k}>
+                  <dt className="text-(--slate-gray)" style={{ fontSize: "0.875rem" }}>{label}</dt>
+                  <dd className="text-(--charcoal) whitespace-pre-line" style={{ fontSize: "1rem" }}>{info[k]}</dd>
+                </div>
+              ))}
+            </dl>
+          )}
+          <button type="button" className="btn-ghost mt-3" style={{ padding: "10px 16px" }} onClick={() => setInfo(null)}>
+            Hide
+          </button>
+        </>
+      )}
+      {error && <p className="font-inter mt-2" role="alert" style={{ color: "var(--error-red)", fontSize: "0.875rem" }}>{error}</p>}
     </Card>
   );
 }
