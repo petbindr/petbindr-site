@@ -14,7 +14,7 @@ import {
 import { feedingLogDoc, medicationLogDoc, doseLogId, tasksFor, doseChangeFields, nextOccurrence } from "../app/app/today.ts";
 import { undoOwnDose, undoOwnMeal, setOwnMealAmount, DOSE_KEPT, MEAL_KEPT } from "../app/app/undo.ts";
 import {
-  healthRecordDoc, dayFromInput, vaccineDoc, vaccineChanges, allergyDoc, allergyChanges, reminderDoc, reminderChanges,
+  healthRecordDoc, dayFromInput, vaccineDoc, vaccineChanges, vaccineChangesOn, allergyDoc, allergyChanges, reminderDoc, reminderChanges,
   nextReminderId, canDeleteReminder, mergeReminders,
 } from "../app/app/records.ts";
 import { dayAt, linkMessage } from "../app/app/links.ts";
@@ -127,6 +127,25 @@ const longNew = vaccineDoc("rex", uid, { vaccineName: longName, given: day, next
 await setDoc(doc(db, `pets/rex/healthRecords/${longNew.id}`), longNew.data);
 check("new vaccine with a 250-character name saves, cut to 200", (await getDoc(doc(db, `pets/rex/healthRecords/${longNew.id}`))).data()?.vaccinationData?.vaccineName?.length === 200);
 await deleteDoc(doc(db, `pets/rex/healthRecords/${longNew.id}`));
+// An older vaccine saved before the caps (a 300-character lot number, a field
+// the rules don't list): a field-path edit was refused, the read-first save
+// cuts the stored map with the edit (review 2026-12-03 #1)
+await admin.doc("pets/rex/healthRecords/oldvx").set({ id: "oldvx", petId: "rex", type: "Vaccination", title: "Rabies",
+  date: day, notes: "", vaccinationData: { vaccineName: "Rabies", lotNumber: "L".repeat(300), nextDueDate: vxDue, legacyNote: "x" } });
+const oldOpened = { vaccineName: "Rabies", given: day, nextDue: vxDue, administeredBy: "", notes: "" };
+const oldEdit = vaccineChanges(oldOpened, { ...oldOpened, nextDue: new Date(2028, 10, 1, 12) }, "Rabies");
+await denied("field-path edit of an older over-cap vaccine is refused", updateDoc(doc(db, "pets/rex/healthRecords/oldvx"), oldEdit));
+const stored = (await getDoc(doc(db, "pets/rex/healthRecords/oldvx"))).data()?.vaccinationData;
+await updateDoc(doc(db, "pets/rex/healthRecords/oldvx"), vaccineChangesOn(stored, oldEdit));
+const oldVx = (await getDoc(doc(db, "pets/rex/healthRecords/oldvx"))).data()?.vaccinationData;
+check("older over-cap vaccine edit saves, stored map cut (lot number 200, unknown field dropped, name kept)",
+  oldVx?.lotNumber?.length === 200 && !("legacyNote" in (oldVx || {})) && oldVx?.vaccineName === "Rabies" &&
+  oldVx?.nextDueDate?.toDate().getFullYear() === 2028);
+check("a vaccine within the caps keeps field-path edits", vaccineChangesOn({ vaccineName: "Rabies" }, oldEdit) === oldEdit);
+await updateDoc(doc(db, "pets/rex/healthRecords/oldvx"), vaccineChangesOn(oldVx, vaccineChanges(oldOpened, { ...oldOpened, administeredBy: "Dr B" }, "Rabies")));
+check("next edit of the now-capped vaccine is a field-path edit and saves",
+  (await getDoc(doc(db, "pets/rex/healthRecords/oldvx"))).data()?.vaccinationData?.administeredBy === "Dr B");
+await deleteDoc(doc(db, "pets/rex/healthRecords/oldvx"));
 await deleteDoc(doc(db, `pets/rex/healthRecords/${vx.id}`));
 check("co-owner deletes a vaccine", !(await getDoc(doc(db, `pets/rex/healthRecords/${vx.id}`))).exists());
 const vxOther = vaccineDoc("other", uid, { vaccineName: "Rabies", given: day, nextDue: null, administeredBy: "", notes: "" });

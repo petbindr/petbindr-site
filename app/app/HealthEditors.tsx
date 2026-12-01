@@ -13,7 +13,7 @@ import { useEffect, useState } from "react";
 import { collection, deleteDoc, doc, getDoc, onSnapshot, query, runTransaction, setDoc, updateDoc, where } from "firebase/firestore";
 import { firebase } from "./firebase";
 import {
-  vaccineDoc, vaccineChanges, allergyDoc, allergyChanges, reminderDoc, reminderChanges, nextReminderId, dayFromInput,
+  vaccineDoc, vaccineChanges, vaccineChangesOn, allergyDoc, allergyChanges, reminderDoc, reminderChanges, nextReminderId, dayFromInput,
   canDeleteReminder, mergeReminders,
   ALLERGY_CATEGORIES, ALLERGY_SEVERITIES, REMINDER_CATEGORIES, REMINDER_REPEATS,
   type VaccineForm, type AllergyForm, type ReminderForm,
@@ -114,7 +114,16 @@ export function VaccinesEditor({ petId, uid, records }: { petId: string; uid: st
         setDone(`${edited.vaccineName.trim()} saved.`);
       } else {
         const changes = vaccineChanges(opened!, edited, editing.title || "");
-        if (Object.keys(changes).length) await updateDoc(doc(db, `pets/${petId}/healthRecords/${editing.id}`), changes);
+        const ref = doc(db, `pets/${petId}/healthRecords/${editing.id}`);
+        if (Object.keys(changes).some((k) => k.startsWith("vaccinationData."))) {
+          // Read the stored details first: an older over-cap map is saved
+          // whole, cut, with the edit (review 2026-12-03 #1)
+          await runTransaction(db, async (tx) => {
+            const snap = await tx.get(ref);
+            if (!snap.exists()) throw new Error("gone");
+            tx.update(ref, vaccineChangesOn(snap.data().vaccinationData, changes));
+          });
+        } else if (Object.keys(changes).length) await updateDoc(ref, changes);
         setDone("Vaccine saved.");
       }
       setEditing(null);

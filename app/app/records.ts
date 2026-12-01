@@ -106,6 +106,43 @@ export function vaccineChanges(opened: VaccineForm, edited: VaccineForm, openedT
   return out;
 }
 
+// The rules' vaccine details (firestore.rules validHealthRecord): these fields
+// only, the texts at most 200 characters
+const VACCINE_KEYS = ["vaccineName", "manufacturer", "lotNumber", "expirationDate", "nextDueDate", "administeredBy"];
+const VACCINE_TEXTS = ["vaccineName", "manufacturer", "lotNumber", "administeredBy"];
+
+/** Stored vaccine details the rules would refuse (saved before their caps, or
+ * by an older app with a field they don't list) put right: only the rules'
+ * fields, texts cut to 200. null when they already pass. */
+export function vaccineDetailsFixed(stored: unknown): Record<string, unknown> | null {
+  if (!stored || typeof stored !== "object" || Array.isArray(stored)) return null;
+  let changed = false;
+  const out: Record<string, unknown> = {};
+  for (const [k, v] of Object.entries(stored as Record<string, unknown>)) {
+    if (!VACCINE_KEYS.includes(k)) { changed = true; continue; }
+    if (VACCINE_TEXTS.includes(k) && typeof v === "string" && v.length > 200) { out[k] = v.slice(0, 200); changed = true; }
+    else out[k] = v;
+  }
+  return changed ? out : null;
+}
+
+/** vaccineChanges for a record whose stored details (`stored`, read just
+ * before saving) the rules would refuse: the rules check the whole details
+ * map after the save, so a field-path edit of an older over-cap map was
+ * refused (review 2026-12-03 #1). Then the edits go into the whole map, cut
+ * to the caps. Otherwise the changes as they are. */
+export function vaccineChangesOn(stored: unknown, changes: Record<string, unknown>): Record<string, unknown> {
+  const prefix = "vaccinationData.";
+  const paths = Object.keys(changes).filter((k) => k.startsWith(prefix));
+  if (!paths.length) return changes;
+  const fixed = vaccineDetailsFixed(stored);
+  if (!fixed) return changes;
+  const out = { ...changes };
+  for (const p of paths) { fixed[p.slice(prefix.length)] = changes[p]; delete out[p]; }
+  out.vaccinationData = fixed;
+  return out;
+}
+
 export const ALLERGY_CATEGORIES = ["Food", "Environmental", "Medication", "Insect/Flea", "Contact", "Other"] as const;
 export const ALLERGY_SEVERITIES = ["Mild", "Moderate", "Severe", "Life-Threatening", "Not specified"] as const;
 export type AllergyForm = { allergenName: string; category: string; severity: string; symptoms: string; notes: string; isActive: boolean };
