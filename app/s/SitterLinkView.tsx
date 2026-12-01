@@ -7,7 +7,7 @@ import { glucoseUnitFor, glucoseText, parseGlucose, unitLabel, type GlucoseUnit 
 import { CALL_TIMEOUT_MS, callFunctionAt, isPassingError } from "./callFunction";
 import {
   addPending, clearOutcomeNotes, flushNotes, flushPending, outcomeKey, pendingKey, queuedCheckOffs, readOutcome, readPending,
-  recordOutcome, settleRow, storageKey, undoPending, withFlushLock, type LocksLike, type Outcome, type PendingCheckOff,
+  newTapId, recordOutcome, settleRow, storageKey, undoPending, withFlushLock, type LocksLike, type Outcome, type PendingCheckOff,
 } from "./pendingCheckOffs";
 
 // Cloud Functions base (override for local testing against the emulator)
@@ -90,7 +90,7 @@ function linkStorage(): Storage | null {
  *  was tapped: the server saves it at that time (Fresh list 17 L1) */
 async function sendCheckOff(link: string, p: PendingCheckOff) {
   const base = { link, petId: p.petId, kind: p.kind, itemId: p.itemId, due: p.due, tappedAgoMs: Math.max(0, Date.now() - p.at),
-    ...(p.zone ? { zone: p.zone } : {}) };
+    ...(p.zone ? { zone: p.zone } : {}), ...(p.tapId ? { tapId: p.tapId } : {}) };
   // Undo on a queued row: undone on the server only if it got there
   if (p.undo) return callFunction<{ undone: boolean }>("sitterLinkCheckOff", { ...base, undo: true, ifSaved: true });
   const result = await callFunction<{ done: Done; already?: boolean; mine?: boolean }>("sitterLinkCheckOff", {
@@ -793,10 +793,13 @@ function TodayRow({ item, pet, tz, token, onChanged, glucoseUnit, pending, onQue
     }
     setSaving(true);
     setError(null);
+    // This tap's ID, kept if it is queued (review 2026-12-01-fl19 #2)
+    const tapId = change ? undefined : newTapId();
     try {
       const glucose = !isFeeding && reading.kind === "valid" ? reading.mgdL : null;
       const result = await callFunction<{ done: Done; already?: boolean }>("sitterLinkCheckOff", {
         link: token, petId: pet.id, kind: item.kind, itemId: item.id, due: Date.parse(item.due), zone,
+        ...(tapId ? { tapId } : {}),
         ...(amount ? { amount } : {}), ...(change ? { change: true } : {}),
         ...(glucose !== null ? { glucose } : {}),
       });
@@ -819,6 +822,7 @@ function TodayRow({ item, pet, tz, token, onChanged, glucoseUnit, pending, onQue
         const glucose = !isFeeding && reading.kind === "valid" ? reading.mgdL : null;
         onQueued(addPending(linkStorage(), token, {
           petId: pet.id, kind: item.kind, itemId: item.id, due: Date.parse(item.due), at: Date.now(), label, zone,
+          ...(tapId ? { tapId } : {}),
           ...(amount ? { amount } : {}), ...(glucose !== null ? { glucose } : {}),
         }));
         setGlucoseInput("");

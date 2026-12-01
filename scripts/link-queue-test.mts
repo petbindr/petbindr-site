@@ -1,6 +1,6 @@
 // Checks for app/s/pendingCheckOffs.ts (sitter link check-offs made with no
 // signal, Fresh list 15 O1). Run: node scripts/link-queue-test.mts
-import { addPending, clearOutcomeNotes, outcomeKey, readOutcome, recordOutcome, flushLockKey, flushNotes, flushPending, pendingKey, queuedCheckOffs, readPending, removePending, settleRow, STORAGE_LOCK_MS, undoPending, withFlushLock, type LocksLike, type PendingCheckOff } from "../app/s/pendingCheckOffs.ts";
+import { addPending, clearOutcomeNotes, outcomeKey, readOutcome, recordOutcome, flushLockKey, flushNotes, flushPending, newTapId, pendingKey, queuedCheckOffs, readPending, removePending, settleRow, STORAGE_LOCK_MS, undoPending, withFlushLock, type LocksLike, type PendingCheckOff } from "../app/s/pendingCheckOffs.ts";
 import { isPassingError, OFFLINE_MESSAGE } from "../app/s/callFunction.ts";
 
 let ok = 0, bad = 0;
@@ -210,6 +210,17 @@ removePending(store, LINK, pendingKey(dose));
   recordOutcome(store, L2, { unsaved: [pendingKey(dinner)] }, t0);
   check("outcome: nothing left, nothing stored", !mem.has(outcomeKey(L2)));
   check("outcome: no storage at all is fine", recordOutcome(null, L2, { notes: ["x"] }).notes.length === 1 && readOutcome(null, L2).notes.length === 0);
+}
+
+// Review 2026-12-01-fl19 #2: a queued tap keeps its ID, and its Undo carries it
+{
+  const m2 = new Map<string, string>();
+  const s2 = { getItem: (k: string) => m2.get(k) ?? null, setItem: (k: string, v: string) => { m2.set(k, v); }, removeItem: (k: string) => { m2.delete(k); } };
+  const id = newTapId();
+  check("a tap ID has the server's shape", /^[A-Za-z0-9_-]{8,64}$/.test(id) && id !== newTapId());
+  addPending(s2, LINK, { ...dinner, tapId: id, amount: "some" });
+  const u = undoPending(s2, LINK, readPending(s2, LINK)[0], now);
+  check("a queued Undo keeps the tap ID it undoes", u.length === 1 && u[0].undo === true && u[0].tapId === id && !u[0].amount);
 }
 
 // Resending one that did arrive answers "already" on the server: functions

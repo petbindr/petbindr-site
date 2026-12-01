@@ -27,7 +27,19 @@ export type PendingCheckOff = {
   // server matches `due` in it, so a tap queued over a home-zone move ticks
   // the dose it was for. Older entries: none.
   zone?: string;
+  // The tap's random ID (review 2026-12-01-fl19 #2), sent with the direct call
+  // and kept here when it is queued. A queued Undo sends it too, so the server
+  // undoes that tap's check-off even if it arrived after the Undo was tapped.
+  tapId?: string;
 };
+
+/** A random ID for one tap (8-64 of A-Z a-z 0-9 _ -, as the server checks) */
+export function newTapId(): string {
+  try {
+    if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") return crypto.randomUUID();
+  } catch { /* older browsers */ }
+  return `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 12)}`;
+}
 
 /** The part of window.localStorage used here (a Map stands in for it in the test) */
 export type KeyValueStore = Pick<Storage, "getItem" | "setItem" | "removeItem">;
