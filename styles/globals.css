@@ -250,3 +250,16 @@ body {
 @keyframes fade-in-fallback {
   to { opacity: 1; transform: none; }
 }
+
+/* ─── Accessibility: text-link buttons get a 44 px target; keyboard focus is always visible ── */
+button.underline {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  min-width: 44px;
+}
+a:focus-visible, button:focus-visible, summary:focus-visible, [tabindex]:focus-visible,
+input[type="checkbox"]:focus-visible, input[type="file"]:focus-visible, select:focus-visible, textarea:focus-visible {
+  outline: 2px solid var(--bindr-navy);
+  outline-offset: 2px;
+}

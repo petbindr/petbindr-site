@@ -95,10 +95,12 @@ export function Files({ files, edit, noAdd }: { files?: Attachment[]; edit?: { p
 
   return (
     <div className="flex flex-wrap items-center gap-x-4 gap-y-1 mt-1" style={{ fontSize: "14px" }}>
+      {/* Spoken: the button's own words change to "Uploading…" / "Removing…", which a screen reader doesn't announce */}
+      <span className="sr-only" role="status">{busy === "add" ? "Uploading" : busy ? "Removing" : opening ? "Opening" : ""}</span>
       {list.map((f) => (
         <span key={f.storagePath} className="inline-flex items-center gap-2">
           <button className="underline text-(--bindr-navy)" onClick={() => open(f)} disabled={!!opening}>
-            {opening === f.storagePath ? "Opening…" : `📎 ${f.fileName || "File"}`}
+            {opening === f.storagePath ? "Opening…" : <><span aria-hidden="true">📎 </span>{f.fileName || "File"}</>}
           </button>
           {edit && f.id && (
             <button className="underline text-(--slate-gray)" onClick={() => remove(f)} disabled={!!busy}
@@ -146,7 +148,7 @@ export function PickFiles({ files, onChange, disabled }: { files: PendingFile[];
         <ul className="mb-1">
           {files.map((f) => (
             <li key={f.id} className="flex items-center gap-3">
-              <span className="text-(--charcoal)">📎 {f.fileName}</span>
+              <span className="text-(--charcoal)"><span aria-hidden="true">📎 </span>{f.fileName}</span>
               <button type="button" className="underline text-(--slate-gray)" disabled={disabled}
                 onClick={() => onChange(files.filter((x) => x.id !== f.id))} aria-label={`Don't attach ${f.fileName}`}>Remove</button>
             </li>

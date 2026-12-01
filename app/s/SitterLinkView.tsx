@@ -1133,11 +1133,20 @@ function HomeAccessCard({ token, owner, endDate }: { token: string; owner: strin
   }, [info, endDate]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // Show and Hide swap places: keep keyboard and screen reader focus on the card's button
+  const card = useRef<HTMLDivElement>(null);
+  const moved = useRef(false);
+  const hidden = info === null;
+  useEffect(() => {
+    if (!moved.current) return;
+    card.current?.querySelector<HTMLButtonElement>("button")?.focus();
+  }, [hidden]);
   const show = async () => {
     setBusy(true);
     setError(null);
     try {
       const result = await callFunction<{ homeAccess: Record<string, string> }>("getSitterLinkHomeAccess", { link: token });
+      moved.current = true;
       setInfo(result.homeAccess || {});
     } catch (e) {
       setError(e instanceof Error ? e.message : "Couldn't load home access. Please try again.");
@@ -1148,12 +1157,13 @@ function HomeAccessCard({ token, owner, endDate }: { token: string; owner: strin
   const rows = info ? HOME_ACCESS_LABELS.filter(([k]) => info[k]) : [];
   return (
     <Card title="Home access">
+      <div ref={card}>
       {info === null ? (
         <>
           <p className="font-inter text-(--charcoal) mb-3" style={{ fontSize: "1rem" }}>
             {owner} shared how to get in (codes, key, Wi-Fi). {owner} can see each time it&rsquo;s viewed.
           </p>
-          <button type="button" className="btn-coral" style={{ padding: "10px 18px" }} onClick={show} disabled={busy}>
+          <button type="button" className="btn-coral" style={{ padding: "10px 18px" }} onClick={show} disabled={busy} aria-busy={busy}>
             {busy ? "Loading…" : "Show home access"}
           </button>
         </>
@@ -1171,12 +1181,13 @@ function HomeAccessCard({ token, owner, endDate }: { token: string; owner: strin
               ))}
             </dl>
           )}
-          <button type="button" className="btn-ghost mt-3" style={{ padding: "10px 16px" }} onClick={() => setInfo(null)}>
+          <button type="button" className="btn-ghost mt-3" style={{ padding: "10px 16px" }} onClick={() => { moved.current = true; setInfo(null); }} aria-label="Hide home access">
             Hide
           </button>
         </>
       )}
       {error && <p className="font-inter mt-2" role="alert" style={{ color: "var(--error-red)", fontSize: "0.875rem" }}>{error}</p>}
+      </div>
     </Card>
   );
 }
