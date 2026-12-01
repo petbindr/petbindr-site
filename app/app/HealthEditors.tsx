@@ -427,12 +427,23 @@ export function RemindersEditor({ petId, uid, petName, petOwnerId, timeZone }: {
         title: r.title || "", date: nextOccurrence(r.date!.toDate(), r.recurringFrequencyDays!, new Date(), timeZone),
         category: r.category || "Custom", notes: r.notes || "", repeatDays: r.recurringFrequencyDays!, private: r.private === true,
       }, nextId, r.id) : null;
-      await runTransaction(db, async (tx) => {
-        const nextRef = next ? doc(db, `customReminders/${next.id}`) : null;
-        const there = nextRef ? (await tx.get(nextRef)).exists() : true;
-        tx.update(doc(db, `customReminders/${r.id}`), { isCompleted: true });
-        if (nextRef && next && !there) tx.set(nextRef, next.data);
-      });
+      const nextRef = next ? doc(db, `customReminders/${next.id}`) : null;
+      const denied = (e: unknown) => (e as { code?: string })?.code === "permission-denied";
+      try {
+        await runTransaction(db, async (tx) => {
+          const there = nextRef ? (await tx.get(nextRef)).exists() : true;
+          tx.update(doc(db, `customReminders/${r.id}`), { isCompleted: true });
+          if (nextRef && next && !there) tx.set(nextRef, next.data);
+        });
+      } catch (e) {
+        // Review 2026-12-03 #5: its maker made the next copy private, so
+        // reading it is refused (the rules let an owner read a missing one),
+        // which refused the whole check-off. It's there: just check this off.
+        if (!nextRef || !denied(e)) throw e;
+        const hidden = await getDoc(nextRef).then(() => false, (err) => denied(err));
+        if (!hidden) throw e;
+        await updateDoc(doc(db, `customReminders/${r.id}`), { isCompleted: true });
+      }
       setDone(`${r.title} done.`);
     } catch { setError(SAVE_ERROR); }
   }

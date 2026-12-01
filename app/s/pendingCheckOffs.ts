@@ -23,6 +23,10 @@ export type PendingCheckOff = {
   // Undo on a queued row: it may have reached the server (a timed-out answer),
   // so the server is asked to undo it if it's there
   undo?: boolean;
+  // The pet's zone the row's time was shown in (review 2026-12-03 #6): the
+  // server matches `due` in it, so a tap queued over a home-zone move ticks
+  // the dose it was for. Older entries: none.
+  zone?: string;
 };
 
 /** The part of window.localStorage used here (a Map stands in for it in the test) */
@@ -190,8 +194,10 @@ export async function flushPending(
         result.undone.push(next);
       } else if (answer.already && answer.mine === false) {
         result.already.push({ entry: next, by: answer.done?.by || "Someone", glucoseLost: typeof next.glucose === "number" });
-      } else if (!answer.already) {
-        // "already, mine" was saved before (shown then), not now
+      } else {
+        // Saved now, or "already, mine": an earlier send of it got there but
+        // its answer never came back, so it was never shown as saved (review
+        // 2026-12-03 #7). recordOutcome lists a row once.
         result.saved.push(next);
       }
     } catch (e) {
@@ -218,4 +224,66 @@ export function flushNotes(result: Pick<FlushResult, "refused" | "already">, own
       (glucoseLost ? ` The glucose reading you typed wasn't saved: tell ${owner} directly (a text or a call).` : ""));
   }
   return lines;
+}
+
+// ---------------------------------------------------------------------------
+// What happened to check-offs sent late, kept in this browser's storage per
+// link (review 2026-12-03 #7): "Saved for", refusal and "already" notes were
+// kept in the tab that sent them, so a second tab's rows left "Not sent yet"
+// with nothing said. Every tab reads this and follows its storage events.
+// ---------------------------------------------------------------------------
+
+export const outcomeKey = (link: string) => `petbindr-link-outcome:${link}`;
+export type Outcome = { saved: PendingCheckOff[]; notes: { text: string; at: number }[] };
+
+export function readOutcome(store: KeyValueStore | null, link: string, now = Date.now()): Outcome {
+  const empty: Outcome = { saved: [], notes: [] };
+  if (!store) return empty;
+  try {
+    const raw = JSON.parse(store.getItem(outcomeKey(link)) || "null");
+    if (!raw || typeof raw !== "object") return empty;
+    const saved = Array.isArray(raw.saved) ? raw.saved.filter((p: PendingCheckOff) =>
+      p && typeof p.petId === "string" && typeof p.itemId === "string" && Number.isFinite(p.due) &&
+      Number.isFinite(p.at) && now - p.at < MAX_AGE_MS) : [];
+    const notes = Array.isArray(raw.notes) ? raw.notes.filter((n: { text: string; at: number }) =>
+      n && typeof n.text === "string" && Number.isFinite(n.at) && now - n.at < MAX_AGE_MS) : [];
+    return { saved, notes };
+  } catch {
+    return empty;
+  }
+}
+
+function writeOutcome(store: KeyValueStore | null, link: string, o: Outcome) {
+  if (!store) return;
+  try {
+    if (o.saved.length || o.notes.length) store.setItem(outcomeKey(link), JSON.stringify(o));
+    else store.removeItem(outcomeKey(link));
+  } catch {
+    // Private mode or storage full: this tab still shows it (the caller keeps the result)
+  }
+}
+
+/**
+ * Records a send's outcome: rows no longer saved (`unsaved`: pendingKeys of
+ * Undos, queued or direct) come off "Saved for" first, then `saved` rows go
+ * on (once per row), then the notes. Returns what every tab should show.
+ */
+export function recordOutcome(store: KeyValueStore | null, link: string,
+  change: { saved?: PendingCheckOff[]; unsaved?: string[]; notes?: string[] }, now = Date.now()): Outcome {
+  const o = readOutcome(store, link, now);
+  const gone = new Set(change.unsaved || []);
+  const added = change.saved || [];
+  const addedKeys = new Set(added.map(pendingKey));
+  const saved = [...o.saved.filter((p) => !gone.has(pendingKey(p)) && !addedKeys.has(pendingKey(p))), ...added];
+  const notes = [...o.notes, ...(change.notes || []).map((text) => ({ text, at: now }))];
+  const next = { saved, notes };
+  writeOutcome(store, link, next);
+  return next;
+}
+
+/** The sitter read the notes (OK) */
+export function clearOutcomeNotes(store: KeyValueStore | null, link: string, now = Date.now()): Outcome {
+  const next = { ...readOutcome(store, link, now), notes: [] };
+  writeOutcome(store, link, next);
+  return next;
 }

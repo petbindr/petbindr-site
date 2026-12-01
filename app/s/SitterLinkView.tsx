@@ -6,8 +6,8 @@ import { loadQueue, shouldAutoRefresh } from "./loadQueue";
 import { glucoseUnitFor, glucoseText, parseGlucose, unitLabel, type GlucoseUnit } from "./glucose";
 import { CALL_TIMEOUT_MS, callFunctionAt, isPassingError } from "./callFunction";
 import {
-  addPending, flushNotes, flushPending, pendingKey, queuedCheckOffs, readPending, settleRow, storageKey, undoPending, withFlushLock,
-  type LocksLike, type PendingCheckOff,
+  addPending, clearOutcomeNotes, flushNotes, flushPending, outcomeKey, pendingKey, queuedCheckOffs, readOutcome, readPending,
+  recordOutcome, settleRow, storageKey, undoPending, withFlushLock, type LocksLike, type Outcome, type PendingCheckOff,
 } from "./pendingCheckOffs";
 
 // Cloud Functions base (override for local testing against the emulator)
@@ -34,6 +34,8 @@ type Vet = { role: string; name: string; vetName: string | null; phone: string |
 type Pet = {
   id: string;
   name: string;
+  // The pet's home zone its times are shown in (older servers: missing)
+  timeZone?: string;
   species: string | null;
   breed: string | null;
   birthday: string | null;
@@ -87,7 +89,8 @@ function linkStorage(): Storage | null {
 /** A queued check-off, sent the way TodayRow sends one, with how long ago it
  *  was tapped: the server saves it at that time (Fresh list 17 L1) */
 async function sendCheckOff(link: string, p: PendingCheckOff) {
-  const base = { link, petId: p.petId, kind: p.kind, itemId: p.itemId, due: p.due, tappedAgoMs: Math.max(0, Date.now() - p.at) };
+  const base = { link, petId: p.petId, kind: p.kind, itemId: p.itemId, due: p.due, tappedAgoMs: Math.max(0, Date.now() - p.at),
+    ...(p.zone ? { zone: p.zone } : {}) };
   // Undo on a queued row: undone on the server only if it got there
   if (p.undo) return callFunction<{ undone: boolean }>("sitterLinkCheckOff", { ...base, undo: true, ifSaved: true });
   const result = await callFunction<{ done: Done; already?: boolean; mine?: boolean }>("sitterLinkCheckOff", {
@@ -158,6 +161,10 @@ export default function SitterLinkView() {
   // Sent after the link ended (shown on the ended page)
   const [savedLate, setSavedLate] = useState<PendingCheckOff[]>([]);
   const flushing = useRef(false);
+  const showOutcome = useCallback((o: Outcome) => {
+    setSavedLate(o.saved);
+    setQueueNote(o.notes.map((n) => n.text));
+  }, []);
   const flushRef = useRef<(link: string) => void>(() => {});
   const ownerRef = useRef<string | null>(null);
 
@@ -205,16 +212,18 @@ export default function SitterLinkView() {
         const result = await flushPending(linkStorage(), link, (p) => sendCheckOff(link, p), isPassingError);
         setPending(result.left);
         const notes = flushNotes(result, firstName(ownerRef.current));
-        if (notes.length) setQueueNote((prev) => [...prev, ...notes]);
-        // An Undo sent now takes back one saved in an earlier send (review 2026-12-02 #15)
-        if (result.saved.length || result.undone.length) setSavedLate((prev) => [
-          ...prev.filter((p) => !result.undone.some((u) => pendingKey(u) === pendingKey(p))), ...result.saved]);
+        // An Undo sent now takes back one saved in an earlier send (review
+        // 2026-12-02 #15). Kept in storage so every tab of the link shows it
+        // (review 2026-12-03 #7)
+        if (notes.length || result.saved.length || result.undone.length) {
+          showOutcome(recordOutcome(linkStorage(), link, { saved: result.saved, unsaved: result.undone.map(pendingKey), notes }));
+        }
         if (result.sent || result.refused.length) load(link, true);
       });
     } finally {
       flushing.current = false;
     }
-  }, [load]);
+  }, [load, showOutcome]);
   useEffect(() => { flushRef.current = (link) => { void flush(link); }; }, [flush]);
 
   useEffect(() => {
@@ -223,13 +232,17 @@ export default function SitterLinkView() {
     const link = raw.match(/^[A-Za-z0-9_-]{43}/)?.[0] ?? raw;
     setToken(link);
     setPending(readPending(linkStorage(), link));
+    if (link) showOutcome(readOutcome(linkStorage(), link));
     if (!link) {
       setData({ state: "notFound", ownerName: null, sitterName: null, startDate: null });
       return;
     }
     load(link);
     // Another tab of this link queued or sent one
-    const onStorage = (e: StorageEvent) => e.key === storageKey(link) && setPending(readPending(linkStorage(), link));
+    const onStorage = (e: StorageEvent) => {
+      if (e.key === storageKey(link)) setPending(readPending(linkStorage(), link));
+      if (e.key === outcomeKey(link)) showOutcome(readOutcome(linkStorage(), link));
+    };
     window.addEventListener("storage", onStorage);
     // The phone is back online: send any check-offs made without a signal
     const onOnline = () => load(link, true);
@@ -246,7 +259,7 @@ export default function SitterLinkView() {
       window.removeEventListener("online", onOnline);
       clearInterval(timer);
     };
-  }, [load]);
+  }, [load, showOutcome]);
 
   if (!data) {
     return loadError ? (
@@ -327,17 +340,17 @@ export default function SitterLinkView() {
         <div className="font-inter text-center rounded-xl p-2 mb-3" role="alert"
           style={{ fontSize: "0.875rem", background: "var(--tone-warn-bg, #FFF4E5)", color: "var(--tone-warn-text, #7A4A00)" }}>
           {queueNote.map((line, i) => <p key={i}>{line}</p>)}
-          <button className="underline" onClick={() => setQueueNote([])}>OK</button>
+          <button className="underline" onClick={() => token ? showOutcome(clearOutcomeNotes(linkStorage(), token)) : setQueueNote([])}>OK</button>
         </div>
       )}
-      <ActiveLink data={data} token={token!} onChanged={() => token && load(token, true)}
+      <ActiveLink data={data} token={token!} onChanged={() => token && load(token, true)} onOutcome={showOutcome}
         pending={pending} onQueued={(list, sendNow) => { setPending(list); if (sendNow && token) void flush(token); }} />
     </>
   );
 }
 
-function ActiveLink({ data, token, onChanged, pending, onQueued }: {
-  data: Extract<LinkData, { state: "active" }>; token: string; onChanged: () => void;
+function ActiveLink({ data, token, onChanged, onOutcome, pending, onQueued }: {
+  data: Extract<LinkData, { state: "active" }>; token: string; onChanged: () => void; onOutcome: (o: Outcome) => void;
   pending: PendingCheckOff[]; onQueued: (list: PendingCheckOff[], sendNow?: boolean) => void;
 }) {
   const owner = firstName(data.ownerName);
@@ -423,7 +436,7 @@ function ActiveLink({ data, token, onChanged, pending, onQueued }: {
                 <ul className="[&>li+li]:border-t [&>li+li]:border-(--mist-gray)">
                   {pet.today.map((item) => (
                     <TodayRow key={`${item.kind}-${item.id}-${item.due}`} item={item} pet={pet} tz={tz} token={token} onChanged={onChanged}
-                      glucoseUnit={glucoseUnit} pending={pending} onQueued={onQueued} />
+                      glucoseUnit={glucoseUnit} pending={pending} onQueued={onQueued} onOutcome={onOutcome} />
                   ))}
                 </ul>
               </div>
@@ -680,8 +693,8 @@ const AMOUNT_TEXT: Record<"all" | "some" | "none", string> = { all: "Ate it all"
 /** A dose tapped more than this long before it's due asks "Give it now?" first */
 const EARLY_DOSE_MS = 2 * 60 * 60_000;
 
-function TodayRow({ item, pet, tz, token, onChanged, glucoseUnit, pending, onQueued }: {
-  item: TodayItem; pet: Pet; tz: string; token: string; onChanged: () => void; glucoseUnit: GlucoseUnit;
+function TodayRow({ item, pet, tz, token, onChanged, glucoseUnit, pending, onQueued, onOutcome }: {
+  item: TodayItem; pet: Pet; tz: string; token: string; onChanged: () => void; glucoseUnit: GlucoseUnit; onOutcome: (o: Outcome) => void;
   pending: PendingCheckOff[]; onQueued: (list: PendingCheckOff[], sendNow?: boolean) => void;
 }) {
   const [savedDone, setDone] = useState<Done>(item.done);
@@ -742,10 +755,12 @@ function TodayRow({ item, pet, tz, token, onChanged, glucoseUnit, pending, onQue
     setError(null);
     try {
       await callFunction("sitterLinkCheckOff", {
-        link: token, petId: pet.id, kind: item.kind, itemId: item.id, due: Date.parse(item.due), undo: true,
+        link: token, petId: pet.id, kind: item.kind, itemId: item.id, due: Date.parse(item.due), undo: true, zone,
       });
       // Nothing queued for this row is sent after it (review 2026-12-02 #6)
       onQueued(settleRow(linkStorage(), token, { petId: pet.id, kind: item.kind, itemId: item.id, due: Date.parse(item.due) }));
+      // ...and it's no longer "Saved for" the owner on the ended page (review 2026-12-03 #7)
+      onOutcome(recordOutcome(linkStorage(), token, { unsaved: [rowKey] }));
       setDone(null);
       setChoosing(false);
       onChanged();
@@ -764,6 +779,8 @@ function TodayRow({ item, pet, tz, token, onChanged, glucoseUnit, pending, onQue
   }, [confirming, early]);
 
   const label = `${pet.name}: ${item.title} (${fmtTime(item.due, tz)})`;
+  // The zone this row's time is shown in, sent with the tap (review 2026-12-03 #6)
+  const zone = pet.timeZone || tz;
   async function save(amount?: "all" | "some" | "none", change = false) {
     setConfirming(false);
     if (queuedEntry) {
@@ -779,7 +796,7 @@ function TodayRow({ item, pet, tz, token, onChanged, glucoseUnit, pending, onQue
     try {
       const glucose = !isFeeding && reading.kind === "valid" ? reading.mgdL : null;
       const result = await callFunction<{ done: Done; already?: boolean }>("sitterLinkCheckOff", {
-        link: token, petId: pet.id, kind: item.kind, itemId: item.id, due: Date.parse(item.due),
+        link: token, petId: pet.id, kind: item.kind, itemId: item.id, due: Date.parse(item.due), zone,
         ...(amount ? { amount } : {}), ...(change ? { change: true } : {}),
         ...(glucose !== null ? { glucose } : {}),
       });
@@ -801,7 +818,7 @@ function TodayRow({ item, pet, tz, token, onChanged, glucoseUnit, pending, onQue
         // it when back online (review #12; 2026-12-01 #6)
         const glucose = !isFeeding && reading.kind === "valid" ? reading.mgdL : null;
         onQueued(addPending(linkStorage(), token, {
-          petId: pet.id, kind: item.kind, itemId: item.id, due: Date.parse(item.due), at: Date.now(), label,
+          petId: pet.id, kind: item.kind, itemId: item.id, due: Date.parse(item.due), at: Date.now(), label, zone,
           ...(amount ? { amount } : {}), ...(glucose !== null ? { glucose } : {}),
         }));
         setGlucoseInput("");

@@ -1,6 +1,6 @@
 // Checks for app/s/pendingCheckOffs.ts (sitter link check-offs made with no
 // signal, Fresh list 15 O1). Run: node scripts/link-queue-test.mts
-import { addPending, flushLockKey, flushNotes, flushPending, pendingKey, queuedCheckOffs, readPending, removePending, settleRow, STORAGE_LOCK_MS, undoPending, withFlushLock, type LocksLike, type PendingCheckOff } from "../app/s/pendingCheckOffs.ts";
+import { addPending, clearOutcomeNotes, outcomeKey, readOutcome, recordOutcome, flushLockKey, flushNotes, flushPending, pendingKey, queuedCheckOffs, readPending, removePending, settleRow, STORAGE_LOCK_MS, undoPending, withFlushLock, type LocksLike, type PendingCheckOff } from "../app/s/pendingCheckOffs.ts";
 import { isPassingError, OFFLINE_MESSAGE } from "../app/s/callFunction.ts";
 
 let ok = 0, bad = 0;
@@ -93,8 +93,10 @@ addPending(store, LINK, dose); addPending(store, LINK, { ...dinner, label: "Rex:
 r = await flushPending(store, LINK, async (p) => p.kind === "medication"
   ? { already: true, mine: false, done: { by: "Jordan" } } : { already: true, mine: true, done: { by: "Tyler" } }, isPassingError);
 check("someone else's first: reported with the reading lost", r.already.length === 1 && r.already[0].by === "Jordan" &&
-  r.already[0].glucoseLost === true && r.saved.length === 0);
-// "already, mine" was saved by an earlier send: not listed as "Saved for" again (review 2026-12-02 #15)
+  r.already[0].glucoseLost === true);
+// "already, mine": an earlier send got there but its answer never came back, so
+// it was never shown as saved: listed now (review 2026-12-03 #7)
+check("\"already, mine\" is listed as saved", r.saved.length === 1 && r.saved[0].itemId === "dinner");
 const notes = flushNotes(r, "Ruth");
 check("note names who and the reading", notes.length === 1 && /already checked off by Jordan/.test(notes[0]) && /glucose reading/.test(notes[0]));
 check("…told to tell the owner directly, not in an update (none after the link ends)", /tell Ruth directly/.test(notes[0]) && !/in an update/.test(notes[0]));
@@ -186,6 +188,28 @@ removePending(store, LINK, pendingKey(dose));
   t = now + STORAGE_LOCK_MS + 1;
   check("storage lock: a stale one doesn't block for good", (await withFlushLock(null, store, LINK, async () => { runs++; }, () => t)) === true && runs === 2);
   check("no storage at all: sends", (await withFlushLock(null, null, LINK, async () => { runs++; })) === true && runs === 3);
+}
+
+// Review 2026-12-03 #7: "Saved for" and the notes are kept per link in storage,
+// for every tab (a second tab's rows vanished with nothing said)
+{
+  const L2 = "c".repeat(43);
+  const t0 = now;
+  let o = recordOutcome(store, L2, { saved: [{ ...dinner, label: "Rex: Dinner" }], notes: ["A note"] }, t0);
+  check("outcome: saved and note recorded", o.saved.length === 1 && o.notes.length === 1 && mem.has(outcomeKey(L2)));
+  check("outcome: another tab reads the same", readOutcome(store, L2, t0).saved[0].label === "Rex: Dinner" && readOutcome(store, L2, t0).notes[0].text === "A note");
+  o = recordOutcome(store, L2, { saved: [{ ...dinner, label: "Rex: Dinner", at: dinner.at + 1 }] }, t0);
+  check("outcome: a row is listed once", o.saved.length === 1);
+  o = recordOutcome(store, L2, { unsaved: [pendingKey(dinner)] }, t0);
+  check("outcome: a direct Undo takes it off \"Saved for\"", o.saved.length === 0 && o.notes.length === 1);
+  o = recordOutcome(store, L2, { saved: [dinner], unsaved: [pendingKey(dinner)] }, t0);
+  check("outcome: undone then saved again in one send stays saved", o.saved.length === 1);
+  o = clearOutcomeNotes(store, L2, t0);
+  check("outcome: OK clears the notes, keeps the saved list", o.notes.length === 0 && o.saved.length === 1);
+  check("outcome: older than 3 days is dropped", readOutcome(store, L2, dinner.at + 3 * 86400e3 + 1).saved.length === 0);
+  recordOutcome(store, L2, { unsaved: [pendingKey(dinner)] }, t0);
+  check("outcome: nothing left, nothing stored", !mem.has(outcomeKey(L2)));
+  check("outcome: no storage at all is fine", recordOutcome(null, L2, { notes: ["x"] }).notes.length === 1 && readOutcome(null, L2).notes.length === 0);
 }
 
 // Resending one that did arrive answers "already" on the server: functions
