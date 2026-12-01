@@ -13,7 +13,7 @@ import { firebase } from "./firebase";
 import { healthRecordDoc, dayFromInput, notesChangedSinceOpened } from "./records";
 import { deleteObject, ref } from "firebase/storage";
 import { PickFiles } from "./RecordFiles";
-import { uploadRecordFiles, UploadRefused, type PendingFile } from "./uploads";
+import { newId, uploadRecordFiles, UploadRefused, type PendingFile } from "./uploads";
 
 type Mode = null | "weight" | "visit" | "notes";
 
@@ -39,6 +39,9 @@ export default function AddToRecord({ petId, petName, uid, regularVet, lastUnit,
   const [diagnosis, setDiagnosis] = useState("");
   const [treatment, setTreatment] = useState("");
   const [files, setFiles] = useState<PendingFile[]>([]);
+  // The new record's ID, made when the form opens and kept for every Save until one succeeds, so a
+  // retry reuses the same file paths and trial slots (review fl22 #4)
+  const [newRecordId, setNewRecordId] = useState(newId);
   // Shared
   const [day, setDay] = useState(todayInput());
   const [note, setNote] = useState("");
@@ -53,6 +56,7 @@ export default function AddToRecord({ petId, petName, uid, regularVet, lastUnit,
     setDay(todayInput());
     setNote("");
     setFiles([]);
+    setNewRecordId(newId());
     if (next === "notes") { setPetNotes(notes); setOpenedNotes(notes); }
     // The unit of the latest weigh-in, now that records have loaded (it was fixed at
     // "lbs" when this mounted, so 5.2 meant as kg was saved as 5.2 lbs)
@@ -96,7 +100,7 @@ export default function AddToRecord({ petId, petName, uid, regularVet, lastUnit,
         const rec = healthRecordDoc(petId, uid, "Vet Visit", dayValue!, {
           title: reason.trim(), notes: note,
           vetVisitData: { clinicName: clinic.trim(), reason: reason.trim(), veterinarianName: vet.trim(), diagnosis: diagnosis.trim(), treatment: treatment.trim() },
-        });
+        }, new Date(), newRecordId);
         // Files first, as the app does (Fresh list 22 #9); if the record then
         // can't be saved, nothing points to them, so they're removed again
         const { storage, auth } = firebase();

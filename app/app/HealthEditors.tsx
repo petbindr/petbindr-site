@@ -87,6 +87,9 @@ export function VaccinesEditor({ petId, uid, records }: { petId: string; uid: st
   const [done, setDone] = useState<string | null>(null);
   const [showAll, setShowAll] = useState(false);
   // Photos and PDFs to attach on Save (Fresh list 22 #9)
+  // The new record's ID, made when the form opens and kept for every Save until one succeeds, so a retry
+  // reuses the same file paths and trial slots (review fl22 #4)
+  const [newRecordId, setNewRecordId] = useState(newId);
   const [pending, setPending] = useState<PendingFile[]>([]);
 
   function formOf(r: HealthRecord | null): VaccineForm {
@@ -100,7 +103,7 @@ export function VaccinesEditor({ petId, uid, records }: { petId: string; uid: st
   }
   function open(r: HealthRecord | null) {
     const f = formOf(r);
-    setEditing(r || "new"); setOpened(f); setError(null); setDone(null); setPending([]);
+    setEditing(r || "new"); setOpened(f); setError(null); setDone(null); setPending([]); setNewRecordId(newId());
     setName(f.vaccineName); setGiven(dayInput(f.given)); setNextDue(dayInput(f.nextDue)); setBy(f.administeredBy); setNotes(f.notes);
   }
   const givenDay = dayFromInput(given);
@@ -114,7 +117,7 @@ export function VaccinesEditor({ petId, uid, records }: { petId: string; uid: st
     try {
       const { db, storage, auth } = firebase();
       if (editing === "new") {
-        const rec = vaccineDoc(petId, uid, edited, new Date(), newId());
+        const rec = vaccineDoc(petId, uid, edited, new Date(), newRecordId);
         // Files first, as the app does; if the record then can't be saved,
         // nothing points to them, so they're removed again
         const files = pending.length && auth.currentUser

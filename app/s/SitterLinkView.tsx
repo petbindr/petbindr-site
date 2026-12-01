@@ -483,7 +483,7 @@ function ActiveLink({ data, token, onChanged, onOutcome, pending, onQueued }: {
           they collect only check-offs (2026-11-18 review, item 18) */}
       {!startsAt && !data.helper && <SendUpdateCard data={data} token={token} owner={owner} />}
 
-      {data.homeAccess === true && !startsAt && !data.helper && <HomeAccessCard token={token} owner={owner} />}
+      {data.homeAccess === true && !startsAt && !data.helper && <HomeAccessCard token={token} owner={owner} endDate={data.endDate} />}
 
       {(emergencyVets.length > 0 || contacts.length > 0) && (
         <Card title="In an emergency" tone="alert">
@@ -1119,8 +1119,18 @@ const HOME_ACCESS_LABELS: [string, string][] = [
   ["additionalNotes", "Notes"],
 ];
 
-function HomeAccessCard({ token, owner }: { token: string; owner: string }) {
+function HomeAccessCard({ token, owner, endDate }: { token: string; owner: string; endDate: string | null }) {
   const [info, setInfo] = useState<Record<string, string> | null>(null);
+  // Hide the codes the moment the link's end passes, so a page left open doesn't keep showing them
+  useEffect(() => {
+    if (info === null || !endDate) return;
+    const end = new Date(endDate).getTime();
+    if (Number.isNaN(end)) return;
+    const wait = end - Date.now();
+    if (wait <= 0) { setInfo(null); return; }
+    const t = setTimeout(() => setInfo(null), Math.min(wait, 2 ** 31 - 1));
+    return () => clearTimeout(t);
+  }, [info, endDate]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const show = async () => {
