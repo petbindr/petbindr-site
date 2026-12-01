@@ -191,7 +191,7 @@ export default function ActionHandler() {
             Show passwords
           </label>
           {formError && (
-            <p className="font-inter" style={{ fontSize: "14px", color: "#C0392B" }} role="alert">
+            <p className="font-inter" style={{ fontSize: "14px", color: "var(--error-red)" }} role="alert">
               {formError}
             </p>
           )}

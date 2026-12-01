@@ -16,7 +16,7 @@ export default function Hero() {
           width={320}
           height={103}
           priority
-          className="w-[120px] md:w-[160px] h-auto"
+          className="logo-auto w-[120px] md:w-[160px] h-auto"
         />
       </nav>
 

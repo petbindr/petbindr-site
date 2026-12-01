@@ -77,7 +77,7 @@ const sections: { heading: string; items: string[] }[] = [
 
 export default function SitterTemplatePage() {
   return (
-    <main style={{ background: "var(--warm-cream)", minHeight: "100vh" }} className="px-6 md:px-12 py-16">
+    <main style={{ background: "var(--warm-cream)", minHeight: "100vh" }} className="theme-auto px-6 md:px-12 py-16">
       <div className="max-w-2xl mx-auto">
         <Link
           href="/"
@@ -119,7 +119,7 @@ export default function SitterTemplatePage() {
 
         <section
           className="mt-14 rounded-2xl p-6 md:p-8"
-          style={{ background: "#fff", border: "1px solid var(--mist-gray)" }}
+          style={{ background: "var(--pure-white)", border: "1px solid var(--mist-gray)" }}
         >
           <h2 className="font-fraunces font-semibold text-(--bindr-navy) mb-3" style={{ fontSize: "24px" }}>
             Or send your sitter a link instead

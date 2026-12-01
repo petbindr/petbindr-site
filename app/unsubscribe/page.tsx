@@ -40,7 +40,7 @@ export default async function UnsubscribePage({ searchParams }: Props) {
   }
 
   return (
-    <main style={{ background: "var(--warm-cream)", minHeight: "100vh" }} className="px-6 md:px-12 py-16">
+    <main style={{ background: "var(--warm-cream)", minHeight: "100vh" }} className="theme-auto px-6 md:px-12 py-16">
       <div className="max-w-xl mx-auto">
         <Link
           href="/"

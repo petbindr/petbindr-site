@@ -195,7 +195,7 @@ const faqs: { q: string; a: React.ReactNode }[] = [
 
 export default function FaqPage() {
   return (
-    <main style={{ background: "var(--warm-cream)", minHeight: "100vh" }} className="px-6 md:px-12 py-16">
+    <main style={{ background: "var(--warm-cream)", minHeight: "100vh" }} className="theme-auto px-6 md:px-12 py-16">
       <JsonLd data={{
         "@context": "https://schema.org",
         "@type": "FAQPage",

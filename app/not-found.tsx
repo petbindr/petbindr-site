@@ -18,7 +18,7 @@ export default function NotFound() {
   return (
     <main
       style={{ background: "var(--warm-cream)", minHeight: "100vh" }}
-      className="px-6 md:px-12 py-16"
+      className="theme-auto px-6 md:px-12 py-16"
     >
       <div className="max-w-2xl mx-auto">
         <h1

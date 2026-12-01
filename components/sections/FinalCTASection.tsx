@@ -6,7 +6,7 @@ export default function FinalCTASection() {
     <section
       id="get-notified"
       style={{ background: "var(--bindr-navy)" }}
-      className="py-24 md:py-32 px-6 md:px-12"
+      className="keep-light py-24 md:py-32 px-6 md:px-12"
     >
       <div className="max-w-3xl mx-auto text-center flex flex-col items-center gap-10">
         <FadeIn>

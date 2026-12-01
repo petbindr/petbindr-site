@@ -32,7 +32,7 @@ const softwareApplication = {
 
 export default function Home() {
   return (
-    <main>
+    <main className="theme-auto">
       <JsonLd data={organization} />
       <JsonLd data={softwareApplication} />
       <Hero />
