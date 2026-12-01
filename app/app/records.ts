@@ -24,9 +24,20 @@ export function healthRecordDoc(petId: string, uid: string, type: "Weight" | "Ve
       createdBy: uid,
       attachments: [],
       ...(fields.weightData ? { weightData: fields.weightData } : {}),
-      ...(fields.vetVisitData ? { vetVisitData: clean(fields.vetVisitData) } : {}),
+      ...(fields.vetVisitData ? { vetVisitData: clean(vetVisitCapped(fields.vetVisitData)) } : {}),
       ...(fields.vaccinationData ? { vaccinationData: vaccinationFields(fields.vaccinationData) } : {}),
     },
+  };
+}
+
+/** A vet visit's texts cut to the rules' caps (review 2026-12-03 #1): 200 for the
+ * clinic and vet, 5,000 for the reason, diagnosis and treatment. Uncut, the whole record was refused. */
+export function vetVisitCapped(v: { clinicName: string; reason: string; veterinarianName?: string; diagnosis?: string; treatment?: string }) {
+  const short = (t?: string) => (t === undefined ? undefined : t.trim().slice(0, 200));
+  const long = (t?: string) => (t === undefined ? undefined : t.trim().slice(0, 5000));
+  return {
+    clinicName: short(v.clinicName) as string, reason: long(v.reason) as string,
+    veterinarianName: short(v.veterinarianName), diagnosis: long(v.diagnosis), treatment: long(v.treatment),
   };
 }
 

@@ -147,24 +147,24 @@ export default function AddToRecord({ petId, petName, uid, regularVet, lastUnit,
             <>
               <div>
                 <label className={label} htmlFor="rec-clinic" style={{ fontSize: "14px" }}>Clinic</label>
-                <input id="rec-clinic" className={input} style={inputStyle} value={clinic} onChange={(e) => setClinic(e.target.value)} />
+                <input id="rec-clinic" maxLength={200} className={input} style={inputStyle} value={clinic} onChange={(e) => setClinic(e.target.value)} />
               </div>
               <div>
                 <label className={label} htmlFor="rec-reason" style={{ fontSize: "14px" }}>Reason for the visit</label>
-                <input id="rec-reason" className={input} style={inputStyle} value={reason} placeholder="e.g. Annual checkup, ear infection"
+                <input id="rec-reason" maxLength={5000} className={input} style={inputStyle} value={reason} placeholder="e.g. Annual checkup, ear infection"
                   onChange={(e) => setReason(e.target.value)} autoFocus />
               </div>
               <div>
                 <label className={label} htmlFor="rec-vet" style={{ fontSize: "14px" }}>Veterinarian (optional)</label>
-                <input id="rec-vet" className={input} style={inputStyle} value={vet} onChange={(e) => setVet(e.target.value)} />
+                <input id="rec-vet" maxLength={200} className={input} style={inputStyle} value={vet} onChange={(e) => setVet(e.target.value)} />
               </div>
               <div>
                 <label className={label} htmlFor="rec-diag" style={{ fontSize: "14px" }}>Diagnosis (optional)</label>
-                <input id="rec-diag" className={input} style={inputStyle} value={diagnosis} onChange={(e) => setDiagnosis(e.target.value)} />
+                <input id="rec-diag" maxLength={5000} className={input} style={inputStyle} value={diagnosis} onChange={(e) => setDiagnosis(e.target.value)} />
               </div>
               <div>
                 <label className={label} htmlFor="rec-treat" style={{ fontSize: "14px" }}>Treatment (optional)</label>
-                <input id="rec-treat" className={input} style={inputStyle} value={treatment} onChange={(e) => setTreatment(e.target.value)} />
+                <input id="rec-treat" maxLength={5000} className={input} style={inputStyle} value={treatment} onChange={(e) => setTreatment(e.target.value)} />
               </div>
             </>
           )}
