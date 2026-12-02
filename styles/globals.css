@@ -252,11 +252,15 @@ body {
 }
 
 /* ─── Accessibility: text-link buttons get a 44 px target; keyboard focus is always visible ── */
-button.underline {
-  display: inline-flex;
-  align-items: center;
-  min-height: 44px;
-  min-width: 44px;
+/* In the base layer so Tailwind utilities on a button (block, mx-auto…) still win: unlayered
+   CSS beats every layer, which made the sign-in page's stacked links sit side by side */
+@layer base {
+  button.underline {
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
+    min-width: 44px;
+  }
 }
 a:focus-visible, button:focus-visible, summary:focus-visible, [tabindex]:focus-visible,
 input[type="checkbox"]:focus-visible, input[type="file"]:focus-visible, select:focus-visible, textarea:focus-visible {

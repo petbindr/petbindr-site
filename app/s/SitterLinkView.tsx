@@ -1139,6 +1139,9 @@ function HomeAccessCard({ token, owner, endDate }: { token: string; owner: strin
   const hidden = info === null;
   useEffect(() => {
     if (!moved.current) return;
+    // Only a Show or Hide press moves focus: reset, so the end-of-link auto-hide doesn't
+    // pull focus away from wherever the sitter is typing
+    moved.current = false;
     card.current?.querySelector<HTMLButtonElement>("button")?.focus();
   }, [hidden]);
   const show = async () => {
