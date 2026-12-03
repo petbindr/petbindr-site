@@ -35,7 +35,7 @@ function inputDay(d: Date, tz?: string): string {
   return dayKey(d, tz);
 }
 
-type LinkRow = { linkId: string; sitterName: string; petNames: string[]; endDate: Date | null; opens: number; shareIds: string[] };
+type LinkRow = { linkId: string; sitterName: string; petNames: string[]; endDate: Date | null; opens: number; shareIds: string[]; petId?: string };
 
 export default function SitterLinkMaker({ uid, pets }: { uid: string; pets: PetLite[] }) {
   const [open, setOpen] = useState(false);
@@ -66,7 +66,7 @@ export default function SitterLinkMaker({ uid, pets }: { uid: string; pets: PetL
         if (x.status !== "active") continue;
         const end = x.endDate?.toDate ? x.endDate.toDate() as Date : null;
         if (end && end < new Date()) continue;
-        const row: LinkRow = byLink.get(x.linkId) || { linkId: x.linkId, sitterName: x.sitterName || "Sitter", petNames: [], endDate: end, opens: 0, shareIds: [] };
+        const row: LinkRow = byLink.get(x.linkId) || { linkId: x.linkId, sitterName: x.sitterName || "Sitter", petNames: [], endDate: end, opens: 0, shareIds: [], petId: x.petId };
         row.petNames.push(x.petName || "Pet");
         row.shareIds.push(d.id);
         row.opens = Math.max(row.opens, x.openCount || 0);
@@ -243,7 +243,7 @@ export default function SitterLinkMaker({ uid, pets }: { uid: string; pets: PetL
                 <span className="text-(--charcoal)">
                   <span className="font-semibold">{l.sitterName}</span>
                   <span className="text-(--slate-gray)" style={{ fontSize: "14px" }}>
-                    {" "}· {l.petNames.join(", ")}{l.endDate ? ` · until ${l.endDate.toLocaleDateString([], { month: "short", day: "numeric" })}` : ""} · {l.opens ? `opened ${l.opens}×` : "not opened yet"}
+                    {" "}· {l.petNames.join(", ")}{l.endDate ? ` · until ${l.endDate.toLocaleDateString([], { month: "short", day: "numeric", timeZone: pets.find((p) => p.id === l.petId)?.tz })}` : ""} · {l.opens ? `opened ${l.opens}×` : "not opened yet"}
                   </span>
                 </span>
                 <button className="underline shrink-0" style={{ color: "var(--error-red)", fontSize: "14px" }} onClick={() => turnOff(l)}>Turn off</button>

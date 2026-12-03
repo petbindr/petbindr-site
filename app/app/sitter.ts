@@ -126,8 +126,10 @@ export function sitsByPet(sits: Sit[], now: Date): Map<string, Sit> {
 }
 
 /** "Fri, Nov 20" / "Fri, Nov 20 – Sun, Nov 22" */
-export function datesText(start: Date | null, end: Date | null): string {
-  const f = (d: Date) => d.toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric" });
+/** `tz`: the pet's home zone. Share dates are days there (midnight to 11:59:59 PM,
+ *  2026-12-03), so a sitter elsewhere sees the owner's days; undefined: this browser's */
+export function datesText(start: Date | null, end: Date | null, tz?: string): string {
+  const f = (d: Date) => d.toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric", ...(tz ? { timeZone: tz } : {}) });
   // An end date is stored as the moment after the last day (midnight): show the last day
   const last = end ? new Date(end.getTime() - 1) : null;
   if (start && last) return f(start) === f(last) ? f(start) : `${f(start)} – ${f(last)}`;

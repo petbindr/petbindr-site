@@ -12,6 +12,7 @@ import { collection, doc, setDoc, updateDoc, serverTimestamp } from "firebase/fi
 import { httpsCallable } from "firebase/functions";
 import { ref, uploadBytes, deleteObject } from "firebase/storage";
 import { firebase } from "./firebase";
+import { validZone } from "./today";
 import {
   datesText, telHref, may, isPending, reportDoc, reportPhotoPath, fitInside, MAX_REPORT_PHOTOS,
   type Client, type Sit, type ReportItem,
@@ -116,11 +117,13 @@ function ClientCard({ client: c, tasks, views, uid, sitterName, reportItems }: {
   const homeShared = allSits.some((s) => may(s, "canViewHouseholdAccess"));
   const contactsShared = allSits.some((s) => may(s, "canViewEmergencyContacts"));
   const first = c.name.split(" ")[0];
+  // The pets' home zone (one household): the dates are days there
+  const clientTz = allSits.map((s) => validZone(views[s.petId]?.homeTimeZone)).find(Boolean);
 
   return (
     <Card title={c.name}>
       <p className="font-inter text-(--slate-gray)" style={{ fontSize: "15px" }}>
-        {c.live.length === 0 && c.start ? `Starts ${datesText(c.start, null).replace(/^From /, "")}` : datesText(c.start, c.end)}
+        {c.live.length === 0 && c.start ? `Starts ${datesText(c.start, null, clientTz).replace(/^From /, "")}` : datesText(c.start, c.end, clientTz)}
       </p>
       {c.notes.map((n) => (
         <p key={n} className="font-inter mt-2 text-(--charcoal)"><span className="font-semibold">This time: </span>{n}</p>
