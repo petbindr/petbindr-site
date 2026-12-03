@@ -25,6 +25,9 @@ export type TodayTask = {
   /** A meal's time "HH:mm" on the pet's home clock, from the schedule (feeding only):
    *  saved with its check-off, like the app's FeedingLogEntry.mealTime */
   mealTime?: string;
+  /** The log held under the meal's plain ID today, when it was made at another
+   *  time (the meal was moved since): a new check-off then gets its own ID */
+  held?: { mealTime?: string } | null;
 };
 
 // Firestore values arrive as Timestamps; tests pass Dates
@@ -277,7 +280,7 @@ export function repeatSummary(r: MealRepeat): string | null {
 }
 
 export type FeedingSchedule = { scheduleItems?: { id: string; time?: Stamp; portion?: string }[]; mealDays?: Record<string, MealRepeat> } | null;
-export type FeedingLog = { id: string; scheduleItemId?: string; date?: Stamp; completedAt?: Stamp; completedBy?: string; completedByName?: string; amount?: string; pending?: boolean };
+export type FeedingLog = { id: string; scheduleItemId?: string; date?: Stamp; completedAt?: Stamp; completedBy?: string; completedByName?: string; amount?: string; mealTime?: string; pending?: boolean };
 export type MedicationLog = { id: string; scheduleId?: string; scheduledTime?: Stamp; actualTime?: Stamp; ownerId?: string; givenBy?: string; notes?: string; wasGiven?: boolean; changedBy?: string; changedAt?: Stamp; pending?: boolean };
 
 export type PetDay = {
@@ -335,14 +338,22 @@ export function tasksFor(day: PetDay, now: Date, names: Record<string, string>):
     const t = toDate(item.time);
     if (!t || !mealServedOn(day.feeding?.mealDays?.[item.id], now, tz)) continue; // a meal's day off
     const time = todayAt(t, now, tz);
-    // Today's log: by its ID (the pet's day, the same on every phone and the
-    // server), else by its date in the pet's zone (logs dated at another zone's noon)
-    const log = day.feedingLogs.find((l) => l.scheduleItemId === item.id && l.id === todayId(item.id)) ||
-      day.feedingLogs.find((l) => l.scheduleItemId === item.id && toDate(l.date) && sameDay(toDate(l.date)!, now, tz) &&
-        !/_\d{4}-\d{2}-\d{2}$/.test(l.id));
+    // Today's log for this meal as it is now: by its ID (the pet's day, the same
+    // on every phone and the server; `_HHmm_` IDs are check-offs saved after a
+    // move), else by its date in the pet's zone (logs dated at another zone's
+    // noon). Made at another time than the meal's current one: doesn't count
+    // (Fresh list 34 #6; the app's MealLogReport.log(_:makesDone:))
+    const mt = mealTimeText(t, tz);
+    const plainId = todayId(item.id);
+    const dated = /_\d{4}-\d{2}-\d{2}$/;
+    const mine = day.feedingLogs.filter((l) => l.scheduleItemId === item.id && (l.id === plainId ||
+      (l.id.startsWith(`${item.id}_`) && l.id.endsWith(plainId.slice(-11)) && dated.test(l.id)) ||
+      (toDate(l.date) && sameDay(toDate(l.date)!, now, tz) && !dated.test(l.id))));
+    const log = mine.find((l) => logIsForMeal(l, item.id, mt));
+    const held = day.feedingLogs.find((l) => l.id === plainId && l.scheduleItemId === item.id) || null;
     tasks.push({
       key: `${day.petId}-feed-${item.id}`, kind: "feeding", petId: day.petId, petName: day.petName, timeZone: tz,
-      itemId: item.id, title: mealName(time, tz), detail: (item.portion || "").trim(), time, mealTime: mealTimeText(t, tz),
+      itemId: item.id, title: mealName(time, tz), detail: (item.portion || "").trim(), time, mealTime: mt, held: log ? null : held,
       done: log ? {
         by: log.completedByName || "Someone", at: toDate(log.completedAt) || time,
         amount: log.amount === "some" || log.amount === "none" ? log.amount : "all",
@@ -383,6 +394,21 @@ export function tasksFor(day: PetDay, now: Date, names: Record<string, string>):
 
 // MARK: - What a check-off saves (the same fields as the app; see firestore.rules)
 
+/** Whether a check-off makes the meal done today: the same meal, and made at the
+ *  meal's current time. Logs without a time (older apps, earlier versions here) count
+ *  by meal (the server's logIsForMeal in feeding-days.js) */
+export function logIsForMeal(log: { scheduleItemId?: string; mealTime?: string } | null | undefined, itemId: string, mealTime?: string): boolean {
+  if (!log || log.scheduleItemId !== itemId) return false;
+  return typeof log.mealTime !== "string" || !mealTime || log.mealTime === mealTime;
+}
+
+/** A new check-off's ID: meal_YYYY-MM-DD, or meal_HHmm_YYYY-MM-DD when the log under
+ *  the plain ID was made at another time (the app's MealLogReport.checkOffId) */
+export function checkOffIdFor(baseId: string, itemId: string, mealTime: string | undefined, held?: { mealTime?: string } | null): string {
+  if (!mealTime || !held || typeof held.mealTime !== "string" || held.mealTime === mealTime) return baseId;
+  return `${itemId}_${mealTime.replace(":", "")}${baseId.slice(-11)}`;
+}
+
 /** "07:30": a meal's time of day on the pet's home clock (the app's FeedingLogEntry.mealTimeText) */
 export function mealTimeText(time: Date, tz?: string): string {
   const p = partsIn(time, validZone(tz));
@@ -394,14 +420,15 @@ export function mealTimeText(time: Date, tz?: string): string {
  *  can still list this check-off once the meal is removed or retimed (app:
  *  FeedingLogEntry.describeMeal; rules: validMealLabel) */
 export function feedingLogDoc(petId: string, itemId: string, uid: string, name: string, now: Date, amount: FeedingAmount, rowTime: Date = now, tz?: string,
-  meal?: { time?: string; portion?: string }) {
+  meal?: { time?: string; portion?: string }, held?: { mealTime?: string } | null) {
   // The day of the row tapped, not of the tap (a page left open past midnight).
   // Stored at noon of the pet's day (its home zone), like the app
   // (FeedingStore.feedingDay) and the server: at midnight, a co-owner in another
   // time zone read it as the day before.
   const zone = validZone(tz);
   const day = feedingDay(rowTime, zone);
-  const id = feedingLogId(itemId, day, zone);
+  const id = checkOffIdFor(feedingLogId(itemId, day, zone), itemId,
+    meal?.time && /^([01][0-9]|2[0-3]):[0-5][0-9]$/.test(meal.time) ? meal.time : undefined, held);
   return {
     id,
     data: {

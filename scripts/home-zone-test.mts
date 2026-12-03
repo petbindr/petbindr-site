@@ -52,6 +52,19 @@ check("a malformed time is left out, a long portion cut to 200", !("mealTime" in
 check("an empty portion is left out", !("mealPortion" in feedingLogDoc("rex", "am", "u1", "Kei", now, "all", am!.time, LA, { time: "07:00", portion: " " }).data));
 check("feedingLogId in LA vs this browser", feedingLogId("am", now, LA) === "am_2026-11-13" && feedingLogId("am", now) === "am_2026-11-14");
 
+// Fresh list 34 #6: a meal moved to another time is due again
+const at = (mt?: string, id = "am_2026-11-13") => ({ ...sitterLog, id, ...(mt ? { mealTime: mt } : {}) });
+const amOf = (logs: unknown[]) => tasksFor(pet(logs) as never, now, {}).find((t) => t.itemId === "am");
+check("retimed: a check-off made at another time isn't done", !amOf([at("06:00")])?.done);
+check("…and the task remembers it as held", amOf([at("06:00")])?.held?.mealTime === "06:00");
+check("same time: done", !!amOf([at("07:00")])?.done);
+check("no mealTime (older app/web): counts by id", !!amOf([at()])?.done);
+check("a _HHmm_ check-off at the current time is done", amOf([at("06:00"), at("07:00", "am_0700_2026-11-13")])?.done?.logId === "am_0700_2026-11-13");
+check("an old-time _HHmm_ log alone isn't done", !amOf([at("06:00", "am_0600_2026-11-13")])?.done);
+check("new check-off keeps the plain ID without a held log", feedingLogDoc("rex", "am", "u1", "Kei", now, "all", am!.time, LA, { time: "07:00" }).id === "am_2026-11-13");
+check("held at another time: _HHmm_ ID", feedingLogDoc("rex", "am", "u1", "Kei", now, "all", am!.time, LA, { time: "07:00" }, { mealTime: "06:00" }).id === "am_0700_2026-11-13");
+check("held without a time or at the same time: plain ID", feedingLogDoc("rex", "am", "u1", "Kei", now, "all", am!.time, LA, { time: "07:00" }, {}).id === "am_2026-11-13");
+
 // Doses: 8 AM LA daily; the log's scheduledTime is that instant
 const med = { id: "m1", medicationName: "Apoquel", frequency: "Daily", isActive: true, scheduledTimes: [ts(EIGHT_AM_LA)],
   startDate: ts(new Date("2026-11-01T07:00:00Z")) };
