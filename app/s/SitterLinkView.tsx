@@ -1200,7 +1200,7 @@ function Card({ title, tone, children }: { title?: string; tone?: "alert" | "not
     <section
       className="rounded-2xl p-5 md:p-6"
       style={{
-        background: tone === "alert" ? "var(--tone-alert-bg, #FDECEA)" : tone === "note" ? "var(--tone-note-bg, #E8F4F3)" : "var(--pure-white)",
+        background: tone === "alert" ? "var(--tone-alert-bg, #FEF1EE)" : tone === "note" ? "var(--tone-note-bg, #E8F4F3)" : "var(--pure-white)",
         border: "1px solid var(--mist-gray)",
       }}
     >

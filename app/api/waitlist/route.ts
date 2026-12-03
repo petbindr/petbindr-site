@@ -254,22 +254,22 @@ export async function POST(req: NextRequest) {
                 <a href="${shareUrl}" style="color:#1F3C5F;font-weight:600;">${shareUrl.replace("https://", "")}</a>
               </p>
               <hr style="border:none;border-top:1px solid #E8ECEF;margin:0 0 28px;" />
-              <p style="margin:0;font-size:14px;color:#6B7785;line-height:1.8;text-align:center;">
-                <a href="mailto:hello@petbindr.com" style="color:#6B7785;text-decoration:none;">hello@petbindr.com</a>
+              <p style="margin:0;font-size:14px;color:#66666B;line-height:1.8;text-align:center;">
+                <a href="mailto:hello@petbindr.com" style="color:#66666B;text-decoration:none;">hello@petbindr.com</a>
                 &nbsp;&middot;&nbsp;
-                <a href="https://instagram.com/petbindr" style="color:#6B7785;text-decoration:none;">Instagram</a>
+                <a href="https://instagram.com/petbindr" style="color:#66666B;text-decoration:none;">Instagram</a>
                 &nbsp;&middot;&nbsp;
-                <a href="https://tiktok.com/@petbindr" style="color:#6B7785;text-decoration:none;">TikTok</a>
+                <a href="https://tiktok.com/@petbindr" style="color:#66666B;text-decoration:none;">TikTok</a>
               </p>
             </td>
           </tr>
         </table>
-        <p style="margin:20px 0 0;font-size:12px;color:#6B7785;">
+        <p style="margin:20px 0 0;font-size:12px;color:#66666B;">
           © PetBindr LLC 2026 &bull;
-          <a href="https://petbindr.com/privacy" style="color:#6B7785;">Privacy</a> &bull;
-          <a href="${unsubscribeUrl}" style="color:#6B7785;">Unsubscribe</a>
+          <a href="https://petbindr.com/privacy" style="color:#66666B;">Privacy</a> &bull;
+          <a href="${unsubscribeUrl}" style="color:#66666B;">Unsubscribe</a>
         </p>${mailingAddressLine() ? `
-        <p style="margin:6px 0 0;font-size:12px;color:#6B7785;">${mailingAddressLine()}</p>` : ""}
+        <p style="margin:6px 0 0;font-size:12px;color:#66666B;">${mailingAddressLine()}</p>` : ""}
       </td>
     </tr>
   </table>
@@ -390,9 +390,9 @@ Don't want these emails? Unsubscribe: ${unsubscribeUrl}${mailingAddressLine() ? 
 <h1 style="margin:0 0 16px;font-size:26px;color:#1F3C5F;font-family:Georgia,serif;">You&rsquo;re already on the list.</h1>
 <p style="margin:0 0 16px;font-size:16px;color:#1A1F2E;line-height:1.6;">Someone (probably you) just tried to join the PetBindr waitlist with this address. You&rsquo;re already on it, so there&rsquo;s nothing to do. We&rsquo;ll email you when we launch on iOS.${founding ? ` You&rsquo;re a <strong style="color:#1F3C5F;">Founding Member</strong>: early access, an in-app badge, and special Founding Member pricing when paid features arrive.` : ""}</p>
 <p style="margin:0 0 16px;font-size:16px;color:#1A1F2E;line-height:1.6;">Know someone who&rsquo;d use PetBindr? Your link: <a href="${referralShareUrl(referralCode)}" style="color:#1F3C5F;font-weight:600;">${referralShareUrl(referralCode).replace("https://", "")}</a></p>
-<p style="margin:0;font-size:14px;color:#6B7785;line-height:1.6;">If that wasn&rsquo;t you, you can ignore this email.</p>
+<p style="margin:0;font-size:14px;color:#66666B;line-height:1.6;">If that wasn&rsquo;t you, you can ignore this email.</p>
 </td></tr></table>
-<p style="margin:20px 0 0;font-size:12px;color:#6B7785;text-align:center;">&copy; PetBindr LLC 2026 &bull; <a href="${unsubscribeUrl}" style="color:#6B7785;">Unsubscribe</a>${mailingAddressLine() ? `<br />${mailingAddressLine()}` : ""}</p>
+<p style="margin:20px 0 0;font-size:12px;color:#66666B;text-align:center;">&copy; PetBindr LLC 2026 &bull; <a href="${unsubscribeUrl}" style="color:#66666B;">Unsubscribe</a>${mailingAddressLine() ? `<br />${mailingAddressLine()}` : ""}</p>
 </body></html>`,
       headers: unsubscribeHeaders(email, token),
     }));

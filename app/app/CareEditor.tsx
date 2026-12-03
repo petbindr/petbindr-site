@@ -148,7 +148,7 @@ export function FeedingEditor({ petId, schedule, onDone, tz }: { petId: string; 
                   return (
                     <button key={d} type="button" aria-pressed={on} aria-label={DAY_NAMES[d]}
                       className="font-inter rounded-full" style={{ width: "44px", height: "44px", fontWeight: 600,
-                        background: on ? "var(--navy-fill)" : "var(--mist-gray)", color: on ? "#fff" : "var(--charcoal)" }}
+                        background: on ? "var(--navy-fill)" : "var(--mist-fill)", color: on ? "#fff" : "var(--charcoal)" }}
                       onClick={() => update(i, { weekdays: on ? r.weekdays.filter((x) => x !== d) : [...r.weekdays, d] })}>
                       {DAY_LETTERS[d]}
                     </button>

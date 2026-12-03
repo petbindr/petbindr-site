@@ -164,7 +164,7 @@ export default function PetPage({ petId, onBack, sitter }: { petId: string; onBa
 
       <header className="flex items-center gap-4">
         <div className="shrink-0 rounded-full overflow-hidden flex items-center justify-center"
-          style={{ width: 88, height: 88, background: "var(--mist-gray)" }}>
+          style={{ width: 88, height: 88, background: "var(--mist-fill)" }}>
           {photo
             ? <img src={photo} alt={name} width={88} height={88} style={{ objectFit: "cover", width: 88, height: 88 }} />
             : <span className="font-fraunces text-(--bindr-navy)" style={{ fontSize: 34 }}>{name.slice(0, 1)}</span>}
@@ -606,7 +606,7 @@ function Labeled({ label, value }: { label: string; value: string }) {
 function Card({ title, tone, children }: { title: string; tone?: "alert"; children: React.ReactNode }) {
   return (
     <section className="rounded-2xl p-5 md:p-6"
-      style={{ background: tone === "alert" ? "var(--tone-alert-bg, #FDECEA)" : "var(--pure-white)", border: "1px solid var(--mist-gray)" }}>
+      style={{ background: tone === "alert" ? "var(--tone-alert-bg, #FEF1EE)" : "var(--pure-white)", border: "1px solid var(--mist-gray)" }}>
       <h2 className="font-fraunces font-semibold mb-3" style={{ fontSize: "20px", color: tone === "alert" ? "var(--error-red)" : "var(--bindr-navy)" }}>{title}</h2>
       {children}
     </section>

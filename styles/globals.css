@@ -60,11 +60,12 @@
   --coral-cta:     #C8432F;
   --coral-cta-hover: #A93827;
   --charcoal:      #1A1F2E;
-  --slate-gray:    #636E7C; /* was #6B7785 (4.3:1 on cream, under 4.5); now 4.9:1 */
-  --mist-gray:     #E8ECEF;
+  --slate-gray:    #66666B; /* app mutedText; was #6B7785 (4.3:1), then #636E7C; now 5.4:1 on cream, 4.85 on --mist-fill */
+  --mist-gray:     #E8ECEF; /* borders and dividers stay cool: a warm #F1ECE3 line is 1.1:1 on white */
+  --mist-fill:     #F1ECE3; /* app mistFill: chip and placeholder fills */
   --success-green: #2E7D56; /* was #4FAE7C (2.7:1 on white); now 5.0:1 */
   --alert-amber:   #E5A547;
-  --error-red:     #D14545;
+  --error-red:     #C2412D; /* app destructiveFill/alertRed; was #D14545 (4.3:1 on cream); now 4.85:1 */
   /* Solid navy fills (selected chips, confirm buttons); white text sits on them */
   --navy-fill:     #1F3C5F;
 }
@@ -89,8 +90,9 @@
     --charcoal:      #E8ECEF;
     --slate-gray:    #A3AEBC; /* 7:1 on cards */
     --mist-gray:     #333D4C;
+    --mist-fill:     #333D4C;
     --success-green: #6FD09C;
-    --error-red:     #F08A8A;
+    --error-red:     #FF6961; /* app dark alertRed; 5.6:1 on cards */
     --navy-fill:     #2F5C93;
     --input-bg:      #232D3C;
     --tone-alert-bg: #3A2224;
@@ -110,8 +112,8 @@
      keeps the light-mode values, so its white text and navy fill stay as designed. */
   .theme-auto .keep-light {
     --bindr-navy: #1F3C5F; --soft-teal: #B5DDDF; --warm-cream: #FBF8F3; --pure-white: #FFFFFF;
-    --charcoal: #1A1F2E; --slate-gray: #636E7C; --mist-gray: #E8ECEF; --success-green: #2E7D56;
-    --error-red: #D14545; --input-bg: #FFFFFF;
+    --charcoal: #1A1F2E; --slate-gray: #66666B; --mist-gray: #E8ECEF; --mist-fill: #F1ECE3; --success-green: #2E7D56;
+    --error-red: #C2412D; --input-bg: #FFFFFF;
     color-scheme: light;
   }
   .theme-auto .logo-auto { filter: invert(1) hue-rotate(180deg); }
