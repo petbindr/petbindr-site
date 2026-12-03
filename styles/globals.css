@@ -70,58 +70,12 @@
   --navy-fill:     #1F3C5F;
 }
 
-/* ─── Dark mode: every page (/s and /app 2026-11-24; marketing pages too, Fresh list 23 #4) ─
-   Opened on phones at night (a late-evening dose check). Pages opt in with the .theme-auto class on <main>;
-   the variables are redefined there, so components keep using var(--...).
-   Hard-coded tints were turned into --tone-* variables with the old values as
-   fallbacks. Text sizes on these pages are unchanged. */
+/* ─── Always light (Richard, 2026-12-03): the site stays cream whatever the phone's setting, like the
+   app's look, so the real navy logo always shows. The dark theme and the recolored dark logo were removed. */
 :root {
   --input-bg: #FFFFFF;
+  color-scheme: light;
 }
-/* screen only: printing a dark page (the sitter template) would give light text on white paper */
-@media screen and (prefers-color-scheme: dark) {
-  .theme-auto {
-    color-scheme: dark;
-    --bindr-navy:    #A9C6EA; /* headings and links: 8:1 on --warm-cream */
-    --bindr-teal:    #74C4CD;
-    --soft-teal:     #2C4A52;
-    --warm-cream:    #10151D;
-    --pure-white:    #1B2330; /* cards */
-    --charcoal:      #E8ECEF;
-    --slate-gray:    #A3AEBC; /* 7:1 on cards */
-    --mist-gray:     #333D4C;
-    --mist-fill:     #333D4C;
-    --success-green: #6FD09C;
-    --error-red:     #FF6961; /* app dark alertRed; 5.6:1 on cards */
-    --navy-fill:     #2F5C93;
-    --input-bg:      #232D3C;
-    --tone-alert-bg: #3A2224;
-    --tone-note-bg:  #1D3236;
-    --tone-warn-bg:  #392D17;
-    --tone-warn-text:#F2C57C;
-    --amber-text:    #F2C57C;
-  }
-  body:has(.theme-auto) { background-color: #10151D; }
-  .theme-auto .bg-white { background-color: var(--pure-white); }
-  .theme-auto .shadow-xs { box-shadow: none; } /* v3 name: shadow-sm */
-  .theme-auto input::placeholder, .theme-auto textarea::placeholder { color: var(--slate-gray); }
-  /* The logo's navy wordmark vanished on the dark background (Fresh list 8 S4).
-     Inverted with the hues turned back: navy text -> light blue (about
-     --bindr-navy above), the book's light cover -> dark teal, the paw light. */
-  /* A block that is already dark in light mode (the home page's navy "Get on the list" band)
-     keeps the light-mode values, so its white text and navy fill stay as designed. */
-  .theme-auto .keep-light {
-    --bindr-navy: #1F3C5F; --soft-teal: #B5DDDF; --warm-cream: #FBF8F3; --pure-white: #FFFFFF;
-    --charcoal: #1A1F2E; --slate-gray: #66666B; --mist-gray: #E8ECEF; --mist-fill: #F1ECE3; --success-green: #2E7D56;
-    --error-red: #C2412D; --input-bg: #FFFFFF;
-    color-scheme: light;
-  }
-  .theme-auto .logo-light-img { display: none; }
-  .theme-auto .logo-dark-img { display: revert; }
-}
-
-/* Dark-mode logo (public/logo-dark.png: navy recolored to warm off-white, cover and spine kept); hidden unless dark */
-.logo-dark-img { display: none; }
 
 /* ─── Base ────────────────────────────────────────────────────────────────── */
 html {
