@@ -77,7 +77,7 @@ export default function WaitlistForm({ variant = "light" }: WaitlistFormProps) {
   if (status === "success") {
     return (
       <div role="status" className={`rounded-xl border px-7 py-5 max-w-lg font-semibold text-base font-inter ${
-        dark ? "border-[#A8E6C4] bg-[#A8E6C41F] text-[#A8E6C4]" : "border-(--success-green) bg-[#2E7D561F] text-(--success-green)"}`}>
+        dark ? "border-[#A8E6C4] bg-[#A8E6C41F] text-[#A8E6C4]" : "border-(--success-green) bg-[#2E7D560A] text-(--success-green)"}`}>
         {/* True for everyone (new or already signed up), so it says nothing about the address */}
         Thanks! That address is on the list. We&rsquo;ll email you when we launch.
         {shareUrl && (

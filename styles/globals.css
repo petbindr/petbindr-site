@@ -68,6 +68,8 @@
   --error-red:     #C2412D; /* app destructiveFill/alertRed; was #D14545 (4.3:1 on cream); now 4.85:1 */
   /* Solid navy fills (selected chips, confirm buttons); white text sits on them */
   --navy-fill:     #1F3C5F;
+  /* Form-field edges: mist-gray is 1.19:1 on white (needs 3:1); this is 3.5:1 on cream, 3.7 on white */
+  --field-border:  #85858B;
 }
 
 /* ─── Always light (Richard, 2026-12-03): the site stays cream whatever the phone's setting, like the
@@ -171,7 +173,7 @@ body {
   min-width: 0;
   padding: 14px 18px;
   border-radius: 10px;
-  border: 1.5px solid var(--mist-gray);
+  border: 1.5px solid var(--field-border);
   background: var(--pure-white);
   font-family: "Inter", sans-serif;
   font-size: 16px;

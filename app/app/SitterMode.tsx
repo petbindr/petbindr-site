@@ -364,7 +364,7 @@ function VisitReportForm({ client: c, views, uid, sitterName, reportItems, onClo
       <label className="block">
         <span className="block font-semibold text-(--charcoal) mb-1" style={{ fontSize: "15px" }}>Note</span>
         <textarea className="w-full rounded-xl px-4 py-3 text-(--charcoal)" rows={4} maxLength={2000}
-          style={{ border: "1px solid var(--mist-gray)", background: "var(--pure-white)", fontSize: "16px" }}
+          style={{ border: "1px solid var(--field-border)", background: "var(--pure-white)", fontSize: "16px" }}
           placeholder="How did it go? Walks, mood, anything the owner should know."
           value={note} onChange={(e) => setNote(e.target.value)} />
       </label>

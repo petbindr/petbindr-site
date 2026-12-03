@@ -25,7 +25,7 @@ import { attachToRecord, deleteRecordWithFiles, newId, ownedRecordPaths, uploadR
 import { deleteObject, ref as fileRef } from "firebase/storage";
 
 const input = "w-full rounded-lg px-3 py-2 font-inter text-(--charcoal)";
-const inputStyle = { border: "1px solid var(--mist-gray)", background: "var(--input-bg, white)", fontSize: "16px" };
+const inputStyle = { border: "1px solid var(--field-border)", background: "var(--input-bg, white)", fontSize: "16px" };
 const labelCls = "block font-inter text-(--slate-gray) mb-1";
 const SAVE_ERROR = "Couldn't save that. Check your connection and try again.";
 

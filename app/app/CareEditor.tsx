@@ -14,7 +14,7 @@ import {
 } from "./care";
 
 const input = "w-full rounded-lg px-3 py-2 font-inter text-(--charcoal)";
-const inputStyle = { border: "1px solid var(--mist-gray)", background: "var(--input-bg, white)", fontSize: "16px" };
+const inputStyle = { border: "1px solid var(--field-border)", background: "var(--input-bg, white)", fontSize: "16px" };
 const label = "block font-inter text-(--slate-gray) mb-1";
 const DAY_LETTERS = ["S", "M", "T", "W", "T", "F", "S"];
 const DAY_NAMES = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];

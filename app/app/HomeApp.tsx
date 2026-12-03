@@ -578,7 +578,7 @@ function AddFirstPet({ uid, more = false, onDone }: { uid: string; more?: boolea
   }
 
   const input = "w-full rounded-xl px-4 py-3 text-(--charcoal)";
-  const inputStyle = { border: "1px solid var(--mist-gray)", background: "var(--warm-cream)", fontSize: "16px" };
+  const inputStyle = { border: "1px solid var(--field-border)", background: "var(--warm-cream)", fontSize: "16px" };
   const label = "block mb-1 text-(--charcoal) font-semibold";
   return (
     <Card title={more ? "Add another pet" : "Add your pet"}>
@@ -1021,7 +1021,7 @@ function Field({ label, value, onChange, type = "text", autoComplete }: {
       <span className="block mb-1 text-(--charcoal) font-semibold" style={{ fontSize: "15px" }}>{label}</span>
       <input
         className="w-full rounded-xl px-4 py-3 text-(--charcoal)"
-        style={{ border: "1px solid var(--mist-gray)", background: "var(--warm-cream)", fontSize: "16px" }}
+        style={{ border: "1px solid var(--field-border)", background: "var(--warm-cream)", fontSize: "16px" }}
         type={type} value={value} onChange={(e) => onChange(e.target.value)} autoComplete={autoComplete} required
       />
     </label>

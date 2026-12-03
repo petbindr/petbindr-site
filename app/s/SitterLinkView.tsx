@@ -954,7 +954,7 @@ function TodayRow({ item, pet, tz, token, onChanged, glucoseUnit, pending, onQue
               value={glucoseInput}
               onChange={(e) => setGlucoseInput(e.target.value)}
               disabled={saving}
-              className="rounded-lg border border-(--mist-gray) bg-(--pure-white) px-2 py-1 text-(--charcoal)"
+              className="rounded-lg border border-(--field-border) bg-(--pure-white) px-2 py-1 text-(--charcoal)"
               style={{ width: "5.5rem", fontSize: "1rem" }}
               aria-label={`Blood glucose in ${unitLabel(glucoseUnit)} (optional)`}
               aria-invalid={reading.kind === "invalid"}
