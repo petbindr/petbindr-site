@@ -377,7 +377,9 @@ function ActiveLink({ data, token, onChanged, onOutcome, pending, onQueued }: {
       <header className="text-center space-y-3">
         <a href="https://www.petbindr.com/?utm_source=sitterlink&utm_medium=sitter-page-logo" className="inline-block" aria-label="PetBindr">
           {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img src="/logo.png" alt="PetBindr" className="logo-auto" width={120} height={36} style={{ height: "auto", width: 120 }} />
+          <img src="/logo.png" alt="PetBindr" className="logo-light-img" width={120} height={36} style={{ height: "auto", width: 120 }} />
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img src="/logo-dark.png" alt="PetBindr" className="logo-dark-img" width={120} height={36} style={{ height: "auto", width: 120 }} />
         </a>
         <div className="flex justify-center -space-x-3">
           {data.pets.map((p) => (

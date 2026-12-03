@@ -24,7 +24,8 @@ export default function AppPage() {
     <main style={{ background: "var(--warm-cream)", minHeight: "100vh" }} className="theme-auto px-4 pb-8 flex flex-col">
       <nav className="max-w-xl w-full mx-auto py-5 md:py-6 print:hidden">
         <Link href="/" aria-label="PetBindr home">
-          <Image src="/logo.png" alt="PetBindr" width={320} height={103} priority className="logo-auto w-[120px] md:w-[140px] h-auto" />
+          <Image src="/logo.png" alt="PetBindr" width={320} height={103} priority className="logo-light-img w-[120px] md:w-[140px] h-auto" />
+          <Image src="/logo-dark.png" alt="PetBindr" width={320} height={103} loading="eager" className="logo-dark-img w-[120px] md:w-[140px] h-auto" />
         </Link>
       </nav>
       <div className="max-w-xl w-full mx-auto flex-1">

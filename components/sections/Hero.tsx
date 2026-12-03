@@ -16,7 +16,15 @@ export default function Hero() {
           width={320}
           height={103}
           priority
-          className="logo-auto w-[120px] md:w-[160px] h-auto"
+          className="logo-light-img w-[120px] md:w-[160px] h-auto"
+        />
+        <Image
+          src="/logo-dark.png"
+          alt="PetBindr"
+          width={320}
+          height={103}
+          loading="eager"
+          className="logo-dark-img w-[120px] md:w-[160px] h-auto"
         />
       </nav>
 

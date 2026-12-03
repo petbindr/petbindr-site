@@ -116,8 +116,12 @@
     --error-red: #C2412D; --input-bg: #FFFFFF;
     color-scheme: light;
   }
-  .theme-auto .logo-auto { filter: invert(1) hue-rotate(180deg); }
+  .theme-auto .logo-light-img { display: none; }
+  .theme-auto .logo-dark-img { display: revert; }
 }
+
+/* Dark-mode logo (public/logo-dark.png: navy recolored to warm off-white, cover and spine kept); hidden unless dark */
+.logo-dark-img { display: none; }
 
 /* ─── Base ────────────────────────────────────────────────────────────────── */
 html {
