@@ -64,6 +64,14 @@ check("an old-time _HHmm_ log alone isn't done", !amOf([at("06:00", "am_0600_202
 check("new check-off keeps the plain ID without a held log", feedingLogDoc("rex", "am", "u1", "Kei", now, "all", am!.time, LA, { time: "07:00" }).id === "am_2026-11-13");
 check("held at another time: _HHmm_ ID", feedingLogDoc("rex", "am", "u1", "Kei", now, "all", am!.time, LA, { time: "07:00" }, { mealTime: "06:00" }).id === "am_0700_2026-11-13");
 check("held without a time or at the same time: plain ID", feedingLogDoc("rex", "am", "u1", "Kei", now, "all", am!.time, LA, { time: "07:00" }, {}).id === "am_2026-11-13");
+// Review fl34 #1 (option b): still due, but the row says it was fed before the move
+const note = (amOf([at("06:00")])?.fedBeforeMove || "").replace(/ /g, " ");
+check(`fed before it moved: "${note}"`, note === "Fed at 7:10 AM, before it moved to 7:00 AM");
+check("done at the new time: no note", !amOf([at("06:00"), at("07:00", "am_0700_2026-11-13")])?.fedBeforeMove);
+check("done at its time: no note", !amOf([at("07:00")])?.fedBeforeMove && !amOf([at()])?.fedBeforeMove);
+check("nothing checked off: no note", !amOf([])?.fedBeforeMove);
+const didnt = (amOf([{ ...at("06:00"), amount: "none" }])?.fedBeforeMove || "");
+check("didn't eat: says checked off", didnt.startsWith("Checked off at"));
 
 // Doses: 8 AM LA daily; the log's scheduledTime is that instant
 const med = { id: "m1", medicationName: "Apoquel", frequency: "Daily", isActive: true, scheduledTimes: [ts(EIGHT_AM_LA)],

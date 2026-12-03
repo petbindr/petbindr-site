@@ -28,6 +28,9 @@ export type TodayTask = {
   /** The log held under the meal's plain ID today, when it was made at another
    *  time (the meal was moved since): a new check-off then gets its own ID */
   held?: { mealTime?: string } | null;
+  /** Checked off today before the meal was moved to another time (review fl34 #1):
+   *  still due, and the row says "Fed at 7:02 AM, before it moved to 8:00 AM" */
+  fedBeforeMove?: string | null;
 };
 
 // Firestore values arrive as Timestamps; tests pass Dates
@@ -351,9 +354,11 @@ export function tasksFor(day: PetDay, now: Date, names: Record<string, string>):
       (toDate(l.date) && sameDay(toDate(l.date)!, now, tz) && !dated.test(l.id))));
     const log = mine.find((l) => logIsForMeal(l, item.id, mt));
     const held = day.feedingLogs.find((l) => l.id === plainId && l.scheduleItemId === item.id) || null;
+    const earlier = log ? null : earlierCheckOff(mine, item.id, mt);
     tasks.push({
       key: `${day.petId}-feed-${item.id}`, kind: "feeding", petId: day.petId, petName: day.petName, timeZone: tz,
       itemId: item.id, title: mealName(time, tz), detail: (item.portion || "").trim(), time, mealTime: mt, held: log ? null : held,
+      fedBeforeMove: earlier ? fedBeforeMoveText(earlier, time, tz) : null,
       done: log ? {
         by: log.completedByName || "Someone", at: toDate(log.completedAt) || time,
         amount: log.amount === "some" || log.amount === "none" ? log.amount : "all",
@@ -400,6 +405,29 @@ export function tasksFor(day: PetDay, now: Date, names: Record<string, string>):
 export function logIsForMeal(log: { scheduleItemId?: string; mealTime?: string } | null | undefined, itemId: string, mealTime?: string): boolean {
   if (!log || log.scheduleItemId !== itemId) return false;
   return typeof log.mealTime !== "string" || !mealTime || log.mealTime === mealTime;
+}
+
+/** Today's check-off of a meal made before it was moved to another time (review fl34
+ *  #1; the app's MealLogReport.earlierCheckOff, the server's earlierCheckOff in
+ *  feeding-days.js): the meal stays due, but its row says so. `todayLogs` are this
+ *  meal's logs of today; null once one makes the meal done; else the latest */
+export function earlierCheckOff<T extends { scheduleItemId?: string; mealTime?: string; completedAt?: Stamp }>(todayLogs: T[], itemId: string, mealTime?: string): T | null {
+  if (!mealTime) return null;
+  const mine = todayLogs.filter((l) => l.scheduleItemId === itemId);
+  if (mine.some((l) => logIsForMeal(l, itemId, mealTime))) return null;
+  const ms = (l: T) => toDate(l.completedAt)?.getTime() ?? 0;
+  return mine.reduce<T | null>((best, l) => (!best || ms(l) > ms(best) ? l : best), null);
+}
+
+/** "Fed at 7:02 AM, before it moved to 8:00 AM", on the pet's clock */
+export function fedBeforeMoveText(log: { completedAt?: Stamp; amount?: string }, mealAt: Date, tz?: string): string | null {
+  const at = toDate(log.completedAt);
+  if (!at) return null;
+  const zone = validZone(tz);
+  const t = (d: Date) => d.toLocaleTimeString([], { hour: "numeric", minute: "2-digit", ...(zone ? { timeZone: zone } : {}) });
+  return log.amount === "none"
+    ? `Checked off at ${t(at)} (didn't eat), before it moved to ${t(mealAt)}`
+    : `Fed at ${t(at)}, before it moved to ${t(mealAt)}`;
 }
 
 /** A new check-off's ID: meal_YYYY-MM-DD, or meal_HHmm_YYYY-MM-DD when the log under

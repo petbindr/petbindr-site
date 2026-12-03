@@ -25,6 +25,8 @@ type Done = { by: string; at: string; amount?: Amount; canChange?: boolean; skip
 // Medications also carry how to give it and the owner's photo, for the "Give it now" panel
 type TodayItem = {
   kind: "feeding" | "medication"; id: string; title: string; detail: string | null; due: string; done: Done;
+  /** Checked off before the meal was moved to another time today (review fl34 #1) */
+  fedBeforeMove?: string | null;
   howTo?: string | null; photo?: string | null;
   // Someone takes blood glucose readings with this medication (insulin): offer one with the check-off
   tracksGlucose?: boolean;
@@ -886,6 +888,9 @@ function TodayRow({ item, pet, tz, token, onChanged, glucoseUnit, pending, onQue
             <p className="font-inter" style={giveNow ? { fontSize: "1.125rem", fontWeight: 600, color: "var(--charcoal)" } : { fontSize: "0.875rem", color: "var(--slate-gray)" }}>
               {item.detail}
             </p>
+          )}
+          {!done && item.fedBeforeMove && (
+            <p className="font-inter" style={{ fontSize: "0.875rem", color: "var(--amber-text, #9C5F0E)" }}>{item.fedBeforeMove}</p>
           )}
           {skipped && done && (
             <p className="font-inter" style={{ fontSize: "0.875rem", color: "var(--slate-gray)" }}>

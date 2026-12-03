@@ -740,6 +740,9 @@ function TaskRow({ task, showPet, zoneLabel, uid, myName, ownsPet }: { task: Tod
             {isFeeding ? "🍽️ " : "💊 "}{showPet ? `${task.petName} · ` : ""}{task.title}
           </p>
           {task.detail && <p className="font-inter text-(--slate-gray)" style={{ fontSize: "14px" }}>{task.detail}</p>}
+          {!done && task.fedBeforeMove && (
+            <p className="font-inter" style={{ fontSize: "14px", color: "var(--amber-text, #9C5F0E)" }}>{task.fedBeforeMove}</p>
+          )}
           {done && done.skipped && (
             <p className="font-inter" style={{ fontSize: "14px", color: "var(--slate-gray)" }}>
               Skipped by {done.by} at {fmtTime(done.at, task.timeZone)} (not given)
