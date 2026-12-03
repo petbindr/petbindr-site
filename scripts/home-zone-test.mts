@@ -42,6 +42,14 @@ check("a log without a day in its ID counts by its date in LA", tasksFor(pet([ra
 const made = feedingLogDoc("rex", "am", "u1", "Kei", now, "all", am!.time, LA);
 check("check-off ID has the LA day", made.id === "am_2026-11-13");
 check("dated noon LA", (made.data.date as Date).toISOString() === "2026-11-13T20:00:00.000Z");
+check("no meal given: no mealTime/mealPortion (older callers)", !("mealTime" in made.data) && !("mealPortion" in made.data));
+check("the task carries its meal time on LA's clock (07:00, not Tokyo's 00:00)", am?.mealTime === "07:00");
+const labeled = feedingLogDoc("rex", "am", "u1", "Kei", now, "all", am!.time, LA, { time: am!.mealTime, portion: "  1 cup  " });
+check("check-off saves mealTime on the pet's clock", (labeled.data as Record<string, unknown>).mealTime === "07:00");
+check("…and the trimmed portion", (labeled.data as Record<string, unknown>).mealPortion === "1 cup");
+const long = feedingLogDoc("rex", "am", "u1", "Kei", now, "all", am!.time, LA, { time: "7:00", portion: "x".repeat(300) }).data as Record<string, unknown>;
+check("a malformed time is left out, a long portion cut to 200", !("mealTime" in long) && (long.mealPortion as string).length === 200);
+check("an empty portion is left out", !("mealPortion" in feedingLogDoc("rex", "am", "u1", "Kei", now, "all", am!.time, LA, { time: "07:00", portion: " " }).data));
 check("feedingLogId in LA vs this browser", feedingLogId("am", now, LA) === "am_2026-11-13" && feedingLogId("am", now) === "am_2026-11-14");
 
 // Doses: 8 AM LA daily; the log's scheduledTime is that instant

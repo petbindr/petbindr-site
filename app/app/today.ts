@@ -22,6 +22,9 @@ export type TodayTask = {
   done: Done | null;
   /** The pet's home time zone (undefined: the browser's) */
   timeZone?: string;
+  /** A meal's time "HH:mm" on the pet's home clock, from the schedule (feeding only):
+   *  saved with its check-off, like the app's FeedingLogEntry.mealTime */
+  mealTime?: string;
 };
 
 // Firestore values arrive as Timestamps; tests pass Dates
@@ -339,7 +342,7 @@ export function tasksFor(day: PetDay, now: Date, names: Record<string, string>):
         !/_\d{4}-\d{2}-\d{2}$/.test(l.id));
     tasks.push({
       key: `${day.petId}-feed-${item.id}`, kind: "feeding", petId: day.petId, petName: day.petName, timeZone: tz,
-      itemId: item.id, title: mealName(time, tz), detail: (item.portion || "").trim(), time,
+      itemId: item.id, title: mealName(time, tz), detail: (item.portion || "").trim(), time, mealTime: mealTimeText(t, tz),
       done: log ? {
         by: log.completedByName || "Someone", at: toDate(log.completedAt) || time,
         amount: log.amount === "some" || log.amount === "none" ? log.amount : "all",
@@ -380,8 +383,18 @@ export function tasksFor(day: PetDay, now: Date, names: Record<string, string>):
 
 // MARK: - What a check-off saves (the same fields as the app; see firestore.rules)
 
-/** pets/{petId}/feedingLogs/{id}: one per meal per day */
-export function feedingLogDoc(petId: string, itemId: string, uid: string, name: string, now: Date, amount: FeedingAmount, rowTime: Date = now, tz?: string) {
+/** "07:30": a meal's time of day on the pet's home clock (the app's FeedingLogEntry.mealTimeText) */
+export function mealTimeText(time: Date, tz?: string): string {
+  const p = partsIn(time, validZone(tz));
+  return `${String(p.h).padStart(2, "0")}:${String(p.mi).padStart(2, "0")}`;
+}
+
+/** pets/{petId}/feedingLogs/{id}: one per meal per day. `meal`: the meal as it is
+ *  now (its "HH:mm" and portion), saved as mealTime / mealPortion so the Sit Report
+ *  can still list this check-off once the meal is removed or retimed (app:
+ *  FeedingLogEntry.describeMeal; rules: validMealLabel) */
+export function feedingLogDoc(petId: string, itemId: string, uid: string, name: string, now: Date, amount: FeedingAmount, rowTime: Date = now, tz?: string,
+  meal?: { time?: string; portion?: string }) {
   // The day of the row tapped, not of the tap (a page left open past midnight).
   // Stored at noon of the pet's day (its home zone), like the app
   // (FeedingStore.feedingDay) and the server: at midnight, a co-owner in another
@@ -394,6 +407,8 @@ export function feedingLogDoc(petId: string, itemId: string, uid: string, name: 
     data: {
       id, petId, scheduleItemId: itemId, completedAt: now, completedBy: uid, completedByName: name, date: day,
       ...(amount !== "all" ? { amount } : {}),
+      ...(meal?.time && /^([01][0-9]|2[0-3]):[0-5][0-9]$/.test(meal.time) ? { mealTime: meal.time } : {}),
+      ...(meal?.portion?.trim() ? { mealPortion: meal.portion.trim().slice(0, 200) } : {}),
       // Where it was checked off (firestore.rules validVia; weekly metrics)
       via: "web",
     },

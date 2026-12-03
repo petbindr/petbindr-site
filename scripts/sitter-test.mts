@@ -78,5 +78,12 @@ check("photo fits 1600", fitInside(4032, 3024).width === 1600 && fitInside(4032,
 check("small photo kept", fitInside(800, 600).width === 800);
 check("tel link", telHref("(555) 010-0100") === "tel:5550100100");
 
+// A pending invite carries the pet's zone (petTimeZone): its days are read there
+const invite = toSit(share({ status: "pending", petTimeZone: "America/Los_Angeles",
+  startDate: ts(new Date("2026-11-20T08:00:00Z")), endDate: ts(new Date("2026-11-23T08:00:00Z")) }))!;
+check("toSit keeps petTimeZone", invite.petTimeZone === "America/Los_Angeles");
+check("invite days in the pet's zone", datesText(invite.start, invite.end, invite.petTimeZone) === "Fri, Nov 20 – Sun, Nov 22");
+check("no petTimeZone: none", toSit(share({}))!.petTimeZone === undefined);
+
 console.log(`\n${ok} ok, ${bad} wrong`);
 process.exit(bad ? 1 : 0);

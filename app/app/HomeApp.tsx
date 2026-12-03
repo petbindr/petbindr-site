@@ -684,7 +684,8 @@ function TaskRow({ task, showPet, zoneLabel, uid, myName, ownsPet }: { task: Tod
       // Dates become Firestore timestamps when saved
       if (isFeeding) {
         // The row's day: a tap just after midnight on last night's row logged today's meal
-        const log = feedingLogDoc(task.petId, task.itemId, uid, myName, new Date(), amount, task.time, task.timeZone);
+        const log = feedingLogDoc(task.petId, task.itemId, uid, myName, new Date(), amount, task.time, task.timeZone,
+          { time: task.mealTime, portion: task.detail });
         await setDoc(doc(db, `${base}/feedingLogs/${log.id}`), log.data);
       } else {
         const log = medicationLogDoc(task.petId, task.itemId, task.title, task.detail, task.time, uid, new Date(), doseLogId(task.itemId, task.time));

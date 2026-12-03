@@ -50,7 +50,8 @@ export function SitInvites({ sits, now }: { sits: Sit[]; now: Date }) {
     <>
       {pending.map((s) => {
         const from = s.ownerName || "Someone";
-        const when = datesText(s.start, s.end);
+        // No copy of the pet before accepting: the share's own record of its zone
+        const when = datesText(s.start, s.end, validZone(s.petTimeZone));
         return (
           <Card key={s.shareId} title={`${from} wants you to look after ${s.petName}`}>
             <p className="font-inter text-(--charcoal)">
@@ -118,7 +119,9 @@ function ClientCard({ client: c, tasks, views, uid, sitterName, reportItems }: {
   const contactsShared = allSits.some((s) => may(s, "canViewEmergencyContacts"));
   const first = c.name.split(" ")[0];
   // The pets' home zone (one household): the dates are days there
-  const clientTz = allSits.map((s) => validZone(views[s.petId]?.homeTimeZone)).find(Boolean);
+  // (the shares' petTimeZone while a pet's copy hasn't arrived)
+  const clientTz = allSits.map((s) => validZone(views[s.petId]?.homeTimeZone)).find(Boolean) ||
+    allSits.map((s) => validZone(s.petTimeZone)).find(Boolean);
 
   return (
     <Card title={c.name}>

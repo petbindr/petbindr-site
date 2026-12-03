@@ -29,12 +29,17 @@ export type ShareDoc = {
   id: string; petId?: string; ownerId?: string; sharedWithUserId?: string; status?: string;
   startDate?: Stamp; endDate?: Stamp; permissions?: Record<string, unknown>;
   petName?: string; ownerName?: string; ownerPhone?: string; ownerNotes?: string; shareType?: string;
+  /** The pet's IANA home zone when the share was sent (app, Fresh list 33): the
+   *  sitter has no copy of the pet before accepting, so its days are read here */
+  petTimeZone?: string;
 };
 
 export type Sit = {
   shareId: string; petId: string; ownerId: string; petName: string; ownerName: string;
   ownerPhone: string; ownerNotes: string; start: Date | null; end: Date | null; status: string;
   permissions: Record<string, boolean>;
+  /** The share's petTimeZone, raw (check it with validZone before use) */
+  petTimeZone?: string;
 };
 
 export function may(sit: Pick<Sit, "permissions">, key: string): boolean {
@@ -56,6 +61,7 @@ export function toSit(s: ShareDoc): Sit | null {
     ownerNotes: (s.ownerNotes || "").trim(),
     start: toDate(s.startDate), end: toDate(s.endDate), status: s.status || "",
     permissions,
+    ...(typeof s.petTimeZone === "string" && s.petTimeZone ? { petTimeZone: s.petTimeZone } : {}),
   };
 }
 
