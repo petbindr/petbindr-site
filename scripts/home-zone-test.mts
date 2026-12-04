@@ -133,5 +133,20 @@ check("made before the move (7:20): not done, the note", !beforeTask?.done && !!
 const otherTask = tasksFor(movedAt("2026-11-13T15:05:00Z", "06:30") as never, now, {}).find((t) => t.itemId === "am");
 check("recorded move to another time (moved again since): not done", !otherTask?.done);
 
+// Review fl34 #4: the pet's home zone just moved to Denver; the schedule's times
+// are still LA's (timesZone), not moved to the same clock time there yet
+const zoneMoved = (logs: object[], sched: object = { ...feeding, timesZone: LA }) =>
+  ({ petId: "rex", petName: "Rex", timeZone: DEN, feeding: sched, feedingLogs: logs, medications: [], medicationLogs: [] });
+const mid = tasksFor(zoneMoved([at("07:00")]) as never, now, {}).find((t) => t.itemId === "am");
+check("zone moved, times not yet: the 07:00 check-off still counts", !!mid?.done);
+const midNew = tasksFor(zoneMoved([]) as never, now, {}).find((t) => t.itemId === "am");
+check("and a check-off made then stores 07:00 (not 08:00)", midNew?.mealTime === "07:00");
+const settled = tasksFor(zoneMoved([], { ...feeding, timesZone: DEN }) as never, now, {}).find((t) => t.itemId === "am");
+check("times on Denver's clock: read there (08:00 for this instant)", settled?.mealTime === "08:00");
+const unmarked = tasksFor(zoneMoved([], feeding) as never, now, {}).find((t) => t.itemId === "am");
+check("no timesZone: the pet's zone, as before", unmarked?.mealTime === "08:00");
+const read = tasksFor(zoneMoved([], { ...feeding, timesZone: DEN, timesZoneRead: LA }) as never, now, {}).find((t) => t.itemId === "am");
+check("a save not settled yet: the zone it was read in", read?.mealTime === "07:00");
+
 console.log(`\n${ok} ok, ${bad} wrong`);
 process.exit(bad ? 1 : 0);
