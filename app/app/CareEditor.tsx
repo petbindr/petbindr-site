@@ -9,7 +9,7 @@ import { deleteField, doc, getDoc, setDoc, updateDoc } from "firebase/firestore"
 import { firebase } from "./firebase";
 import { repeatSummary, toDate, type MealRepeat } from "./today";
 import {
-  ChangedElsewhere, FREQUENCIES, dayKey, feedingChanges, instantIn, listZone, mealMoves, medicationChanges, newId, newMedication, timeAt, timeInput, timesPerDay,
+  ChangedElsewhere, FREQUENCIES, dayKey, feedingChanges, instantIn, listZone, mealMoves, mealsOnClock, medicationChanges, newId, newMedication, timeAt, timeInput, timesPerDay,
   type FeedingInfo, type Meal, type Medication, type Schedule,
 } from "./care";
 
@@ -78,22 +78,25 @@ export function FeedingEditor({ petId, schedule, onDone, tz }: { petId: string; 
       const current = snap.exists() ? (snap.data() as Schedule) : null;
       // Typed times go on the stored list's clock, and that zone is sent (review 2026-12-03 #3)
       const zone = listZone(current, tz);
+      // Every stored meal on that clock first: one with its own zone mark loses it in the save (mealsOnClock)
+      const openedOn = mealsOnClock(opened, zone), currentOn = mealsOnClock(current, zone);
       const mealDays: Record<string, MealRepeat> = {};
       const meals: Meal[] = rows.map((r) => {
         const rule = ruleFor(r, opened?.mealDays?.[r.id], tz);
         if (rule) mealDays[r.id] = rule;
         const old = opened?.scheduleItems?.find((m) => m.id === r.id);
+        const kept = openedOn?.scheduleItems?.find((m) => m.id === r.id);
         // Unchanged time: the stored value as it was (same date), so it doesn't count as an edit
-        const time = old && timeInput(old.time, tz) === r.time ? old.time : timeAt(r.time, r.keepDateOf, undefined, zone)!;
+        const time = old && timeInput(old.time, tz) === r.time ? kept?.time ?? old.time : timeAt(r.time, r.keepDateOf, undefined, zone)!;
         return { id: r.id, time, portion: r.portion.trim(), ...(r.notes.trim() ? { notes: r.notes.trim() } : {}) };
       });
-      const out = feedingChanges(opened, { feedingInfo: info, scheduleItems: meals, mealDays }, current, deleteField);
+      const out = feedingChanges(openedOn, { feedingInfo: info, scheduleItems: meals, mealDays }, currentOn, deleteField);
       if (out.create) await setDoc(ref, { ...out.create, timesZoneRead: zone });
       else if (out.update && Object.keys(out.update).length) {
         // Moves read on the clock the times were put on (`zone`, what readers use
         // with timesZoneRead), not the pet's: they differ during a home-zone move (review fl35 #2)
         await updateDoc(ref, "scheduleItems" in out.update
-          ? { ...out.update, timesZoneRead: zone, ...mealMoves(opened, meals, current, zone) } : out.update);
+          ? { ...out.update, timesZoneRead: zone, ...mealMoves(openedOn, meals, currentOn, zone) } : out.update);
       }
       onDone("Feeding schedule saved.");
     } catch (e) {

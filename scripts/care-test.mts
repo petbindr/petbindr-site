@@ -1,6 +1,6 @@
 // Checks for app/app/care.ts (editing feeding times and medications on petbindr.com/app).
 // Run: node scripts/care-test.mts
-import { feedingChanges, mealMoves, medicationChanges, newMedication, timeAt, timeInput, dayKey, ChangedElsewhere, same, type Schedule } from "../app/app/care.ts";
+import { feedingChanges, mealMoves, mealsOnClock, medicationChanges, newMedication, timeAt, timeInput, dayKey, ChangedElsewhere, same, type Schedule } from "../app/app/care.ts";
 
 let ok = 0, bad = 0;
 const check = (label: string, cond: boolean) => { cond ? ok++ : bad++; console.log(cond ? "ok   " : "WRONG", label); };
@@ -133,6 +133,25 @@ check("already moved there elsewhere: no move", Object.keys(mealMoves(base, [mov
   check("zone move pending: the move is 08:00 on the list's clock", onList["mealMoves.am"]?.time === "08:00");
   check("zone move pending: on the pet's new clock it would say 11:00 (the bug)",
     mealMoves(list, [{ id: "am", time: typed }], list, NY, NOW)["mealMoves.am"]?.time === "11:00");
+}
+
+// fl36 follow-up to #7: a meal carrying its own zone mark (an app offline
+// additions save not settled yet) is put on the list's clock before a save,
+// which drops the mark: picked 08:30 in Denver stays 08:30 on the LA list
+{
+  const DEN = "America/Denver", LAZ = "America/Los_Angeles";
+  const picked = new Date("2026-12-01T15:30:00Z"); // 08:30 Denver
+  const plain = new Date("2026-12-01T15:30:00Z");  // 07:30 LA
+  const sched = { scheduleItems: [{ id: "am", time: picked, portion: "1", timesZoneRead: DEN }, { id: "pm", time: plain, portion: "1" }], timesZone: LAZ } as Schedule;
+  const on = mealsOnClock(sched, LAZ)!;
+  check("mealsOnClock: marked meal moved to 08:30 LA, mark gone", timeInput(on.scheduleItems![0].time, LAZ) === "08:30" && !("timesZoneRead" in on.scheduleItems![0]));
+  check("mealsOnClock: unmarked meal on the list's clock as it was", on.scheduleItems![1].time === plain);
+  check("mealsOnClock: a list with an unsettled timesZoneRead moves to the stored zone",
+    timeInput(mealsOnClock({ scheduleItems: [{ id: "x", time: plain }], timesZone: DEN, timesZoneRead: LAZ } as Schedule, DEN)!.scheduleItems![0].time, DEN) === "07:30");
+  const cur = mealsOnClock(sched, LAZ);
+  const out = feedingChanges(mealsOnClock(sched, LAZ), { feedingInfo: {}, scheduleItems: [...on.scheduleItems!.map((m) => ({ ...m })), { id: "new", time: plain, portion: "2" }] }, cur, () => null);
+  const amOut = (out.update?.scheduleItems as { id: string; time: Date }[] | undefined)?.find((m) => m.id === "am");
+  check("save adding a meal: the kept marked meal is written at 08:30 LA", !!amOut && timeInput(amOut.time, LAZ) === "08:30");
 }
 
 console.log(`\n${ok} ok, ${bad} wrong`);

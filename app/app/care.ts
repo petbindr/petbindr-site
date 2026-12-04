@@ -17,9 +17,9 @@ function toDate(v: Stamp): Date | null {
   return typeof v.toDate === "function" ? v.toDate() : null;
 }
 
-export type Meal = { id: string; time?: Stamp | Date; portion?: string; notes?: string };
+export type Meal = { id: string; time?: Stamp | Date; portion?: string; notes?: string; timesZoneRead?: string };
 export type FeedingInfo = { foodName?: string; defaultPortion?: string; specialBowl?: string; feedingLocation?: string; specialInstructions?: string };
-export type Schedule = { feedingInfo?: FeedingInfo; scheduleItems?: Meal[]; mealDays?: Record<string, MealRepeat>; timesZone?: string } | null;
+export type Schedule = { feedingInfo?: FeedingInfo; scheduleItems?: Meal[]; mealDays?: Record<string, MealRepeat>; timesZone?: string; timesZoneRead?: string } | null;
 
 /** Something changed here and elsewhere since the editor opened */
 export class ChangedElsewhere extends Error {
@@ -113,6 +113,27 @@ export function timeInput(t: Stamp | Date | undefined, tz?: string): string {
  */
 export function listZone(current: { timesZone?: string } | null | undefined, tz?: string): string {
   return current?.timesZone || tz || Intl.DateTimeFormat().resolvedOptions().timeZone;
+}
+
+/**
+ * Every meal on `zone`'s clock (fl36 follow-up to #7): the clock the save marks
+ * the list with (`timesZoneRead`). A meal still carrying its own mark (an offline
+ * additions save from the app the server hasn't settled), or a list with an
+ * unsettled `timesZoneRead`, is on another clock; the save drops the meal marks
+ * (`stored`), so it was read on the list's after it and its time moved. Moved to
+ * the same clock time (and date) here first, the app's FeedingSchedule.onClock.
+ */
+export function mealsOnClock<S extends Schedule>(s: S, zone: string): S {
+  if (!s || !validTz(zone)) return s;
+  const list = (validTz(s.timesZoneRead || "") && s.timesZoneRead) || (validTz(s.timesZone || "") && s.timesZone) || undefined;
+  return { ...s, scheduleItems: (s.scheduleItems || []).map((m) => {
+    const from = (m.timesZoneRead && validTz(m.timesZoneRead) ? m.timesZoneRead : undefined) || list;
+    const t = m.time instanceof Date ? m.time : toDate(m.time as Stamp);
+    if (!from || from === zone || !t) return m;
+    const w = wallIn(t, from);
+    const { timesZoneRead: _mark, ...meal } = m;
+    return { ...meal, time: instantIn(w.y, w.m, w.d, w.h, w.mi, zone) };
+  }) };
 }
 
 /** A meal or dose time: the time of day on the pet's home clock. An existing

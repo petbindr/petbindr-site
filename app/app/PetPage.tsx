@@ -398,7 +398,8 @@ function summaryIdentity(pet: PetData): string {
 }
 
 function medLine(m: MedicationSchedule, tz?: string): string {
-  const times = (m.scheduledTimes || []).map(toDate).filter((d): d is Date => !!d)
+  // On the schedule's clock (a home-zone move the server hasn't applied yet)
+  const times = (m.scheduledTimes || []).map(toDate).filter((d): d is Date => !!d).map((d) => mealClockTime(d, m, tz))
     .sort((a, b) => minutes(a, tz) - minutes(b, tz)).map((d) => fmtTime(d, tz));
   return [m.dosage, m.frequency, times.length ? `at ${times.join(", ")}` : ""].filter(Boolean).join(" · ");
 }

@@ -688,7 +688,9 @@ function TaskRow({ task, showPet, zoneLabel, uid, myName, ownsPet }: { task: Tod
           { time: task.mealTime, portion: task.detail }, task.held);
         await setDoc(doc(db, `${base}/feedingLogs/${log.id}`), log.data);
       } else {
-        const log = medicationLogDoc(task.petId, task.itemId, task.title, task.detail, task.time, uid, new Date(), doseLogId(task.itemId, task.time));
+        // On the schedule's clock during a home-zone move (doseLogTime)
+        const due = task.logTime || task.time;
+        const log = medicationLogDoc(task.petId, task.itemId, task.title, task.detail, due, uid, new Date(), doseLogId(task.itemId, due));
         await setDoc(doc(db, `${base}/medicationLogs/${log.id}`), log.data);
       }
     });

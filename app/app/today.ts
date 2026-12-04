@@ -31,6 +31,9 @@ export type TodayTask = {
   /** Checked off today before the meal was moved to another time (review fl34 #1):
    *  still due, and the row says "Fed at 7:02 AM, before it moved to 8:00 AM" */
   fedBeforeMove?: string | null;
+  /** A dose's time on the schedule's own clock (doseLogTime): what its log is
+   *  written at and its ID made from. Absent: `time` */
+  logTime?: Date;
 };
 
 // Firestore values arrive as Timestamps; tests pass Dates
@@ -206,6 +209,8 @@ function daysBetween(from: Date, to: Date, tz?: string): number {
 export type MedicationSchedule = {
   id: string; medicationName?: string; dosage?: string; frequency?: string;
   scheduledTimes?: Stamp[]; startDate?: Stamp; endDate?: Stamp; isActive?: boolean;
+  /** The zone the stored times are on (set by the server; `timesZoneRead`: a save not settled yet) */
+  timesZone?: string; timesZoneRead?: string;
 };
 
 /** Whether a medication is due on `now`'s day (same rules as the app and server) */
@@ -372,11 +377,13 @@ export function tasksFor(day: PetDay, now: Date, names: Record<string, string>):
   }
   for (const med of day.medications) {
     if (!shouldGiveOn(med, now, tz)) continue;
-    const slots = (med.scheduledTimes || []).map(toDate).filter((t): t is Date => !!t).map((t) => todayAt(t, now, tz));
+    // On the schedule's clock (doseClockTime), like meals
+    const slots = (med.scheduledTimes || []).map(toDate).filter((t): t is Date => !!t).map((t) => todayAt(mealClockTime(t, med, tz), now, tz));
     // Today's doses' logs for this medication: by the dose's own day, like the
     // app's todaysLogs and the server (Fresh list 15 O5: by when it was given,
-    // today's 12 AM dose given at 11:55 PM read "not given" here)
-    const medLogs = day.medicationLogs.filter((l) => {
+    // today's 12 AM dose given at 11:55 PM read "not given" here). Read on the
+    // pet's clock (doseLogsOnPetClock)
+    const medLogs = doseLogsOnPetClock(day.medicationLogs, med, now, tz).filter((l) => {
       const due = toDate(l.scheduledTime);
       return l.scheduleId === med.id && due && sameDay(due, now, tz);
     });
@@ -389,6 +396,7 @@ export function tasksFor(day: PetDay, now: Date, names: Record<string, string>):
       tasks.push({
         key: `${day.petId}-med-${med.id}-${time.getTime()}`, kind: "medication", petId: day.petId, petName: day.petName, timeZone: tz,
         itemId: med.id, title: med.medicationName || "Medication", detail: (med.dosage || "").trim(), time,
+        ...(doseLogTime(time, med, tz).getTime() !== time.getTime() ? { logTime: doseLogTime(time, med, tz) } : {}),
         done: log ? {
           by: doseShownBy(log, names),
           // A skipped dose: when it was marked not given, if known
@@ -481,6 +489,41 @@ export function mealClockTime(time: Date, schedule: { timesZone?: unknown; times
   if (!clock || !to || clock === to) return time;
   const p = partsIn(time, clock);
   return dateIn(p.y, p.m, p.d, p.h, p.mi, to);
+}
+
+/** Doses (fl36 follow-up), the meal rule: a medication's stored times are read on
+ *  the clock of the zone they were written for (mealClockTime with the schedule's
+ *  timesZoneRead / timesZone), so between a home-zone move and the server moving
+ *  the schedule an 8 AM Los Angeles dose reads 8 AM in New York, not 11 AM. Its
+ *  log is written on the schedule's clock (`doseLogTime`, the app's
+ *  MedicationSchedule.logTime): keepClockTimes then moves it with the schedule,
+ *  and its ID is the one the app and the link page give that dose. */
+export function doseLogTime(due: Date, med: { timesZone?: unknown; timesZoneRead?: unknown }, tz?: string): Date {
+  const clock = mealClockZone(med);
+  const from = validZone(tz);
+  if (!clock || !from || clock === from) return due;
+  const p = partsIn(due, from);
+  return dateIn(p.y, p.m, p.d, p.h, p.mi, clock);
+}
+
+/** A medication's logs with each scheduledTime on the pet's clock: during a move,
+ *  those keepClockTimes will move with the schedule (from the day before today,
+ *  its logsSince) are read at the same clock time (the app's MedicationLog.onPetClock) */
+export function doseLogsOnPetClock<L extends MedicationLog>(logs: L[], med: MedicationSchedule, now: Date, tz?: string): L[] {
+  const clock = mealClockZone(med);
+  const to = validZone(tz);
+  if (!clock || !to || clock === to) return logs;
+  const since = Math.min(dayStart(now, to), dayStart(now, clock)) - 86400000;
+  return logs.map((l) => {
+    const t = toDate(l.scheduledTime);
+    if (l.scheduleId !== med.id || !t || t.getTime() < since) return l;
+    return { ...l, scheduledTime: mealClockTime(t, med, to) };
+  });
+}
+
+function dayStart(now: Date, zone: string): number {
+  const p = partsIn(now, zone);
+  return dateIn(p.y, p.m, p.d, 0, 0, zone).getTime();
 }
 
 /** "07:30": a meal's time of day on the pet's home clock (the app's FeedingLogEntry.mealTimeText) */

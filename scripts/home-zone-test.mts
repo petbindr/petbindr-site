@@ -2,7 +2,7 @@
 // looking after a Los Angeles pet sees the LA day and clock, and its check-offs
 // get the same day and ID as the app's and the server's. Run: node scripts/home-zone-test.mts
 process.env.TZ = "Asia/Tokyo"; // this "browser" is in Tokyo
-const { tasksFor, feedingLogDoc, mealServedOn, shouldGiveOn, dateIn, awayLabel, awayLabels, wallInputs, fromWallInputs, fmtDayTime, feedingLogId, partsIn, mealClockTime } = await import("../app/app/today.ts");
+const { tasksFor, feedingLogDoc, mealServedOn, shouldGiveOn, dateIn, awayLabel, awayLabels, wallInputs, fromWallInputs, fmtDayTime, feedingLogId, partsIn, mealClockTime, doseLogTime, doseLogId } = await import("../app/app/today.ts");
 
 let ok = 0, bad = 0;
 const check = (label: string, cond: boolean) => { cond ? ok++ : bad++; console.log(cond ? "ok   " : "WRONG", label); };
@@ -172,6 +172,31 @@ check("the meal's mark beats the list's timesZoneRead", pickedDen?.mealTime === 
 const badMark = tasksFor(zoneMoved([], ownMark("Nowhere/Here", { timesZone: LA })) as never, now, {}).find((t) => t.itemId === "am");
 check("an unreadable meal mark: the list's", badMark?.mealTime === "07:00");
 check("mealClockTime: the meal's own mark", mealClockTime(SEVEN_AM_LA, { timesZone: DEN }, DEN, { timesZoneRead: LA }).toISOString() === "2026-01-01T14:00:00.000Z");
+
+// fl36 follow-up: doses read on the schedule's clock between a home-zone move and
+// the server moving the schedule. Biscuit's 8 AM / 8 PM Apoquel stored for LA
+// (16:00Z / 04:00Z), the pet now in New York, at noon New York on Dec 3.
+{
+  const NY = "America/New_York";
+  const noonNY = new Date("2026-12-03T17:00:00Z");
+  const apoquel = (marks: object) => ({ id: "med1", medicationName: "Apoquel", dosage: "5.4 mg", frequency: "Twice Daily", isActive: true,
+    startDate: ts(new Date("2026-11-03T22:30:00Z")), scheduledTimes: [ts(new Date("2026-12-03T16:00:00Z")), ts(new Date("2026-12-04T04:00:00Z"))], ...marks });
+  const given = { id: "med1-1796313600", scheduleId: "med1", scheduledTime: ts(new Date("2026-12-03T16:00:00Z")), actualTime: ts(new Date("2026-12-03T16:05:00Z")), wasGiven: true, ownerId: "u" };
+  const day = (marks: object, logs: object[] = []) => ({ petId: "biscuit", petName: "Biscuit", timeZone: NY, feeding: null, feedingLogs: [], medications: [apoquel(marks)], medicationLogs: logs });
+  const doses = tasksFor(day({ timesZone: LA }, [given]) as never, noonNY, {}).filter((t) => t.kind === "medication");
+  check("dose not moved yet: 8 AM / 8 PM New York", doses.map((t) => t.time.toISOString()).join() === "2026-12-03T13:00:00.000Z,2026-12-04T01:00:00.000Z");
+  check("dose not moved yet: this morning's LA log counts for 8 AM", !!doses[0].done && !doses[1].done);
+  check("dose not moved yet: written on the schedule's clock (LA 8 PM = 04:00Z) with the app's ID",
+    doses[1].logTime?.toISOString() === "2026-12-04T04:00:00.000Z" && doseLogId("med1", doses[1].logTime!) === "med1-1796356800");
+  // keepClockTimes moved the times and the log together
+  const settled = tasksFor(day({ timesZone: NY, scheduledTimes: [ts(new Date("2026-12-03T13:00:00Z")), ts(new Date("2026-12-04T01:00:00Z"))] }, [{ ...given, scheduledTime: ts(new Date("2026-12-03T13:00:00Z")) }]) as never,
+    noonNY, {}).filter((t) => t.kind === "medication");
+  check("dose moved: same rows, no logTime", settled.map((t) => t.time.toISOString()).join() === doses.map((t) => t.time.toISOString()).join()
+    && !!settled[0].done && settled.every((t) => !t.logTime));
+  const plain = tasksFor(day({}) as never, noonNY, {}).filter((t) => t.kind === "medication");
+  check("dose without a mark: the pet's zone, as before (11 AM)", plain[0].time.toISOString() === "2026-12-03T16:00:00.000Z");
+  check("doseLogTime: same zone is the dose time", doseLogTime(noonNY, { timesZone: NY }, NY).getTime() === noonNY.getTime());
+}
 
 console.log(`\n${ok} ok, ${bad} wrong`);
 process.exit(bad ? 1 : 0);
