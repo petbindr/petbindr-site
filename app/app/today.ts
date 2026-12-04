@@ -539,12 +539,18 @@ export function doseLogsOnPetClock<L extends MedicationLog>(logs: L[], med: Medi
   const to = validZone(tz);
   if (!clock || !to || clock === to) return logs;
   const since = Math.min(dayStart(now, to), dayStart(now, clock)) - 86400000;
+  // Today's and yesterday's doses, like the app: a log of last night's dose written
+  // past midnight (the old clock skips the hour before it) is still last night's (review fl42)
   const listed = new Map<number, Date>();
-  for (const t of (med.scheduledTimes || []).map(toDate)) {
-    if (!t) continue;
-    const due = todayAt(mealClockTime(t, med, to), now, to);
-    const key = doseLogTime(due, med, to).getTime();
-    if (!listed.has(key)) listed.set(key, due);
+  const p = partsIn(now, to);
+  for (const day of [now, dateIn(p.y, p.m, p.d - 1, 12, 0, to)]) {
+    if (!shouldGiveOn(med, day, to)) continue;
+    for (const t of (med.scheduledTimes || []).map(toDate)) {
+      if (!t) continue;
+      const due = todayAt(mealClockTime(t, med, to), day, to);
+      const key = doseLogTime(due, med, to).getTime();
+      if (!listed.has(key)) listed.set(key, due);
+    }
   }
   return logs.map((l) => {
     const t = toDate(l.scheduledTime);

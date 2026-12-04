@@ -209,6 +209,15 @@ check("mealClockTime: the meal's own mark", mealClockTime(SEVEN_AM_LA, { timesZo
   check("LA -> London gap day: rows 2:00 and 3:30 AM London", gap.map((t) => t.time.toISOString()).join() === "2026-03-08T02:00:00.000Z,2026-03-08T03:30:00.000Z");
   check("LA -> London gap day: the 2 AM log ticks 2:00, not 3:30", !!gap[0].done && !gap[1].done);
   check("LA -> London gap day: the 2 AM row writes the app's log time (10:00Z)", gap[0].logTime?.toISOString() === "2026-03-08T10:00:00.000Z");
+
+  // Review fl42: Nuuk skips 23:00-24:00 on Mar 28, so last night's 11:30 PM dose (Nuuk's
+  // clock) logs past midnight (01:30Z Mar 29). Read on today's clock it filled today's 3 AM row.
+  const nuukMed = { id: "med3", medicationName: "Pill", frequency: "Twice Daily", isActive: true, timesZone: "America/Nuuk",
+    startDate: ts(new Date("2026-01-01T00:00:00Z")), scheduledTimes: [ts(new Date("2026-01-16T01:30:00Z")), ts(new Date("2026-01-15T05:00:00Z"))] };
+  const nuukLog = { id: "yest2330", scheduleId: "med3", scheduledTime: ts(new Date("2026-03-29T01:30:00Z")), actualTime: ts(new Date("2026-03-29T01:35:00Z")), wasGiven: true, ownerId: "u" };
+  const nuuk = tasksFor({ petId: "rex", petName: "Rex", timeZone: LDN, feeding: null, feedingLogs: [], medications: [nuukMed], medicationLogs: [nuukLog] } as never,
+    new Date("2026-03-29T09:00:00Z"), {}).filter((t) => t.kind === "medication");
+  check("Nuuk -> London: last night's 11:30 PM log doesn't tick today's doses", nuuk.length === 2 && nuuk.every((t) => !t.done));
 }
 
 console.log(`\n${ok} ok, ${bad} wrong`);
