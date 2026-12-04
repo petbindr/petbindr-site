@@ -20,7 +20,7 @@ import CareEditor from "./CareEditor";
 import { VaccinesEditor, AllergiesEditor, RemindersEditor, type AllergyDoc } from "./HealthEditors";
 import HealthSummary from "./HealthSummary";
 import { wallIn, type Medication, type Schedule } from "./care";
-import { latestVaccines, weightSummary, newest, fmtDay, fmtWeight, type HealthRecord } from "./health";
+import { latestVaccines, weightSummary, newest, fmtDay, fmtWeight, isWeightUnit, type HealthRecord } from "./health";
 
 type Stamp = Parameters<typeof toDate>[0];
 type Vet = { name?: string; veterinarianName?: string; phoneNumber?: string; address?: string; city?: string; state?: string; zipCode?: string };
@@ -335,7 +335,7 @@ export default function PetPage({ petId, onBack, sitter }: { petId: string; onBa
       {!sitter && !pet.isDeceased && firebase().auth.currentUser && (
         <AddToRecord petId={petId} petName={name} uid={firebase().auth.currentUser!.uid}
           regularVet={pet.primaryVetClinic?.name || ""} notes={pet.notes || ""}
-          lastUnit={(weightSummary(records, new Date())?.latest.unit === "kg" ? "kg" : "lbs")} />
+          lastUnit={((u) => isWeightUnit(u) ? u : "lbs")(weightSummary(records, new Date())?.latest.unit)} />
       )}
 
       {!sitter && !pet.isDeceased && firebase().auth.currentUser && (

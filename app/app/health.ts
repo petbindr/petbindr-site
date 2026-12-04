@@ -72,8 +72,7 @@ export function weightSummary(records: HealthRecord[], now: Date): WeightSummary
     .sort((a, b) => (a.date?.getTime() || 0) - (b.date?.getTime() || 0));
   if (!all.length) return null;
   const latest = all[all.length - 1];
-  const inUnit = (w: { value: number; unit: string }) =>
-    w.unit === latest.unit ? w.value : latest.unit === "kg" ? w.value / 2.20462 : w.value * 2.20462;
+  const inUnit = (w: { value: number; unit: string }) => convertWeight(w.value, w.unit, latest.unit);
   const yearAgo = new Date(now.getTime() - 365 * DAY);
   const first = all.find((w) => (w.date?.getTime() || 0) >= yearAgo.getTime());
   let change: WeightSummary["change"] = null;
@@ -96,6 +95,26 @@ export function fmtDay(d: Date | null | undefined): string {
   return d ? d.toLocaleDateString([], { month: "short", day: "numeric", year: "numeric" }) : "";
 }
 
+/** The weight units the app stores (Models/HealthRecordTypes.swift WeightUnit); "g" since 2026-12-04 */
+export type WeightUnit = "lbs" | "kg" | "g";
+export const WEIGHT_UNITS: WeightUnit[] = ["lbs", "kg", "g"];
+export function isWeightUnit(u: unknown): u is WeightUnit {
+  return u === "lbs" || u === "kg" || u === "g";
+}
+
+/** How many of `unit` make a kilogram (unknown units read as lbs, the app's old default) */
+function perKilogram(unit: string): number {
+  return unit === "kg" ? 1 : unit === "g" ? 1000 : 2.20462;
+}
+
+/** `value` in `from`, converted to `to` (WeightMath.convert in the app) */
+export function convertWeight(value: number, from: string, to: string): number {
+  if (from === to) return value;
+  return (value / perKilogram(from)) * perKilogram(to);
+}
+
+/** "10.4 lbs", "12 kg", "85 g", "12.5 g": grams from 100 up are whole, like the app */
 export function fmtWeight(value: number, unit: string): string {
-  return `${Number(value.toFixed(1))} ${unit}`;
+  const shown = unit === "g" && value >= 100 ? Math.round(value) : Number(value.toFixed(1));
+  return `${shown.toLocaleString("en-US")} ${unit}`;
 }

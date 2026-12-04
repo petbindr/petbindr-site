@@ -11,6 +11,7 @@ import { useState } from "react";
 import { doc, setDoc, updateDoc } from "firebase/firestore";
 import { firebase } from "./firebase";
 import { healthRecordDoc, dayFromInput, notesChangedSinceOpened } from "./records";
+import { WEIGHT_UNITS, type WeightUnit } from "./health";
 import { deleteObject, ref } from "firebase/storage";
 import { PickFiles } from "./RecordFiles";
 import { newId, uploadRecordFiles, UploadRefused, type PendingFile } from "./uploads";
@@ -23,7 +24,7 @@ function todayInput(): string {
 }
 
 export default function AddToRecord({ petId, petName, uid, regularVet, lastUnit, notes }: {
-  petId: string; petName: string; uid: string; regularVet: string; lastUnit: "lbs" | "kg"; notes: string;
+  petId: string; petName: string; uid: string; regularVet: string; lastUnit: WeightUnit; notes: string;
 }) {
   const [mode, setMode] = useState<Mode>(null);
   const [saving, setSaving] = useState(false);
@@ -31,7 +32,7 @@ export default function AddToRecord({ petId, petName, uid, regularVet, lastUnit,
   const [done, setDone] = useState<string | null>(null);
   // Weight
   const [weight, setWeight] = useState("");
-  const [unit, setUnit] = useState<"lbs" | "kg">(lastUnit);
+  const [unit, setUnit] = useState<WeightUnit>(lastUnit);
   // Visit
   const [clinic, setClinic] = useState(regularVet);
   const [reason, setReason] = useState("");
@@ -64,7 +65,8 @@ export default function AddToRecord({ petId, petName, uid, regularVet, lastUnit,
   }
 
   const weightValue = Number(weight.replace(",", "."));
-  const weightOk = weight.trim() !== "" && Number.isFinite(weightValue) && weightValue > 0 && weightValue < 1000;
+  const weightOk = weight.trim() !== "" && Number.isFinite(weightValue) && weightValue > 0
+    && weightValue < (unit === "g" ? 1_000_000 : 1000); // grams: the same 1,000 kg
   const dayValue = dayFromInput(day);
   const canSave = mode === "weight" ? weightOk && !!dayValue
     : mode === "visit" ? !!dayValue && clinic.trim() !== "" && reason.trim() !== ""
@@ -153,9 +155,8 @@ export default function AddToRecord({ petId, petName, uid, regularVet, lastUnit,
               <div className="flex gap-2">
                 <input id="rec-weight" inputMode="decimal" className={input} style={inputStyle} value={weight} placeholder="e.g. 12.4"
                   onChange={(e) => setWeight(e.target.value)} autoFocus />
-                <select className="rounded-lg px-3 font-inter" style={inputStyle} value={unit} onChange={(e) => setUnit(e.target.value as "lbs" | "kg")} aria-label="Unit">
-                  <option value="lbs">lbs</option>
-                  <option value="kg">kg</option>
+                <select className="rounded-lg px-3 font-inter" style={inputStyle} value={unit} onChange={(e) => setUnit(e.target.value as WeightUnit)} aria-label="Unit">
+                  {WEIGHT_UNITS.map((u) => <option key={u} value={u}>{u}</option>)}
                 </select>
               </div>
             </div>

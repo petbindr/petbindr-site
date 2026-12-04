@@ -7,7 +7,7 @@
 // Printed (or saved as a PDF) with the browser's own Print; the site's logo,
 // footer and these buttons are left off the paper (print:hidden).
 import { useEffect } from "react";
-import { toDate, type HealthRecord } from "./health";
+import { toDate, convertWeight as toUnit, fmtWeight as fmtW, type HealthRecord } from "./health";
 
 type Med = { id: string; medicationName?: string; dosage?: string; frequency?: string };
 type Allergy = { id: string; allergenName?: string; severity?: string; symptoms?: string };
@@ -44,11 +44,6 @@ function dueText(due: Date | null, now: Date, deceased: boolean): [string, strin
   return [`Up to date, next ${day(due)}`, GREEN];
 }
 
-function toUnit(value: number, from: string, to: string): number {
-  if (from === to) return value;
-  return to === "kg" ? value / 2.20462 : value * 2.20462;
-}
-function fmtW(v: number, unit: string): string { return `${Number(v.toFixed(1))} ${unit}`; }
 
 export default function HealthSummary({ name, identity, chip, photo, allergies, meds, records, deceased, vet, onClose }: {
   name: string; identity: string; chip?: string; photo: string | null; allergies: Allergy[]; meds: Med[];

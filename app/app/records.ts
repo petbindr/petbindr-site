@@ -5,7 +5,7 @@ import { Timestamp } from "firebase/firestore";
 /** A record in the app's format (Swift HealthRecord) */
 export function healthRecordDoc(petId: string, uid: string, type: "Weight" | "Vet Visit" | "Vaccination", day: Date, fields: {
   title: string; notes?: string;
-  weightData?: { weight: number; unit: "lbs" | "kg" };
+  weightData?: { weight: number; unit: "lbs" | "kg" | "g" };
   vaccinationData?: { vaccineName: string; nextDueDate?: Date | null; administeredBy?: string };
   vetVisitData?: { clinicName: string; reason: string; veterinarianName?: string; diagnosis?: string; treatment?: string };
 }, now = new Date(), id = crypto.randomUUID().toUpperCase()) {
