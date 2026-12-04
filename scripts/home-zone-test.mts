@@ -2,7 +2,7 @@
 // looking after a Los Angeles pet sees the LA day and clock, and its check-offs
 // get the same day and ID as the app's and the server's. Run: node scripts/home-zone-test.mts
 process.env.TZ = "Asia/Tokyo"; // this "browser" is in Tokyo
-const { tasksFor, feedingLogDoc, mealServedOn, shouldGiveOn, dateIn, awayLabel, awayLabels, wallInputs, fromWallInputs, fmtDayTime, feedingLogId } = await import("../app/app/today.ts");
+const { tasksFor, feedingLogDoc, mealServedOn, shouldGiveOn, dateIn, awayLabel, awayLabels, wallInputs, fromWallInputs, fmtDayTime, feedingLogId, partsIn, mealClockTime } = await import("../app/app/today.ts");
 
 let ok = 0, bad = 0;
 const check = (label: string, cond: boolean) => { cond ? ok++ : bad++; console.log(cond ? "ok   " : "WRONG", label); };
@@ -147,6 +147,17 @@ const unmarked = tasksFor(zoneMoved([], feeding) as never, now, {}).find((t) => 
 check("no timesZone: the pet's zone, as before", unmarked?.mealTime === "08:00");
 const read = tasksFor(zoneMoved([], { ...feeding, timesZone: DEN, timesZoneRead: LA }) as never, now, {}).find((t) => t.itemId === "am");
 check("a save not settled yet: the zone it was read in", read?.mealTime === "07:00");
+
+// Fresh list 36 #6: in that window the row's time is the schedule's clock too
+// (7:00 AM Denver, not 8:00), so the due/overdue time and title agree with it
+const hm = (d?: Date) => { const p = d && partsIn(d, DEN); return p ? `${String(p.h).padStart(2, "0")}:${String(p.mi).padStart(2, "0")}` : ""; };
+check("zone moved, times not yet: the row's time is 07:00 Denver", hm(midNew?.time) === "07:00");
+check("times on Denver's clock: 08:00 as stored", hm(settled?.time) === "08:00" && hm(unmarked?.time) === "08:00");
+check("a save not settled yet: 07:00", hm(read?.time) === "07:00");
+check("mealClockTime: same instant when the zones match", mealClockTime(SEVEN_AM_LA, { timesZone: LA }, LA).getTime() === SEVEN_AM_LA.getTime());
+check("mealClockTime: LA's 7:00 read in Denver is Denver's 7:00", mealClockTime(SEVEN_AM_LA, { timesZone: LA }, DEN).toISOString() === "2026-01-01T14:00:00.000Z");
+check("mealClockTime: no mark or no zone: as stored", mealClockTime(SEVEN_AM_LA, {}, DEN).getTime() === SEVEN_AM_LA.getTime()
+  && mealClockTime(SEVEN_AM_LA, { timesZone: LA }, undefined).getTime() === SEVEN_AM_LA.getTime());
 
 console.log(`\n${ok} ok, ${bad} wrong`);
 process.exit(bad ? 1 : 0);
