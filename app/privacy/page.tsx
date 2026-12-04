@@ -15,7 +15,7 @@ export const metadata: Metadata = {
 // PetBindr/PetBindr/PrivacyInfo.xcprivacy. Every statement must be true of the
 // app and website as they ship. Not legal advice: have it reviewed before launch.
 
-const LAST_UPDATED = "November 24, 2026";
+const LAST_UPDATED = "December 4, 2026";
 
 const link = "text-(--bindr-navy) underline";
 
@@ -162,7 +162,8 @@ const sections: { title: string; body: React.ReactNode }[] = [
         kept until you unsubscribe or ask us to remove them. Unsaved &ldquo;Try it first&rdquo;
         trials are deleted after 30 days without use. A link stops working when it ends or you turn
         it off; its record of opens and check-offs stays with your pets until you delete them or
-        your account.
+        your account. Firebase Analytics and Crashlytics events tied to your account aren&rsquo;t
+        deleted with it; Google keeps them for its standard retention period.
       </p>
     ),
   },
@@ -172,7 +173,7 @@ const sections: { title: string; body: React.ReactNode }[] = [
       <ul className="list-disc pl-5 space-y-2">
         <li><strong>Sharing:</strong> change or remove anyone&rsquo;s access at any time in Sharing &amp; Sits, and turn home access off for anyone on the pet&rsquo;s Home Access screen.</li>
         <li><strong>Notifications:</strong> turn them off in the app&rsquo;s Notification Settings or in iPhone Settings.</li>
-        <li><strong>Your information:</strong> view and edit it in the app. To get a copy, use Account &rarr; Export My Data in the app, or Download My Data at petbindr.com/app. To delete everything, use Account &rarr; Delete Account in the app, or Delete Account at petbindr.com/app: it deletes your account, pets, records, photos, home information, and reminders, and ends access for everyone you shared with. Check-offs and updates you made on other people&rsquo;s pets stay with those pets. You can also email <a href="mailto:hello@petbindr.com" className={link}>hello@petbindr.com</a> for either.</li>
+        <li><strong>Your information:</strong> view and edit it in the app. To get a copy, use Account &rarr; Export My Data in the app, or Download My Data at petbindr.com/app. To delete everything, use Account &rarr; Delete Account in the app, or Delete Account at petbindr.com/app: it deletes your account, pets, records, photos, home information, and reminders, and ends access for everyone you shared with, except on a pet a co-owner takes over: its shares and sitter links pass to them, so sitters keep access, but access to your home details ends because those are deleted. Shares on pets nobody else owns end. Check-offs and updates you made on other people&rsquo;s pets stay with those pets. You can also email <a href="mailto:hello@petbindr.com" className={link}>hello@petbindr.com</a> for either.</li>
         <li>Depending on where you live, you may have additional rights to access, correct, or delete your information, or to object to how it&rsquo;s used. Email us and we&rsquo;ll help.</li>
       </ul>
     ),
