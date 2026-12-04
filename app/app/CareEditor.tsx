@@ -9,7 +9,7 @@ import { deleteField, doc, getDoc, setDoc, updateDoc } from "firebase/firestore"
 import { firebase } from "./firebase";
 import { repeatSummary, toDate, type MealRepeat } from "./today";
 import {
-  ChangedElsewhere, FREQUENCIES, dayKey, feedingChanges, instantIn, listZone, medicationChanges, newId, newMedication, timeAt, timeInput, timesPerDay,
+  ChangedElsewhere, FREQUENCIES, dayKey, feedingChanges, instantIn, listZone, mealMoves, medicationChanges, newId, newMedication, timeAt, timeInput, timesPerDay,
   type FeedingInfo, type Meal, type Medication, type Schedule,
 } from "./care";
 
@@ -90,7 +90,8 @@ export function FeedingEditor({ petId, schedule, onDone, tz }: { petId: string; 
       const out = feedingChanges(opened, { feedingInfo: info, scheduleItems: meals, mealDays }, current, deleteField);
       if (out.create) await setDoc(ref, { ...out.create, timesZoneRead: zone });
       else if (out.update && Object.keys(out.update).length) {
-        await updateDoc(ref, "scheduleItems" in out.update ? { ...out.update, timesZoneRead: zone } : out.update);
+        await updateDoc(ref, "scheduleItems" in out.update
+          ? { ...out.update, timesZoneRead: zone, ...mealMoves(opened, meals, current, tz) } : out.update);
       }
       onDone("Feeding schedule saved.");
     } catch (e) {

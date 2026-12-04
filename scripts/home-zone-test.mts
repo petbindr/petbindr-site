@@ -123,5 +123,15 @@ check("summer time too (PDT)", dayAt("2026-07-04", 23, 59, LA)?.toISOString() ==
 check("no zone: the browser's (Tokyo)", dayAt("2026-12-03", 23, 59)?.toISOString() === "2026-12-03T14:59:00.000Z");
 check("a bad zone falls back to the browser's", dayAt("2026-12-03", 23, 59, "Nowhere/Here")?.toISOString() === "2026-12-03T14:59:00.000Z");
 
+// Review fl34 #2: checked off at "06:00" on a copy that hadn't seen the move to 07:00
+const movedAt = (iso: string, time = "07:00") => ({ petId: "rex", petName: "Rex", timeZone: LA, feedingLogs: [at("06:00")], medications: [], medicationLogs: [],
+  feeding: { ...feeding, mealMoves: { am: { at: ts(new Date(iso)), time } } } });
+const staleTask = tasksFor(movedAt("2026-11-13T15:05:00Z") as never, now, {}).find((t) => t.itemId === "am");
+check("made after the move (7:05) on a stale copy: done, no note", !!staleTask?.done && !staleTask?.fedBeforeMove);
+const beforeTask = tasksFor(movedAt("2026-11-13T15:20:00Z") as never, now, {}).find((t) => t.itemId === "am");
+check("made before the move (7:20): not done, the note", !beforeTask?.done && !!beforeTask?.fedBeforeMove);
+const otherTask = tasksFor(movedAt("2026-11-13T15:05:00Z", "06:30") as never, now, {}).find((t) => t.itemId === "am");
+check("recorded move to another time (moved again since): not done", !otherTask?.done);
+
 console.log(`\n${ok} ok, ${bad} wrong`);
 process.exit(bad ? 1 : 0);

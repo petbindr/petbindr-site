@@ -1,6 +1,6 @@
 // Checks for app/app/care.ts (editing feeding times and medications on petbindr.com/app).
 // Run: node scripts/care-test.mts
-import { feedingChanges, medicationChanges, newMedication, timeAt, timeInput, dayKey, ChangedElsewhere, same, type Schedule } from "../app/app/care.ts";
+import { feedingChanges, mealMoves, medicationChanges, newMedication, timeAt, timeInput, dayKey, ChangedElsewhere, same, type Schedule } from "../app/app/care.ts";
 
 let ok = 0, bad = 0;
 const check = (label: string, cond: boolean) => { cond ? ok++ : bad++; console.log(cond ? "ok   " : "WRONG", label); };
@@ -111,6 +111,15 @@ check("new medication trims its name", nm.medicationName === "Gabapentin" && nm.
   check("home day key", dayKey(new Date("2026-12-02T04:00:00Z"), LA) === "2026-12-01");
   check("a bad zone: the browser's", timeInput(sevenLA, "Nowhere/Here") === timeInput(sevenLA));
 }
+
+// When a meal moved (review fl34 #2): saved with an edit of its time
+const NOW = new Date(2026, 11, 3, 9);
+const movedAm = { ...am, time: new Date(2026, 0, 1, 8, 0) };
+const mv = mealMoves(base, [movedAm, copy(pm)], base, undefined, NOW);
+check("moved breakfast: a move to 08:00", Object.keys(mv).join() === "mealMoves.am" && mv["mealMoves.am"].time === "08:00" && mv["mealMoves.am"].at === NOW);
+check("nothing moved: no move", Object.keys(mealMoves(base, [copy(am), copy(pm)], base, undefined, NOW)).length === 0);
+check("a new meal isn't a move", Object.keys(mealMoves(base, [{ id: "new", time: new Date(2026, 0, 1, 12) }], base, undefined, NOW)).length === 0);
+check("already moved there elsewhere: no move", Object.keys(mealMoves(base, [movedAm], { ...base, scheduleItems: [movedAm, pm] }, undefined, NOW)).length === 0);
 
 console.log(`\n${ok} ok, ${bad} wrong`);
 process.exit(bad ? 1 : 0);

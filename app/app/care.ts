@@ -78,6 +78,25 @@ export function instantIn(y: number, m: number, d: number, h: number, mi: number
 }
 
 /** "07:30" for a time input, on the pet's home clock */
+/**
+ * The moves to save with an edit of the feeding times (`mealMoves.<id>`; review
+ * fl34 #2, the app's MealLogReport.moves): each meal whose time on the pet's clock
+ * was changed here (from when the editor opened, and from what's stored now),
+ * dated `now`. A check-off made after it on a copy that hadn't seen the move still
+ * counts (today.ts logIsForMeal). Added and removed meals aren't moves.
+ */
+export function mealMoves(opened: Schedule, mine: Meal[], current: Schedule, tz?: string, now = new Date()): Record<string, { at: Date; time: string }> {
+  const out: Record<string, { at: Date; time: string }> = {};
+  for (const m of mine) {
+    const before = opened?.scheduleItems?.find((o) => o.id === m.id);
+    const stored = current?.scheduleItems?.find((c) => c.id === m.id);
+    if (!before || !stored) continue;
+    const time = timeInput(m.time, tz);
+    if (time && time !== timeInput(before.time, tz) && time !== timeInput(stored.time, tz)) out[`mealMoves.${m.id}`] = { at: now, time };
+  }
+  return out;
+}
+
 export function timeInput(t: Stamp | Date | undefined, tz?: string): string {
   const d = t instanceof Date ? t : toDate(t as Stamp);
   if (!d) return "";

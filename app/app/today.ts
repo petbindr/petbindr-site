@@ -282,7 +282,8 @@ export function repeatSummary(r: MealRepeat): string | null {
   return iv ? `Every ${iv.every} days` : null;
 }
 
-export type FeedingSchedule = { scheduleItems?: { id: string; time?: Stamp; portion?: string }[]; mealDays?: Record<string, MealRepeat> } | null;
+export type FeedingSchedule = { scheduleItems?: { id: string; time?: Stamp; portion?: string }[]; mealDays?: Record<string, MealRepeat>;
+  mealMoves?: Record<string, { at?: Stamp; time?: string }> } | null;
 export type FeedingLog = { id: string; scheduleItemId?: string; date?: Stamp; completedAt?: Stamp; completedBy?: string; completedByName?: string; amount?: string; mealTime?: string; pending?: boolean };
 export type MedicationLog = { id: string; scheduleId?: string; scheduledTime?: Stamp; actualTime?: Stamp; ownerId?: string; givenBy?: string; notes?: string; wasGiven?: boolean; changedBy?: string; changedAt?: Stamp; pending?: boolean };
 
@@ -352,9 +353,10 @@ export function tasksFor(day: PetDay, now: Date, names: Record<string, string>):
     const mine = day.feedingLogs.filter((l) => l.scheduleItemId === item.id && (l.id === plainId ||
       (l.id.startsWith(`${item.id}_`) && l.id.endsWith(plainId.slice(-11)) && dated.test(l.id)) ||
       (toDate(l.date) && sameDay(toDate(l.date)!, now, tz) && !dated.test(l.id))));
-    const log = mine.find((l) => logIsForMeal(l, item.id, mt));
+    const moved = mealMoveOf(day.feeding, item.id);
+    const log = mine.find((l) => logIsForMeal(l, item.id, mt, moved));
     const held = day.feedingLogs.find((l) => l.id === plainId && l.scheduleItemId === item.id) || null;
-    const earlier = log ? null : earlierCheckOff(mine, item.id, mt);
+    const earlier = log ? null : earlierCheckOff(mine, item.id, mt, moved);
     tasks.push({
       key: `${day.petId}-feed-${item.id}`, kind: "feeding", petId: day.petId, petName: day.petName, timeZone: tz,
       itemId: item.id, title: mealName(time, tz), detail: (item.portion || "").trim(), time, mealTime: mt, held: log ? null : held,
@@ -402,19 +404,34 @@ export function tasksFor(day: PetDay, now: Date, names: Record<string, string>):
 /** Whether a check-off makes the meal done today: the same meal, and made at the
  *  meal's current time. Logs without a time (older apps, earlier versions here) count
  *  by meal (the server's logIsForMeal in feeding-days.js) */
-export function logIsForMeal(log: { scheduleItemId?: string; mealTime?: string } | null | undefined, itemId: string, mealTime?: string): boolean {
+export function logIsForMeal(log: { scheduleItemId?: string; mealTime?: string; completedAt?: Stamp } | null | undefined, itemId: string,
+  mealTime?: string, moved?: MealMove | null): boolean {
   if (!log || log.scheduleItemId !== itemId) return false;
-  return typeof log.mealTime !== "string" || !mealTime || log.mealTime === mealTime;
+  return typeof log.mealTime !== "string" || !mealTime || log.mealTime === mealTime ||
+    // Made after the meal moved to its time now, on a copy that hadn't seen the
+    // move (a phone offline, a page left open; review fl34 #2): for this meal
+    (!!moved && moved.time === mealTime && (toDate(log.completedAt)?.getTime() ?? 0) >= moved.at.getTime());
+}
+
+/** A meal's last move to another time: when, and to which "HH:mm" on the pet's clock
+ *  (the schedule's `mealMoves`, written by the app and the care editor here; the
+ *  server's mealMoveOf in feeding-days.js). Null when not recorded or unreadable */
+export type MealMove = { at: Date; time: string };
+export function mealMoveOf(schedule: FeedingSchedule | undefined, itemId: string): MealMove | null {
+  const m = schedule?.mealMoves?.[itemId];
+  const at = m ? toDate(m.at) : null;
+  return at && typeof m?.time === "string" ? { at, time: m.time } : null;
 }
 
 /** Today's check-off of a meal made before it was moved to another time (review fl34
  *  #1; the app's MealLogReport.earlierCheckOff, the server's earlierCheckOff in
  *  feeding-days.js): the meal stays due, but its row says so. `todayLogs` are this
  *  meal's logs of today; null once one makes the meal done; else the latest */
-export function earlierCheckOff<T extends { scheduleItemId?: string; mealTime?: string; completedAt?: Stamp }>(todayLogs: T[], itemId: string, mealTime?: string): T | null {
+export function earlierCheckOff<T extends { scheduleItemId?: string; mealTime?: string; completedAt?: Stamp }>(todayLogs: T[], itemId: string,
+  mealTime?: string, moved?: MealMove | null): T | null {
   if (!mealTime) return null;
   const mine = todayLogs.filter((l) => l.scheduleItemId === itemId);
-  if (mine.some((l) => logIsForMeal(l, itemId, mealTime))) return null;
+  if (mine.some((l) => logIsForMeal(l, itemId, mealTime, moved))) return null;
   const ms = (l: T) => toDate(l.completedAt)?.getTime() ?? 0;
   return mine.reduce<T | null>((best, l) => (!best || ms(l) > ms(best) ? l : best), null);
 }
