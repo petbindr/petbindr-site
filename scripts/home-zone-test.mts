@@ -159,5 +159,19 @@ check("mealClockTime: LA's 7:00 read in Denver is Denver's 7:00", mealClockTime(
 check("mealClockTime: no mark or no zone: as stored", mealClockTime(SEVEN_AM_LA, {}, DEN).getTime() === SEVEN_AM_LA.getTime()
   && mealClockTime(SEVEN_AM_LA, { timesZone: LA }, undefined).getTime() === SEVEN_AM_LA.getTime());
 
+// Fresh list 36 #7: a meal an offline additions save marked with the zone it was
+// picked in (its own timesZoneRead, until the server settles it) is read on that
+// clock, not the list's; its neighbours stay on the list's
+const ownMark = (mark: string, list: object) => ({ ...feeding, ...list,
+  scheduleItems: feeding.scheduleItems.map((i) => (i.id === "am" ? { ...i, timesZoneRead: mark } : i)) });
+const picked = tasksFor(zoneMoved([], ownMark(LA, { timesZone: DEN })) as never, now, {}).find((t) => t.itemId === "am");
+check("meal picked in LA, list on Denver: stores 07:00, row at 07:00", picked?.mealTime === "07:00" && hm(picked?.time) === "07:00");
+check("and its 07:00 check-off counts", !!tasksFor(zoneMoved([at("07:00")], ownMark(LA, { timesZone: DEN })) as never, now, {}).find((t) => t.itemId === "am")?.done);
+const pickedDen = tasksFor(zoneMoved([], ownMark(DEN, { timesZone: LA, timesZoneRead: LA })) as never, now, {}).find((t) => t.itemId === "am");
+check("the meal's mark beats the list's timesZoneRead", pickedDen?.mealTime === "08:00" && hm(pickedDen?.time) === "08:00");
+const badMark = tasksFor(zoneMoved([], ownMark("Nowhere/Here", { timesZone: LA })) as never, now, {}).find((t) => t.itemId === "am");
+check("an unreadable meal mark: the list's", badMark?.mealTime === "07:00");
+check("mealClockTime: the meal's own mark", mealClockTime(SEVEN_AM_LA, { timesZone: DEN }, DEN, { timesZoneRead: LA }).toISOString() === "2026-01-01T14:00:00.000Z");
+
 console.log(`\n${ok} ok, ${bad} wrong`);
 process.exit(bad ? 1 : 0);

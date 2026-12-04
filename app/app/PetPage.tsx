@@ -40,7 +40,7 @@ type PetData = {
 type Allergy = { id: string; allergenName?: string; severity?: string; symptoms?: string; isActive?: boolean };
 type Feeding = {
   feedingInfo?: { foodName?: string; defaultPortion?: string; specialBowl?: string; feedingLocation?: string; specialInstructions?: string };
-  scheduleItems?: { id: string; time?: Stamp; portion?: string; notes?: string }[];
+  scheduleItems?: { id: string; time?: Stamp; portion?: string; notes?: string; timesZoneRead?: string }[];
   mealDays?: Record<string, MealRepeat>;
   timesZone?: string; timesZoneRead?: string;
 } | null;
@@ -146,8 +146,8 @@ export default function PetPage({ petId, onBack, sitter }: { petId: string; onBa
   // Meal and dose times on the pet's home clock, not the browser's (hand-check 19 finding 3)
   const tz = validZone(pet.homeTimeZone);
   // On the schedule's clock while a home-zone move is still reaching it (mealClockTime)
-  const mealAt = (t: Stamp | undefined) => { const d = toDate(t); return d ? mealClockTime(d, feeding, tz) : d; };
-  const items = [...(feeding?.scheduleItems || [])].sort((a, b) => minutes(mealAt(a.time), tz) - minutes(mealAt(b.time), tz));
+  const mealAt = (it: { time?: Stamp; timesZoneRead?: string }) => { const d = toDate(it.time); return d ? mealClockTime(d, feeding, tz, it) : d; };
+  const items = [...(feeding?.scheduleItems || [])].sort((a, b) => minutes(mealAt(a), tz) - minutes(mealAt(b), tz));
   const user = firebase().auth.currentUser;
   const owner = !sitter && !!user;
 
@@ -242,7 +242,7 @@ export default function PetPage({ petId, onBack, sitter }: { petId: string; onBa
               <ul className="space-y-2">
                 {items.map((it) => (
                   <li key={it.id} className="flex gap-3">
-                    <span className="w-20 shrink-0 text-(--slate-gray)" style={{ fontSize: "15px" }}>{fmtTime(mealAt(it.time), tz)}</span>
+                    <span className="w-20 shrink-0 text-(--slate-gray)" style={{ fontSize: "15px" }}>{fmtTime(mealAt(it), tz)}</span>
                     <span className="text-(--charcoal)">
                       {it.portion || info?.defaultPortion || "—"}
                       {repeatSummary(feeding?.mealDays?.[it.id]) && <span className="block text-(--slate-gray)" style={{ fontSize: "14px" }}>{repeatSummary(feeding?.mealDays?.[it.id])}</span>}

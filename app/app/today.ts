@@ -282,7 +282,7 @@ export function repeatSummary(r: MealRepeat): string | null {
   return iv ? `Every ${iv.every} days` : null;
 }
 
-export type FeedingSchedule = { scheduleItems?: { id: string; time?: Stamp; portion?: string }[]; mealDays?: Record<string, MealRepeat>;
+export type FeedingSchedule = { scheduleItems?: { id: string; time?: Stamp; portion?: string; timesZoneRead?: string }[]; mealDays?: Record<string, MealRepeat>;
   mealMoves?: Record<string, { at?: Stamp; time?: string }>;
   /** The zone the stored times are on (set by the server; `timesZoneRead`: a save not settled yet) */
   timesZone?: string; timesZoneRead?: string } | null;
@@ -343,13 +343,13 @@ export function tasksFor(day: PetDay, now: Date, names: Record<string, string>):
   for (const item of day.feeding?.scheduleItems || []) {
     const t = toDate(item.time);
     if (!t || !mealServedOn(day.feeding?.mealDays?.[item.id], now, tz)) continue; // a meal's day off
-    const time = todayAt(mealClockTime(t, day.feeding, tz), now, tz);
+    const time = todayAt(mealClockTime(t, day.feeding, tz, item), now, tz);
     // Today's log for this meal as it is now: by its ID (the pet's day, the same
     // on every phone and the server; `_HHmm_` IDs are check-offs saved after a
     // move), else by its date in the pet's zone (logs dated at another zone's
     // noon). Made at another time than the meal's current one: doesn't count
     // (Fresh list 34 #6; the app's MealLogReport.log(_:makesDone:))
-    const mt = mealTimeText(t, mealClockZone(day.feeding) || tz);
+    const mt = mealTimeText(t, mealClockZone(day.feeding, item) || tz);
     const plainId = todayId(item.id);
     const dated = /_\d{4}-\d{2}-\d{2}$/;
     const mine = day.feedingLogs.filter((l) => l.scheduleItemId === item.id && (l.id === plainId ||
@@ -459,9 +459,13 @@ export function checkOffIdFor(baseId: string, itemId: string, mealTime: string |
 /** The zone the schedule's times were written for (review fl34 #4): the pet doc's
  *  home zone changes a moment before the server moves the times to the same clock
  *  time there, and read in the new zone meanwhile a 07:00 meal said "08:00".
+ *  A meal's own mark first (`item.timesZoneRead`, fl36 #7): an offline additions
+ *  save marks each meal it adds with the zone it was picked in, until the server
+ *  puts it on the list's clock and removes the mark.
  *  The app's FeedingScheduleItem.clockZone, the server's scheduleMeals clockZone. */
-export function mealClockZone(schedule: FeedingSchedule | undefined): string | undefined {
-  return validZone(schedule?.timesZoneRead) || validZone(schedule?.timesZone);
+export function mealClockZone(schedule: { timesZone?: unknown; timesZoneRead?: unknown } | null | undefined,
+  item?: { timesZoneRead?: unknown } | null): string | undefined {
+  return validZone(item?.timesZoneRead) || validZone(schedule?.timesZoneRead) || validZone(schedule?.timesZone);
 }
 
 /** A meal's time to read on the pet's clock (`tz`): its stored instant moved to the
@@ -470,8 +474,9 @@ export function mealClockZone(schedule: FeedingSchedule | undefined): string | u
  *  (Fresh list 36 #6): between the pet's home zone changing and the server moving
  *  the schedule, a 7:00 AM Los Angeles meal read in New York said 10:00 AM, then
  *  snapped back. The app's FeedingScheduleItem.clockTime(in:). */
-export function mealClockTime(time: Date, schedule: { timesZone?: unknown; timesZoneRead?: unknown } | null | undefined, tz?: string): Date {
-  const clock = validZone(schedule?.timesZoneRead) || validZone(schedule?.timesZone);
+export function mealClockTime(time: Date, schedule: { timesZone?: unknown; timesZoneRead?: unknown } | null | undefined, tz?: string,
+  item?: { timesZoneRead?: unknown } | null): Date {
+  const clock = mealClockZone(schedule, item);
   const to = validZone(tz);
   if (!clock || !to || clock === to) return time;
   const p = partsIn(time, clock);
