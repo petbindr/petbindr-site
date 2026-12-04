@@ -196,6 +196,19 @@ check("mealClockTime: the meal's own mark", mealClockTime(SEVEN_AM_LA, { timesZo
   const plain = tasksFor(day({}) as never, noonNY, {}).filter((t) => t.kind === "medication");
   check("dose without a mark: the pet's zone, as before (11 AM)", plain[0].time.toISOString() === "2026-12-03T16:00:00.000Z");
   check("doseLogTime: same zone is the dose time", doseLogTime(noonNY, { timesZone: NY }, NY).getTime() === noonNY.getTime());
+
+  // Review 2026-12-04-fl41 #2 (Fresh list 42 #1): moved LA -> London, 2:00 and 3:30 AM
+  // doses on LA's clock on Mar 8, when LA skips 2-3 AM. The 2 AM dose's log is 2 AM LA
+  // by date(from:) (3 AM PDT, 10:00Z); read back it was 3 AM London, the 3:30 row's hour.
+  const LDN = "Europe/London";
+  const gapMed = { id: "med2", medicationName: "Pill", frequency: "Twice Daily", isActive: true, timesZone: LA,
+    startDate: ts(new Date("2026-01-01T00:00:00Z")), scheduledTimes: [ts(new Date("2026-01-15T10:00:00Z")), ts(new Date("2026-01-15T11:30:00Z"))] };
+  const gapLog = { id: "med2-1772964000", scheduleId: "med2", scheduledTime: ts(new Date("2026-03-08T10:00:00Z")), actualTime: ts(new Date("2026-03-08T02:05:00Z")), wasGiven: true, ownerId: "u" };
+  const gap = tasksFor({ petId: "rex", petName: "Rex", timeZone: LDN, feeding: null, feedingLogs: [], medications: [gapMed], medicationLogs: [gapLog] } as never,
+    new Date("2026-03-08T04:00:00Z"), {}).filter((t) => t.kind === "medication");
+  check("LA -> London gap day: rows 2:00 and 3:30 AM London", gap.map((t) => t.time.toISOString()).join() === "2026-03-08T02:00:00.000Z,2026-03-08T03:30:00.000Z");
+  check("LA -> London gap day: the 2 AM log ticks 2:00, not 3:30", !!gap[0].done && !gap[1].done);
+  check("LA -> London gap day: the 2 AM row writes the app's log time (10:00Z)", gap[0].logTime?.toISOString() === "2026-03-08T10:00:00.000Z");
 }
 
 console.log(`\n${ok} ok, ${bad} wrong`);

@@ -529,16 +529,27 @@ export function doseLogTime(due: Date, med: { timesZone?: unknown; timesZoneRead
 
 /** A medication's logs with each scheduledTime on the pet's clock: during a move,
  *  those keepClockTimes will move with the schedule (from the day before today,
- *  its logsSince) are read at the same clock time (the app's MedicationLog.onPetClock) */
+ *  its logsSince) are read at the same clock time (the app's MedicationLog.onPetClock).
+ *  A log at one of today's doses' log times reads as that dose's listed time: read
+ *  back, a dose whose clock time the old zone skips that day lands an hour late, on
+ *  another row's hour (review 2026-12-04-fl41 #2, Fresh list 42 #1; the app's
+ *  dueTime(ofLogTime:)). */
 export function doseLogsOnPetClock<L extends MedicationLog>(logs: L[], med: MedicationSchedule, now: Date, tz?: string): L[] {
   const clock = mealClockZone(med);
   const to = validZone(tz);
   if (!clock || !to || clock === to) return logs;
   const since = Math.min(dayStart(now, to), dayStart(now, clock)) - 86400000;
+  const listed = new Map<number, Date>();
+  for (const t of (med.scheduledTimes || []).map(toDate)) {
+    if (!t) continue;
+    const due = todayAt(mealClockTime(t, med, to), now, to);
+    const key = doseLogTime(due, med, to).getTime();
+    if (!listed.has(key)) listed.set(key, due);
+  }
   return logs.map((l) => {
     const t = toDate(l.scheduledTime);
     if (l.scheduleId !== med.id || !t || t.getTime() < since) return l;
-    return { ...l, scheduledTime: mealClockTime(t, med, to) };
+    return { ...l, scheduledTime: listed.get(t.getTime()) || mealClockTime(t, med, to) };
   });
 }
 
