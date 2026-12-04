@@ -21,7 +21,8 @@ type Amount = "some" | "none" | null;
 // skipped: the owner marked this dose "Not given" (nothing to give)
 // undoUntil: this link's own check-off, which it can undo until then (5 minutes)
 // glucose: the blood glucose reading saved with a dose, in mg/dL
-type Done = { by: string; at: string; amount?: Amount; canChange?: boolean; skipped?: boolean; undoUntil?: string; glucose?: number } | null;
+// logId: a meal's own check-off, which its Undo names (review fl35 #4)
+type Done = { by: string; at: string; amount?: Amount; canChange?: boolean; skipped?: boolean; undoUntil?: string; glucose?: number; logId?: string } | null;
 // Medications also carry how to give it and the owner's photo, for the "Give it now" panel
 type TodayItem = {
   kind: "feeding" | "medication"; id: string; title: string; detail: string | null; due: string; done: Done;
@@ -763,6 +764,8 @@ function TodayRow({ item, pet, tz, token, onChanged, glucoseUnit, pending, onQue
     try {
       await callFunction("sitterLinkCheckOff", {
         link: token, petId: pet.id, kind: item.kind, itemId: item.id, due: Date.parse(item.due), undo: true, zone,
+        // Exactly the check-off this row shows, not an older one from before a move
+        ...(done?.logId ? { logId: done.logId } : {}),
       });
       // Nothing queued for this row is sent after it (review 2026-12-02 #6)
       onQueued(settleRow(linkStorage(), token, { petId: pet.id, kind: item.kind, itemId: item.id, due: Date.parse(item.due) }));
