@@ -70,17 +70,38 @@ export function partsIn(date: Date, tz?: string): Parts {
     mi: Number(get("minute")), wd: WEEKDAYS[get("weekday")] ?? 0 };
 }
 
-/** The instant that is y-m-d h:mi on the wall clock in tz (m 0-based; overflow rolls over like new Date) */
-export function dateIn(y: number, m: number, d: number, h: number, mi: number, tz?: string): Date {
+/** The instant that is y-m-d h:mi on the wall clock in tz (m 0-based; overflow
+ *  rolls over like new Date). The server's zonedInstant, the app's Foundation
+ *  rule on clock-change days (review 2026-12-04-fl40 #1, Fresh list 41 #1):
+ *  a time the clocks go back over is its EARLIER occurrence (1:30 AM London on
+ *  Oct 25 2026 is 00:30 UTC); a time the clocks skip is, by `gap`, "start"
+ *  (default) the moment they changed, the app's date(bySettingHour:) for a time
+ *  on a day (2:00 and 2:30 AM Los Angeles on Mar 8 2026 are both 3:00 AM PDT;
+ *  midnight changes give the day's first instant), or "shift" read with the
+ *  offset from before the change, the app's date(from:) / date(byAdding:) (2:30
+ *  AM is 3:30 AM PDT). This took the later occurrence east of UTC and the hour
+ *  before a skipped time, so a 2:30 AM dose's log was 30-60 minutes off the
+ *  app's. Lord Howe's 30-minute gap isn't matched (the app's bySettingHour jumps
+ *  a day there). */
+export function dateIn(y: number, m: number, d: number, h: number, mi: number, tz?: string, gap: "start" | "shift" = "start"): Date {
   if (!tz) return new Date(y, m, d, h, mi, 0, 0);
   const wanted = Date.UTC(y, m, d, h, mi);
   const offsetAt = (t: number) => {
     const p = partsIn(new Date(t), tz);
     return Date.UTC(p.y, p.m, p.d, p.h, p.mi) - Math.floor(t / 60000) * 60000;
   };
-  // Twice, like the server's zonedInstant: right on clock-change days too
-  const first = wanted - offsetAt(wanted);
-  return new Date(wanted - offsetAt(first));
+  // Zones are UTC-12 to UTC+14 and clock changes months apart: at most one in reach
+  const before = offsetAt(wanted - 15 * 3600000), after = offsetAt(wanted + 13 * 3600000);
+  const fits = (o: number) => offsetAt(wanted - o) === o;
+  if (fits(before)) return new Date(wanted - before); // the earlier one in an overlap
+  if (fits(after)) return new Date(wanted - after);
+  if (gap === "shift") return new Date(wanted - before);
+  let lo = wanted - after, hi = wanted - before; // before / after the change
+  while (hi - lo > 60000) {
+    const mid = lo + Math.floor((hi - lo) / 120000) * 60000;
+    if (offsetAt(mid) === before) lo = mid; else hi = mid;
+  }
+  return new Date(hi);
 }
 
 /** The app's CalendarStore.nextOccurrence: months for 30/60/90/180/365, else days;
@@ -103,7 +124,7 @@ export function nextOccurrence(date: Date, days: number, now = new Date(), tz?: 
       const shifted = new Date(Date.UTC(y, m, d + Math.max(days, 1) * count));
       y = shifted.getUTCFullYear(); m = shifted.getUTCMonth(); d = shifted.getUTCDate();
     }
-    return new Date(dateIn(y, m, d, p.h, p.mi, tz).getTime() + extra);
+    return new Date(dateIn(y, m, d, p.h, p.mi, tz, "shift").getTime() + extra); // date(byAdding:)
   };
   let count = 1;
   let next = at(count);
@@ -488,7 +509,7 @@ export function mealClockTime(time: Date, schedule: { timesZone?: unknown; times
   const to = validZone(tz);
   if (!clock || !to || clock === to) return time;
   const p = partsIn(time, clock);
-  return dateIn(p.y, p.m, p.d, p.h, p.mi, to);
+  return dateIn(p.y, p.m, p.d, p.h, p.mi, to, "shift");
 }
 
 /** Doses (fl36 follow-up), the meal rule: a medication's stored times are read on
@@ -503,7 +524,7 @@ export function doseLogTime(due: Date, med: { timesZone?: unknown; timesZoneRead
   const from = validZone(tz);
   if (!clock || !from || clock === from) return due;
   const p = partsIn(due, from);
-  return dateIn(p.y, p.m, p.d, p.h, p.mi, clock);
+  return dateIn(p.y, p.m, p.d, p.h, p.mi, clock, "shift");
 }
 
 /** A medication's logs with each scheduledTime on the pet's clock: during a move,

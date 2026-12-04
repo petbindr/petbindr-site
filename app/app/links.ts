@@ -13,8 +13,8 @@ export function dayAt(value: string, hour: number, minute = 0, tz?: string): Dat
   return isNaN(d.getTime()) ? null : d;
 }
 
-/** The instant that reads y-m-d h:mi in tz (as today.ts dateIn; kept here so
- *  this file runs in node tests on its own) */
+/** The instant that reads y-m-d h:mi in tz (as today.ts dateIn, its clock-change
+ *  rule included; kept here so this file runs in node tests on its own) */
 function wallClockIn(y: number, m: number, d: number, h: number, mi: number, tz: string): Date {
   let f: Intl.DateTimeFormat;
   try {
@@ -27,8 +27,16 @@ function wallClockIn(y: number, m: number, d: number, h: number, mi: number, tz:
     const get = (type: string) => Number(parts.find((p) => p.type === type)?.value || "0");
     return Date.UTC(get("year"), get("month") - 1, get("day"), get("hour") % 24, get("minute")) - Math.floor(t / 60000) * 60000;
   };
-  const first = wanted - offsetAt(wanted);
-  return new Date(wanted - offsetAt(first));
+  const before = offsetAt(wanted - 15 * 3600000), after = offsetAt(wanted + 13 * 3600000);
+  const fits = (o: number) => offsetAt(wanted - o) === o;
+  if (fits(before)) return new Date(wanted - before);
+  if (fits(after)) return new Date(wanted - after);
+  let lo = wanted - after, hi = wanted - before; // skipped time: the moment the clocks changed
+  while (hi - lo > 60000) {
+    const mid = lo + Math.floor((hi - lo) / 120000) * 60000;
+    if (offsetAt(mid) === before) lo = mid; else hi = mid;
+  }
+  return new Date(hi);
 }
 
 /** The text to send with the link (same wording as the app) */
