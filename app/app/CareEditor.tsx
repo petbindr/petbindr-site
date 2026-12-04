@@ -90,8 +90,10 @@ export function FeedingEditor({ petId, schedule, onDone, tz }: { petId: string; 
       const out = feedingChanges(opened, { feedingInfo: info, scheduleItems: meals, mealDays }, current, deleteField);
       if (out.create) await setDoc(ref, { ...out.create, timesZoneRead: zone });
       else if (out.update && Object.keys(out.update).length) {
+        // Moves read on the clock the times were put on (`zone`, what readers use
+        // with timesZoneRead), not the pet's: they differ during a home-zone move (review fl35 #2)
         await updateDoc(ref, "scheduleItems" in out.update
-          ? { ...out.update, timesZoneRead: zone, ...mealMoves(opened, meals, current, tz) } : out.update);
+          ? { ...out.update, timesZoneRead: zone, ...mealMoves(opened, meals, current, zone) } : out.update);
       }
       onDone("Feeding schedule saved.");
     } catch (e) {

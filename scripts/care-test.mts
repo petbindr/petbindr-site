@@ -121,5 +121,19 @@ check("nothing moved: no move", Object.keys(mealMoves(base, [copy(am), copy(pm)]
 check("a new meal isn't a move", Object.keys(mealMoves(base, [{ id: "new", time: new Date(2026, 0, 1, 12) }], base, undefined, NOW)).length === 0);
 check("already moved there elsewhere: no move", Object.keys(mealMoves(base, [movedAm], { ...base, scheduleItems: [movedAm, pm] }, undefined, NOW)).length === 0);
 
+// Review fl35 #2: during a home-zone move (pet now in New York, the stored list
+// still on LA's clock) a typed 08:00 is put on the list's clock (listZone) and
+// readers read it there (timesZoneRead); the move must say 08:00 on that clock
+{
+  const LA = "America/Los_Angeles", NY = "America/New_York";
+  const sevenLA = new Date("2026-12-01T15:00:00Z");
+  const list = { scheduleItems: [{ id: "am", time: sevenLA }], timesZone: LA } as Schedule;
+  const typed = timeAt("08:00", sevenLA, undefined, LA)!;   // CareEditor: on listZone's clock
+  const onList = mealMoves(list, [{ id: "am", time: typed }], list, LA, NOW);
+  check("zone move pending: the move is 08:00 on the list's clock", onList["mealMoves.am"]?.time === "08:00");
+  check("zone move pending: on the pet's new clock it would say 11:00 (the bug)",
+    mealMoves(list, [{ id: "am", time: typed }], list, NY, NOW)["mealMoves.am"]?.time === "11:00");
+}
+
 console.log(`\n${ok} ok, ${bad} wrong`);
 process.exit(bad ? 1 : 0);
