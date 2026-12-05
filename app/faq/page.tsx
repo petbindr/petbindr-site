@@ -123,6 +123,9 @@ const faqs: { q: string; a: React.ReactNode }[] = [
         puppy or kitten shots, deworming, and a reminder to ask your vet about spay or neuter, dated from the birthday.
         You can edit or untick any of them first, and nothing is saved until you tap Add. It&rsquo;s a general guide,
         so your vet confirms the actual schedule. After that, you can log vaccines and health records as they happen.
+        Rabbits, guinea pigs, birds and reptiles get a plan too: repeating reminders for a yearly exotics vet exam,
+        nail trims (and a beak check for birds), habitat cleaning and, for reptiles, UVB bulb changes, each marked
+        to confirm with an exotics vet.
       </p>
     ),
   },
