@@ -97,6 +97,24 @@ const faqs: { q: string; a: React.ReactNode }[] = [
     ),
   },
   {
+    q: "Who can see my alarm code?",
+    a: (
+      <>
+        <p>
+          You, and the people you switch <strong>Home Access</strong> on for. It&rsquo;s off unless you turn it on, and
+          it covers your alarm code, lockbox, gate code and Wi-Fi. Someone you share with sees them only while that
+          share is active. A sitter link shows them only if you turn that on for the link.
+        </p>
+        <p>
+          On the iPhone app&rsquo;s Home Access screen, <strong>Who Can See This</strong> lists who you&rsquo;ve given
+          them to, including invites not yet accepted. You can tap <strong>Turn Off</strong> for one person or{" "}
+          <strong>Turn Off for Everyone</strong>. More in{" "}
+          <Link href="/security" className="underline text-(--bindr-navy)">how we protect your info</Link>.
+        </p>
+      </>
+    ),
+  },
+  {
     q: "Who else can I add?",
     a: (
       <p>
@@ -127,6 +145,19 @@ const faqs: { q: string; a: React.ReactNode }[] = [
         nail trims (and a beak check for birds), habitat cleaning and, for reptiles, UVB bulb changes, each marked
         to confirm with an exotics vet.
       </p>
+    ),
+  },
+  {
+    q: "Caring for an older pet",
+    a: (
+      <>
+        <p>
+          For a dog or cat aged 7 or older, it helps to keep track of yearly bloodwork, dental checks, a checkup every
+          6 months, their weight, and any medications. Your vet can tell you what your pet needs and how often, so
+          confirm the schedule with them.
+        </p>
+        <p>A senior starter care plan for dogs and cats is coming to PetBindr. It isn&rsquo;t in the app yet.</p>
+      </>
     ),
   },
   {
