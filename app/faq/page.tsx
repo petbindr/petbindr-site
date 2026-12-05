@@ -107,6 +107,15 @@ const faqs: { q: string; a: React.ReactNode }[] = [
     ),
   },
   {
+    q: "Do co-owners share emergency contacts?",
+    a: (
+      <p>
+        Yes. A pet has one emergency-contacts list, the main owner&rsquo;s. Co-owners see that same list and can edit
+        it, and sitters get it when a share includes contacts. Each person doesn&rsquo;t need to set up their own.
+      </p>
+    ),
+  },
+  {
     q: "Will it remind me about feedings and medications?",
     a: (
       <p>
