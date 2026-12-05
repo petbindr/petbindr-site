@@ -116,6 +116,17 @@ const faqs: { q: string; a: React.ReactNode }[] = [
     ),
   },
   {
+    q: "I just got a puppy or kitten: what should I track?",
+    a: (
+      <p>
+        When you add a puppy or kitten with a birthday in the iOS app, you can build a Starter Care Plan: the usual
+        puppy or kitten shots, deworming, and a reminder to ask your vet about spay or neuter, dated from the birthday.
+        You can edit or untick any of them first, and nothing is saved until you tap Add. It&rsquo;s a general guide,
+        so your vet confirms the actual schedule. After that, you can log vaccines and health records as they happen.
+      </p>
+    ),
+  },
+  {
     q: "Will it remind me about feedings and medications?",
     a: (
       <p>
