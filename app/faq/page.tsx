@@ -156,8 +156,23 @@ const faqs: { q: string; a: React.ReactNode }[] = [
           6 months, their weight, and any medications. Your vet can tell you what your pet needs and how often, so
           confirm the schedule with them.
         </p>
-        <p>A senior starter care plan for dogs and cats is coming to PetBindr. It isn&rsquo;t in the app yet.</p>
+        <p>
+          In the iOS app, a dog or cat aged 7 or older with a birthday gets a Senior Care Plan card on their page:
+          reminders for a checkup every 6 months, yearly bloodwork and a dental check. You can edit or untick any of
+          them first, and nothing is saved until you tap Add. It&rsquo;s a general guide, so confirm it with your vet.
+        </p>
       </>
+    ),
+  },
+  {
+    q: "What if I delete something while offline?",
+    a: (
+      <p>
+        It&rsquo;s removed on your phone right away and deleted for everyone once you&rsquo;re back online. If PetBindr
+        can&rsquo;t delete it (for example, your access to that pet changed in the meantime), the app tells you the next
+        time you open it with a &ldquo;Couldn&rsquo;t delete&rdquo; message, so you know it&rsquo;s still there. A delete
+        that&rsquo;s only waiting for a connection doesn&rsquo;t show any alert. Saves work the same way.
+      </p>
     ),
   },
   {
