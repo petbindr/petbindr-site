@@ -165,5 +165,17 @@ check("already moved there elsewhere: no move", Object.keys(mealMoves(base, [mov
   check("save adding a meal: the kept marked meal is written at 08:30 LA", !!amOut && timeInput(amOut.time, LAZ) === "08:30");
 }
 
+// A meal added here is stamped in `mealAdded` (the app reads it: not Overdue on the day it was added late)
+{
+  const when = new Date(2026, 11, 8, 22, 0);
+  const snack = { id: "snack", time: ts(new Date(2026, 0, 1, 8)), portion: "treat" };
+  const added = feedingChanges(base, { ...base, scheduleItems: [copy(am), copy(pm), snack] }, base, del, when);
+  check("a meal added here gets its added time", added.update!["mealAdded.snack"] === when && !("mealAdded.am" in added.update!));
+  const edited = feedingChanges(base, { ...base, scheduleItems: [{ ...am, portion: "3 cups" }, copy(pm)] }, base, del, when);
+  check("an edited meal gets no added time", !Object.keys(edited.update!).some((k) => k.startsWith("mealAdded")));
+  const first = feedingChanges(null, { scheduleItems: [snack] }, null, del, when);
+  check("a first schedule stamps every meal", same((first.create!.mealAdded as Record<string, Date>).snack, when));
+}
+
 console.log(`\n${ok} ok, ${bad} wrong`);
 process.exit(bad ? 1 : 0);

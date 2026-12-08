@@ -90,5 +90,9 @@ check("toSit keeps petTimeZone", invite.petTimeZone === "America/Los_Angeles");
 check("invite days in the pet's zone", datesText(invite.start, invite.end, invite.petTimeZone) === "Fri, Nov 20 – Sun, Nov 22");
 check("no petTimeZone: none", toSit(share({}))!.petTimeZone === undefined);
 
+check("tel takes the first of two numbers split by a bar, an ampersand or a new line",
+  telHref("555-1234 | 555-9876") === "tel:5551234" && telHref("555-1234 & 555-9876") === "tel:5551234" && telHref("555-1234\n555-9876") === "tel:5551234");
+check("tel keeps brackets after the first digit in one number", telHref("1 (859) 555-1234") === "tel:18595551234");
+
 console.log(`\n${ok} ok, ${bad} wrong`);
 process.exit(bad ? 1 : 0);

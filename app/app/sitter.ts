@@ -211,7 +211,7 @@ export function phoneDigits(typed: string): string {
   for (const ch of typed) {
     if (ch >= "0" && ch <= "9") { out += ch; hasDigit = true; }
     else if (ch === "+") { if (out === "") out = "+"; }
-    else if (hasDigit && (/\p{L}/u.test(ch) || "/,;#".includes(ch))) break;
+    else if (hasDigit && (/\p{L}/u.test(ch) || "/,;#|&\n\r".includes(ch))) break;
     else if (!hasDigit && /\p{L}/u.test(ch)) out = ""; // a "+" inside the words before the number
   }
   return hasDigit ? out : "";

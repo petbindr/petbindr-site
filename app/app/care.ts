@@ -181,7 +181,7 @@ function mealLabel(m: Meal | undefined): string {
 
 /** The fields to write for a schedule edited here (updateDoc), or the whole
  *  document when there's no schedule yet (`create`). Throws ChangedElsewhere. */
-export function feedingChanges(opened: Schedule, mine: NonNullable<Schedule>, current: Schedule, deleteField: () => unknown):
+export function feedingChanges(opened: Schedule, mine: NonNullable<Schedule>, current: Schedule, deleteField: () => unknown, now: Date = new Date()):
   { create?: Record<string, unknown>; update?: Record<string, unknown> } {
   if (!current) {
     if (opened && (opened.scheduleItems || []).length) throw new ChangedElsewhere("the feeding schedule");
@@ -190,6 +190,9 @@ export function feedingChanges(opened: Schedule, mine: NonNullable<Schedule>, cu
       feedingInfo: { foodName: "", defaultPortion: "", ...(mine.feedingInfo || {}) },
       scheduleItems: (mine.scheduleItems || []).map(stored),
       ...(Object.keys(days).length ? { mealDays: days } : {}),
+      // when each meal was added (the app's `mealAdded`): a meal added after its time
+      // today isn't Overdue that day, nor "Not done" on earlier sit days
+      ...((mine.scheduleItems || []).length ? { mealAdded: Object.fromEntries((mine.scheduleItems || []).map((m) => [m.id, now])) } : {}),
     } };
   }
   const changes: Record<string, unknown> = {};
@@ -225,7 +228,10 @@ export function feedingChanges(opened: Schedule, mine: NonNullable<Schedule>, cu
   const currentIds = new Set((c.scheduleItems || []).map((m) => m.id));
   for (const m of mine.scheduleItems || []) {
     if (atOpen.has(m.id) && !currentIds.has(m.id) && !same(stored(m), atOpen.get(m.id))) throw new ChangedElsewhere(mealLabel(m));
-    if (!atOpen.has(m.id)) merged.push(stored(m));               // added here
+    if (!atOpen.has(m.id)) {                                     // added here
+      merged.push(stored(m));
+      if (!currentIds.has(m.id)) changes[`mealAdded.${m.id}`] = now;
+    }
   }
   if (!same(merged, (c.scheduleItems || []).map(stored))) changes.scheduleItems = merged;
 
