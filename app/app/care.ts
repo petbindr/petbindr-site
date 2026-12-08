@@ -24,22 +24,40 @@ export type FeedingInfo = { foodName?: string; defaultPortion?: string; specialB
 export type TimeStamp = { at?: Stamp | Date; from?: Stamp | Date };
 export type Schedule = { feedingInfo?: FeedingInfo; scheduleItems?: Meal[]; mealDays?: Record<string, MealRepeat>;
   mealMoves?: Record<string, TimeStamp & { time?: string }>; mealAdded?: Record<string, Stamp | Date>;
+  /** The meals taken off the list in the last two days (the app's MealRemoval): when, the
+   *  time it had and, if it was owed and that had passed, that moment until a meal added
+   *  the same day takes the miss over (review fl60 #11) */
+  mealRemoved?: Record<string, TimeStamp & { time?: string }>;
   timesZone?: string; timesZoneRead?: string } | null;
 
 /** How long a removed meal's stamps are kept before a save of the list prunes them
  *  (the app's MealLogReport.stampKeep) */
 export const STAMP_KEEP_MS = 2 * 86400_000;
+const PLAIN_ID = /^[A-Za-z0-9_-]+$/;
+const SLACK_MS = 120_000;
+const when = (v: unknown): Date | null => { try { return v instanceof Date ? v : toDate(v as Stamp) ?? null; } catch { return null; } };
+/** A stored `{ at, from? }` read: null when `at` can't be */
+function readStamp(v: unknown): { at: Date; from?: Date; time?: string } | null {
+  if (!v || typeof v !== "object" || v instanceof Date) return null;
+  const at = when((v as TimeStamp).at);
+  if (!at) return null;
+  const from = when((v as TimeStamp).from) || undefined, time = (v as { time?: unknown }).time;
+  return { at, ...(from ? { from } : {}), ...(typeof time === "string" ? { time } : {}) };
+}
 
 /** The stored stamps (`mealMoves.<id>`, `mealAdded.<id>`) a save of the meal list
  *  removes (review fl59 #18; the app's MealLogReport.staleStamps): those of a meal
- *  on none of the lists (`keep`: stored, edited here, as opened) made more than two
- *  days ago. Nothing reads a stamp of a meal that isn't on the list. One that can't
- *  be read, is dated ahead, or whose id isn't a plain field name stays. */
-export function staleStamps(stamps: Record<string, unknown> | undefined, at: (v: unknown) => Date | null, keep: Set<string>, now: Date): string[] {
+ *  on none of the lists (`keep`: stored, edited here, as opened) removed more than two
+ *  days ago (`removedAt`: from `mealRemoved`, review fl60 #17a; a meal with no removal
+ *  noted counts from the stamp's own date, as before). Nothing reads a stamp of a meal
+ *  that isn't on the list. One that can't be read, is dated ahead, or whose id isn't a
+ *  plain field name stays. */
+export function staleStamps(stamps: Record<string, unknown> | undefined, at: (v: unknown) => Date | null, keep: Set<string>, now: Date,
+  removedAt: (id: string) => Date | null = () => null): string[] {
   if (!stamps || typeof stamps !== "object" || Array.isArray(stamps)) return [];
   return Object.keys(stamps).filter((id) => {
-    if (keep.has(id) || !/^[A-Za-z0-9_-]+$/.test(id)) return false;
-    const made = at((stamps as Record<string, unknown>)[id]);
+    if (keep.has(id) || !PLAIN_ID.test(id)) return false;
+    const made = removedAt(id) || at((stamps as Record<string, unknown>)[id]);
     return !!made && now.getTime() - made.getTime() > STAMP_KEEP_MS;
   }).sort();
 }
@@ -219,9 +237,88 @@ function mealLabel(m: Meal | undefined): string {
   return d ? `the ${d.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })} meal` : "a meal";
 }
 
+type Note = { at: Date; time: string; from?: Date };
+/**
+ * What a save of the meal list writes about the meals it removes (review fl60 #11; the
+ * app's MealLogReport.removals). A removed meal kept no memory, so "remove breakfast
+ * (8:00, not fed), add an 8:00 meal" and "add a 9:00 meal, then remove breakfast"
+ * excused the missed meal in the app: the new one read as added after its time. Each
+ * meal removed here is noted (`removed`, for `mealRemoved.<id>`), with the moment it
+ * was owed if that has passed today (served today, there at its time; a meal moved
+ * after it was missed is owed from its old time). That miss is handed on, as a move's
+ * `from` (`inherited`, for `mealMoves.<id>`), to a meal added by this save or a later
+ * one that day (the same clock time first, else in clock order), dated as its adding;
+ * else to a meal added earlier that day, after the miss, never moved and not retimed
+ * here. Handed on, the note has no `from`: one miss is carried once.
+ */
+export function mealRemovals(opened: NonNullable<Schedule>, mine: NonNullable<Schedule>, current: NonNullable<Schedule>, now: Date, tz?: string,
+  servedToday: (r: MealRepeat) => boolean = () => true): { removed: Record<string, Note>; inherited: Record<string, Note> } {
+  const today = (d: Date) => d.getTime() <= now.getTime() + SLACK_MS && dayKey(d, tz) === dayKey(now, tz);
+  const text = (m: Meal) => timeInput(m.time, tz);
+  const mineItems = mine.scheduleItems || [], stored = current.scheduleItems || [];
+  const mineIds = new Set(mineItems.map((m) => m.id)), listed = new Set(stored.map((m) => m.id));
+  const openedIds = new Set((opened.scheduleItems || []).map((m) => m.id));
+  const notes = current.mealRemoved && typeof current.mealRemoved === "object" && !Array.isArray(current.mealRemoved) ? current.mealRemoved : {};
+  const addedAt = (id: string) => when(current.mealAdded?.[id]);
+  const moveOf = (id: string) => readStamp(current.mealMoves?.[id]);
+  const removed: Record<string, Note> = {}, inherited: Record<string, Note> = {};
+  let owed: { id: string; time: string; from: Date; here: boolean }[] = [];
+  for (const [id, v] of Object.entries(notes)) {
+    const note = readStamp(v);
+    if (note?.from && today(note.at) && note.from < note.at && !mineIds.has(id) && !listed.has(id)) owed.push({ id, time: note.time || "", from: note.from, here: false });
+  }
+  for (const was of opened.scheduleItems || []) {
+    if (mineIds.has(was.id) || !(listed.has(was.id) || !readStamp(notes[was.id]))) continue;
+    const meal = stored.find((m) => m.id === was.id) || was;
+    const time = text(meal);
+    const note: Note = { at: now, time };
+    const old = time ? timeAt(time, undefined, now, tz) : null;
+    if (old && servedToday(current.mealDays?.[meal.id])) {
+      const last = moveOf(meal.id), added = addedAt(meal.id);
+      const from = movedFrom(old, last && last.time === time ? { at: last.at, from: last.from ?? old } : undefined, now, tz) || old;
+      // A meal that itself took a miss over (its move dated as its adding) was owed from then
+      const heir = !!last?.from && !!added && Math.abs(added.getTime() - last.at.getTime()) < 1000 && last.from < last.at;
+      const addedLate = !heir && !!added && added.getTime() <= now.getTime() + SLACK_MS && from < added;
+      if (from < now && !addedLate) note.from = from;
+    }
+    removed[was.id] = note;
+    if (note.from) owed.push({ id: was.id, time, from: note.from, here: true });
+  }
+  const order = <T extends { id: string }>(list: T[], key: (x: T) => string) => [...list].sort((a, b) => (key(a) + " " + a.id < key(b) + " " + b.id ? -1 : 1));
+  owed = order(owed, (m) => m.time);
+  const hand = (miss: (typeof owed)[number], meal: Meal, at: Date) => {
+    inherited[meal.id] = { at, time: text(meal), from: miss.from };
+    const note = removed[miss.id] || readStamp(notes[miss.id]);
+    if (note) removed[miss.id] = { at: note.at, time: note.time || "" };
+    owed = owed.filter((m) => m.id !== miss.id);
+  };
+  // Added by this save
+  let fresh = order(mineItems.filter((m) => !openedIds.has(m.id) && !listed.has(m.id)), text);
+  for (const meal of fresh) {
+    const miss = owed.find((m) => m.time === text(meal));
+    if (!miss) continue;
+    hand(miss, meal, now);
+    fresh = fresh.filter((m) => m.id !== meal.id);
+  }
+  for (const meal of fresh) {
+    if (!owed.length) break;
+    hand(owed[0], meal, now);
+  }
+  // Added earlier today, after the miss
+  for (const miss of owed.filter((m) => m.here)) {
+    const heir = order(mineItems, text).find((m) => {
+      const kept = stored.find((x) => x.id === m.id), added = addedAt(m.id);
+      return !inherited[m.id] && !!kept && !current.mealMoves?.[m.id] && text(kept) === text(m) && !!added && today(added) && added > miss.from;
+    });
+    if (heir) hand(miss, heir, addedAt(heir.id)!);
+  }
+  return { removed, inherited };
+}
+
 /** The fields to write for a schedule edited here (updateDoc), or the whole
  *  document when there's no schedule yet (`create`). Throws ChangedElsewhere. */
-export function feedingChanges(opened: Schedule, mine: NonNullable<Schedule>, current: Schedule, deleteField: () => unknown, now: Date = new Date()):
+export function feedingChanges(opened: Schedule, mine: NonNullable<Schedule>, current: Schedule, deleteField: () => unknown, now: Date = new Date(),
+  tz?: string, servedToday: (r: MealRepeat) => boolean = () => true):
   { create?: Record<string, unknown>; update?: Record<string, unknown> } {
   if (!current) {
     if (opened && (opened.scheduleItems || []).length) throw new ChangedElsewhere("the feeding schedule");
@@ -275,11 +372,21 @@ export function feedingChanges(opened: Schedule, mine: NonNullable<Schedule>, cu
   }
   if (!same(merged, (c.scheduleItems || []).map(stored))) {
     changes.scheduleItems = merged;
-    // Old stamps of meals on no copy of the list go with this save (review fl59 #18)
+    // Old stamps of meals on no copy of the list go with this save (review fl59 #18),
+    // two days after the meal was removed (review fl60 #17a)
     const keep = new Set([...atOpen.keys(), ...mineById.keys(), ...currentIds]);
-    const when = (v: unknown) => { try { return v instanceof Date ? v : toDate(v as Stamp) ?? null; } catch { return null; } };
-    for (const id of staleStamps(c.mealMoves, (v) => (v && typeof v === "object" ? when((v as TimeStamp).at) : null), keep, now)) changes[`mealMoves.${id}`] = deleteField();
-    for (const id of staleStamps(c.mealAdded, when, keep, now)) changes[`mealAdded.${id}`] = deleteField();
+    const noted = c.mealRemoved && typeof c.mealRemoved === "object" && !Array.isArray(c.mealRemoved) ? c.mealRemoved : {};
+    const removedAt = (id: string) => readStamp(noted[id])?.at ?? null;
+    const stampAt = (v: unknown) => readStamp(v)?.at ?? null;
+    for (const id of staleStamps(c.mealMoves, stampAt, keep, now, removedAt)) changes[`mealMoves.${id}`] = deleteField();
+    for (const id of staleStamps(c.mealAdded, when, keep, now, removedAt)) changes[`mealAdded.${id}`] = deleteField();
+    for (const id of staleStamps(noted, stampAt, keep, now)) changes[`mealRemoved.${id}`] = deleteField();
+    // A meal back on the list (a copy that hadn't seen its removal put it back): its note goes
+    for (const id of Object.keys(noted)) if (currentIds.has(id) && mineById.has(id) && PLAIN_ID.test(id)) changes[`mealRemoved.${id}`] = deleteField();
+    // The meals removed here, and the miss one of them leaves (review fl60 #11)
+    const edit = mealRemovals(o, mine, c, now, tz, servedToday);
+    for (const [id, note] of Object.entries(edit.removed)) if (PLAIN_ID.test(id)) changes[`mealRemoved.${id}`] = note;
+    for (const [id, move] of Object.entries(edit.inherited)) changes[`mealMoves.${id}`] = move;
   }
 
   // Which days, meal by meal
@@ -302,6 +409,8 @@ export type Medication = {
   // when each dose time was put on it, by `timeKey`: { at, from? } (`from`: the old time of a
   // moved dose). A bare time is list 59's shape: the app doesn't read it (it can't say whether it was a move).
   timesAdded?: Record<string, Stamp | Date | TimeStamp>;
+  /** The times taken off it in the last two days: `{ at, from? }` (the app's `timesRemoved`) */
+  timesRemoved?: Record<string, TimeStamp>;
 };
 /** The key of a dose time in a medication's `timesAdded` (the app's LateRule.timeKey):
  *  its clock time on the clock the times are listed on, "0800" */
@@ -329,7 +438,15 @@ export function newMedication(petId: string, m: Omit<Medication, "id" | "petId">
  *  time was put on it (`timesAdded`, as the app does; `zone`: the clock the times are
  *  listed on): the app doesn't call a dose Overdue that was set up after its time
  *  that day (review fl58 #15); a moved dose keeps its old time (`from`), so one already
- *  missed stays missed (review fl59 #20). Stamps of times no longer on it are dropped. */
+ *  missed stays missed (review fl59 #20). Stamps of times no longer on it are dropped,
+ *  also by a save that only removes (review fl60 #16).
+ *  Each time taken off is noted in `timesRemoved` as `{ at, from? }` (review fl60 #11, the
+ *  app's LateRule.timeEdit), `from` being the moment its dose was owed when that had
+ *  passed. A miss noted so is handed on, as a move's `from`, to a time added later that
+ *  day (the same clock time first, else in clock order: "remove 8:00, save, add 8:00
+ *  back"), or to a time added earlier that day, after the miss, that carries no old time
+ *  yet ("add 9:00, save, remove 8:00"). Handed on, the note loses its `from`. A note goes
+ *  when its time is back on the medication, after two days, or as the oldest past 100. */
 export function medicationChanges(opened: Medication, mine: Medication, current: Medication | null, deleteField: () => unknown, now = new Date(), zone?: string): Record<string, unknown> {
   if (!current) throw new ChangedElsewhere(`${opened.medicationName || "this medication"} (it was removed)`);
   const changes: Record<string, unknown> = {};
@@ -347,25 +464,69 @@ export function medicationChanges(opened: Medication, mine: Medication, current:
     const keys = (m: Medication) => (m.scheduledTimes || []).map((t) => timeKey(t, zone)).filter(Boolean);
     const mineKeys = keys(mine), known = new Set([...keys(opened), ...keys(current)]);
     const added = mineKeys.filter((k) => !known.has(k)).sort();
-    const fresh = resumed ? mineKeys : added;
-    if (fresh.length) {
-      const storedMap = current.timesAdded || {};
-      const out: Record<string, unknown> = {
-        ...Object.fromEntries(Object.entries(storedMap).filter(([k]) => mineKeys.includes(k))),
-        ...Object.fromEntries(fresh.map((k) => [k, { at: now }])),
-      };
+    const taken = [...new Set(keys(opened).filter((k) => !mineKeys.includes(k)))].sort();
+    const storedMap = current.timesAdded || {};
+    const storedGone = current.timesRemoved && typeof current.timesRemoved === "object" && !Array.isArray(current.timesRemoved) ? current.timesRemoved : {};
+    const today = (d: Date) => d.getTime() <= now.getTime() + SLACK_MS && dayKey(d, zone) === dayKey(now, zone);
+    const momentOf = (k: string) => timeAt(`${k.slice(0, 2)}:${k.slice(2)}`, undefined, now, zone);
+    const fromOf = (k: string, old: Date) => {
+      const was = storedMap[k];
+      return movedFrom(old, was && typeof was === "object" && "at" in was ? was : undefined, now, zone);
+    };
+    type Out = { at: Date | Stamp; from?: Date | Stamp };
+    const out: Record<string, unknown> = Object.fromEntries(Object.entries(storedMap).filter(([k]) => mineKeys.includes(k)));
+    const gone: Record<string, Out> = {};
+    for (const [k, v] of Object.entries(storedGone)) {
+      const note = readStamp(v);
+      if (note && now.getTime() - note.at.getTime() <= STAMP_KEEP_MS) gone[k] = { at: note.at, ...(note.from ? { from: note.from } : {}) };
+    }
+    for (const k of resumed ? mineKeys : added) out[k] = { at: now };
+    if (resumed) for (const k of taken) gone[k] = { at: now };
+    else {
       // Times taken away and others put on in one save are doses moved, paired in clock
-      // order: each new one keeps the old time (review fl59 #20, the app's LateRule.timesAdded)
-      const removed = resumed ? [] : keys(opened).filter((k) => !mineKeys.includes(k)).sort();
-      added.slice(0, removed.length).forEach((k, i) => {
-        const old = timeAt(`${removed[i].slice(0, 2)}:${removed[i].slice(2)}`, undefined, now, zone);
+      // order: each new one keeps the old time (review fl59 #20)
+      added.slice(0, taken.length).forEach((k, i) => {
+        gone[taken[i]] = { at: now };
+        const old = momentOf(taken[i]);
         if (!old) return;
-        const was = storedMap[removed[i]];
-        const from = movedFrom(old, was && typeof was === "object" && "at" in was ? was : undefined, now, zone);
+        const from = fromOf(taken[i], old);
         out[k] = from ? { at: now, from } : { at: now };
       });
-      changes.timesAdded = out;
+      // Added only: takes over a miss noted at a removal earlier today
+      let owed = Object.keys(gone).filter((k) => {
+        const note = gone[k] as { at: Date; from?: Date };
+        return !!note.from && today(note.at) && note.from < note.at && (!mineKeys.includes(k) || added.includes(k));
+      }).sort();
+      let heirs = added.slice(taken.length);
+      for (const k of heirs) if (owed.includes(k)) {
+        out[k] = { at: now, from: gone[k].from };
+        owed = owed.filter((x) => x !== k);
+        heirs = heirs.filter((x) => x !== k);
+      }
+      heirs.slice(0, owed.length).forEach((k, i) => {
+        out[k] = { at: now, from: gone[owed[i]].from };
+        gone[owed[i]] = { at: gone[owed[i]].at };
+      });
+      // Removed only: noted, with the miss it leaves unless a time added earlier today,
+      // after that miss, takes it over
+      for (const k of taken.slice(added.length)) {
+        const old = momentOf(k), from = old ? fromOf(k, old) : undefined;
+        let owes = from && from < now ? from : undefined;
+        if (owes) {
+          const heir = Object.keys(out).filter((x) => {
+            const stamp = readStamp(out[x]);
+            return !added.includes(x) && !!stamp && !stamp.from && today(stamp.at) && stamp.at > owes!;
+          }).sort()[0];
+          if (heir) { out[heir] = { at: (out[heir] as Out).at, from: owes }; owes = undefined; }
+        }
+        gone[k] = owes ? { at: now, from: owes } : { at: now };
+      }
     }
+    for (const k of mineKeys) delete gone[k];
+    const newest = Object.entries(gone).sort(([ka, a], [kb, b]) => (when(b.at)!.getTime() - when(a.at)!.getTime()) || (ka < kb ? 1 : -1)).slice(0, 100);
+    const goneOut = Object.fromEntries(newest);
+    if (!same(out, storedMap)) changes.timesAdded = out;
+    if (!same(goneOut, storedGone)) changes.timesRemoved = goneOut;
   }
   return changes;
 }

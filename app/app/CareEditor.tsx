@@ -7,7 +7,7 @@
 import { useState } from "react";
 import { deleteField, doc, getDoc, setDoc, updateDoc } from "firebase/firestore";
 import { firebase } from "./firebase";
-import { repeatSummary, toDate, type MealRepeat } from "./today";
+import { mealServedOn, repeatSummary, toDate, type MealRepeat } from "./today";
 import {
   ChangedElsewhere, FREQUENCIES, dayKey, feedingChanges, instantIn, listZone, mealMoves, mealsOnClock, medicationChanges, newId, newMedication, timeAt, timeInput, timesPerDay,
   type FeedingInfo, type Meal, type Medication, type Schedule,
@@ -90,13 +90,15 @@ export function FeedingEditor({ petId, schedule, onDone, tz }: { petId: string; 
         const time = old && timeInput(old.time, tz) === r.time ? kept?.time ?? old.time : timeAt(r.time, r.keepDateOf, undefined, zone)!;
         return { id: r.id, time, portion: r.portion.trim(), ...(r.notes.trim() ? { notes: r.notes.trim() } : {}) };
       });
-      const out = feedingChanges(openedOn, { feedingInfo: info, scheduleItems: meals, mealDays }, currentOn, deleteField);
+      const saveAt = new Date();
+      const out = feedingChanges(openedOn, { feedingInfo: info, scheduleItems: meals, mealDays }, currentOn, deleteField, saveAt, zone,
+        (r) => mealServedOn(r, saveAt, tz));
       if (out.create) await setDoc(ref, { ...out.create, timesZoneRead: zone });
       else if (out.update && Object.keys(out.update).length) {
         // Moves read on the clock the times were put on (`zone`, what readers use
         // with timesZoneRead), not the pet's: they differ during a home-zone move (review fl35 #2)
         await updateDoc(ref, "scheduleItems" in out.update
-          ? { ...out.update, timesZoneRead: zone, ...mealMoves(openedOn, meals, currentOn, zone) } : out.update);
+          ? { ...out.update, timesZoneRead: zone, ...mealMoves(openedOn, meals, currentOn, zone, saveAt) } : out.update);
       }
       onDone("Feeding schedule saved.");
     } catch (e) {

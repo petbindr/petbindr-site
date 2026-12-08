@@ -1,6 +1,6 @@
 // Checks for app/app/care.ts (editing feeding times and medications on petbindr.com/app).
 // Run: node scripts/care-test.mts
-import { feedingChanges, mealMoves, mealsOnClock, medicationChanges, newMedication, timeAt, timeInput, timeKey, dayKey, ChangedElsewhere, same, type Schedule } from "../app/app/care.ts";
+import { feedingChanges, mealMoves, mealRemovals, mealsOnClock, medicationChanges, newMedication, timeAt, timeInput, timeKey, dayKey, ChangedElsewhere, same, type Schedule } from "../app/app/care.ts";
 
 let ok = 0, bad = 0;
 const check = (label: string, cond: boolean) => { cond ? ok++ : bad++; console.log(cond ? "ok   " : "WRONG", label); };
@@ -132,7 +132,7 @@ check("a dose moved: the new time stamped, the old stamp dropped, the other kept
   check("one removed, two put on: one is the move, the other added", stampIs(oneMore, "0900", at10, d8) && stampIs(oneMore, "2000", at10));
 }
 mc = medicationChanges(two, { ...two, scheduledTimes: [t8] }, two, del, stopAt);
-check("a time removed only: no stamp written", !!mc.scheduledTimes && !("timesAdded" in mc));
+check("a time removed only: its stamp is dropped (fl60 #16) and the removal noted", !!mc.scheduledTimes && Object.keys(mc.timesAdded as object).join() === "0800" && !!(mc.timesRemoved as Record<string, unknown>)?.["2000"]);
 mc = medicationChanges(med, { ...med, dosage: "6 mg" }, med, del, stopAt);
 check("an edit that leaves the times alone writes no stamp", !("timesAdded" in mc));
 mc = medicationChanges(med, { ...med, isActive: false }, med, del, stopAt);
@@ -238,11 +238,88 @@ check("already moved there elsewhere: no move", Object.keys(mealMoves(base, [mov
   let p = feedingChanges(cur, { ...cur, scheduleItems: [copy(am)] }, cur, del, nowP).update!;
   check("prune: a removed meal's old stamps go with a save of the list", p["mealMoves.gone"] === DEL && p["mealAdded.gone"] === DEL);
   check("prune: listed meals, the meal removed in this save, recent, future, unreadable and odd-id stamps stay",
-    Object.keys(p).sort().join() === "mealAdded.gone,mealMoves.gone,scheduleItems");
+    Object.keys(p).sort().join() === "mealAdded.gone,mealMoves.gone,mealRemoved.pm,scheduleItems");
   p = feedingChanges(cur, { ...cur, feedingInfo: { ...cur!.feedingInfo, foodName: "Other" } }, cur, del, nowP).update!;
   check("prune: not on a save that leaves the list alone", !Object.keys(p).some((k) => k.startsWith("meal")));
   p = feedingChanges(cur, { ...cur, scheduleItems: [copy(am), copy(pm), { id: "gone", time: new Date(2026, 0, 1, 9), portion: "" }] }, cur, del, nowP).update!;
   check("prune: a meal put back in this save keeps its move and is stamped as added now", !("mealMoves.gone" in p) && p["mealAdded.gone"] === nowP);
+}
+
+// Fresh list 61 O1 (review fl60 #11, #16, #17a): a record of removals
+{
+  const D = (h: number, m = 0) => new Date(2026, 11, 8, h, m);
+  const t = (h: number, m = 0) => new Date(2026, 0, 1, h, m);
+  const med1 = { id: "m", petId: "p", medicationName: "Apoquel", dosage: "", frequency: "Daily", scheduledTimes: [t(8)], startDate: t(0), notes: "", isActive: true };
+  type Map = Record<string, { at?: Date; from?: Date }>;
+  const eq = (a: unknown, b: unknown) => same(a, b);
+  // (b) remove 8:00 at 10:00, save, add 8:00 back at 10:05
+  const both = { ...med1, scheduledTimes: [t(8), t(20)] };
+  let c1 = medicationChanges(both, { ...both, scheduledTimes: [t(20)] }, both, del, D(10));
+  check("dose: a missed time removed is noted with the moment it was owed", eq(c1.timesRemoved, { "0800": { at: D(10), from: D(8) } }) && !("timesAdded" in c1));
+  const after = { ...both, scheduledTimes: [t(20)], timesRemoved: c1.timesRemoved as Map };
+  let c2 = medicationChanges(after, { ...after, scheduledTimes: [t(8), t(20)] }, after, del, D(10, 5));
+  check("dose: put back the same day, it keeps the miss (from) and the note goes", eq(c2.timesAdded, { "0800": { at: D(10, 5), from: D(8) } }) && eq(c2.timesRemoved, {}));
+  c2 = medicationChanges(after, { ...after, scheduledTimes: [t(9), t(20)] }, after, del, D(10, 5));
+  check("dose: another time added after the removal takes the miss over, once",
+    eq(c2.timesAdded, { "0900": { at: D(10, 5), from: D(8) } }) && eq(c2.timesRemoved, { "0800": { at: D(10) } }));
+  c2 = medicationChanges(after, { ...after, scheduledTimes: [t(8), t(20)] }, after, del, new Date(2026, 11, 9, 7));
+  check("dose: put back the next day, it is a time added", eq(c2.timesAdded, { "0800": { at: new Date(2026, 11, 9, 7) } }));
+  // (a) add 9:00 at 10:00, save, remove 8:00
+  const withNine = { ...med1, scheduledTimes: [t(8), t(9)], timesAdded: { "0900": { at: D(10) } } };
+  c1 = medicationChanges(withNine, { ...withNine, scheduledTimes: [t(9)] }, withNine, del, D(10, 1));
+  check("dose: a time added after the miss, then the missed time removed: the added one carries it",
+    eq(c1.timesAdded, { "0900": { at: D(10), from: D(8) } }) && eq(c1.timesRemoved, { "0800": { at: D(10, 1) } }));
+  const early = { ...med1, scheduledTimes: [t(8), t(9)], timesAdded: { "0900": { at: D(7) } } };
+  c1 = medicationChanges(early, { ...early, scheduledTimes: [t(9)] }, early, del, D(10));
+  check("dose: a time added before the miss doesn't take it", !("timesAdded" in c1) && eq(c1.timesRemoved, { "0800": { at: D(10), from: D(8) } }));
+  c1 = medicationChanges(both, { ...both, scheduledTimes: [t(8)] }, both, del, D(10));
+  check("dose: a time removed before it is due owes nothing", eq(c1.timesRemoved, { "2000": { at: D(10) } }));
+  const lateAdd = { ...both, timesAdded: { "0800": { at: D(9) }, "2000": { at: new Date(2026, 11, 1) } } };
+  c1 = medicationChanges(lateAdd, { ...lateAdd, scheduledTimes: [t(20)] }, lateAdd, del, D(10));
+  check("dose: a time added after its time, removed: owes nothing; its stamp goes (fl60 #16)",
+    eq(c1.timesRemoved, { "0800": { at: D(10) } }) && eq(c1.timesAdded, { "2000": { at: new Date(2026, 11, 1) } }));
+  const oldNotes = { ...both, timesRemoved: Object.fromEntries([["0700", { at: new Date(2026, 11, 1) }], ...Array.from({ length: 120 }, (_, i) => [`1${String(100 + i)}`, { at: new Date(D(9).getTime() - i * 1000) }])]) as Map };
+  c1 = medicationChanges(oldNotes, { ...oldNotes, scheduledTimes: [t(8)] }, oldNotes, del, D(10));
+  const kept = Object.keys(c1.timesRemoved as object);
+  check("dose: notes older than two days go, and only the 100 newest stay", kept.length === 100 && kept.includes("2000") && !kept.includes("0700"));
+  c1 = medicationChanges(both, { ...both, scheduledTimes: [t(9), t(20)] }, both, del, D(10));
+  check("dose: a move in one save still pairs, the old time noted without a miss", eq(c1.timesAdded, { "0900": { at: D(10), from: D(8) } }) && eq(c1.timesRemoved, { "0800": { at: D(10) } }));
+
+  // Meals
+  const bf = { id: "bf", time: ts(t(8)), portion: "1" }, dn = { id: "dn", time: ts(t(18)), portion: "1" };
+  const sched: Schedule = { feedingInfo: { foodName: "K", defaultPortion: "" }, scheduleItems: [bf, dn], mealAdded: { bf: new Date(2026, 10, 1), dn: new Date(2026, 10, 1) } };
+  let u = feedingChanges(sched, { ...sched, scheduleItems: [copy(dn)] }, sched, del, D(10)).update!;
+  check("meal: a missed meal removed is noted with its time and the moment it was owed", eq(u["mealRemoved.bf"], { at: D(10), time: "08:00", from: D(8) }));
+  const gone: Schedule = { ...sched, scheduleItems: [dn], mealRemoved: { bf: u["mealRemoved.bf"] as never } };
+  const neu = { id: "neu", time: t(8), portion: "1" };
+  u = feedingChanges(gone, { ...gone, scheduleItems: [copy(dn), neu] }, gone, del, D(10, 5)).update!;
+  check("meal: a meal added later that day takes the miss over (a move dated as its adding), once",
+    eq(u["mealMoves.neu"], { at: D(10, 5), time: "08:00", from: D(8) }) && same(u["mealAdded.neu"], D(10, 5)));
+  check("... and the note loses its miss", eq(u["mealRemoved.bf"], { at: D(10), time: "08:00" }));
+  u = feedingChanges(sched, { ...sched, scheduleItems: [copy(dn), neu] }, sched, del, D(10)).update!;
+  check("meal: removed and another added in one save: the same", eq(u["mealMoves.neu"], { at: D(10), time: "08:00", from: D(8) }) && eq(u["mealRemoved.bf"], { at: D(10), time: "08:00" }));
+  const nine = { id: "nine", time: ts(t(9)), portion: "1" };
+  const withMeal: Schedule = { ...sched, scheduleItems: [bf, dn, nine], mealAdded: { ...sched!.mealAdded, nine: D(10) } };
+  u = feedingChanges(withMeal, { ...withMeal, scheduleItems: [copy(dn), copy(nine)] }, withMeal, del, D(10, 1)).update!;
+  check("meal: a meal added after the miss, then the missed one removed: the added one carries it",
+    eq(u["mealMoves.nine"], { at: D(10), time: "09:00", from: D(8) }) && eq(u["mealRemoved.bf"], { at: D(10, 1), time: "08:00" }));
+  u = feedingChanges(sched, { ...sched, scheduleItems: [copy(bf)] }, sched, del, D(10)).update!;
+  check("meal: one removed before its time owes nothing", eq(u["mealRemoved.dn"], { at: D(10), time: "18:00" }));
+  check("meal: not served today owes nothing", !mealRemovals(sched!, { ...sched, scheduleItems: [dn] }, sched!, D(10), undefined, () => false).removed.bf.from);
+  const addedLate: Schedule = { ...sched, mealAdded: { bf: D(9), dn: D(9) } };
+  check("meal: added after its time, removed: owes nothing", !mealRemovals(addedLate!, { ...addedLate, scheduleItems: [dn] }, addedLate!, D(10)).removed.bf.from);
+  const heirSched: Schedule = { ...sched, scheduleItems: [dn, neu], mealAdded: { dn: new Date(2026, 10, 1), neu: D(10, 5) }, mealMoves: { neu: { at: D(10, 5), time: "08:00", from: D(8) } } };
+  check("meal: the meal that took a miss over, removed, still owes it", same(mealRemovals(heirSched!, { ...heirSched, scheduleItems: [dn] }, heirSched!, D(11)).removed.neu.from, D(8)));
+  // Pruning counts from the removal (fl60 #17a)
+  const longAgo = new Date(2026, 10, 1);
+  const pr: Schedule = { ...sched, scheduleItems: [dn], mealAdded: { bf: longAgo, dn: longAgo, older: longAgo }, mealMoves: { bf: { at: longAgo, time: "08:00" } },
+    mealRemoved: { bf: { at: D(10), time: "08:00" }, older: { at: new Date(2026, 11, 5), time: "07:00" } } };
+  u = feedingChanges(pr, { ...pr, scheduleItems: [{ ...dn, portion: "2" }] }, pr, del, D(12)).update!;
+  check("prune: a meal removed this morning keeps its month-old stamps; one removed three days ago loses them, and its note",
+    !("mealAdded.bf" in u) && !("mealMoves.bf" in u) && !("mealRemoved.bf" in u) && u["mealAdded.older"] === DEL && u["mealRemoved.older"] === DEL);
+  const back: Schedule = { ...pr, scheduleItems: [dn, bf] };
+  u = feedingChanges(back, { ...back, scheduleItems: [{ ...dn, portion: "2" }, copy(bf)] }, back, del, D(12)).update!;
+  check("prune: a meal back on the list loses its removal note and keeps its stamps", u["mealRemoved.bf"] === DEL && !("mealAdded.bf" in u));
 }
 
 console.log(`\n${ok} ok, ${bad} wrong`);
