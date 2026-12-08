@@ -109,6 +109,20 @@ check("tel: an extension or #12 before any number dials nothing", telHref("x555-
   && telHref("#12") === "tel:" && telHref("x-12") === "tel:");
 check("tel: other words before the number are still skipped", telHref("Dr. Smith 555-1234") === "tel:5551234" && telHref("555-1234 #2") === "tel:5551234"
   && telHref("859 555 1234 Home") === "tel:8595551234");
+// review fl60 #1-#7: words after a short number are a note unless the prefix is toll-free
+check("tel: an emergency number and a note dials the number only", telHref("911 if dying") === "tel:911" && telHref("999 call now") === "tel:999"
+  && telHref("911 emergency") === "tel:911" && telHref("call 911 or 555-1234") === "tel:911" && telHref("555-123 Mom") === "tel:555123"
+  && telHref("1 call Mom now") === "tel:1" && telHref("(212) PET-CARE") === "tel:212");
+check("tel: toll-free prefixes take spaced vanity letters, also after a +", telHref("888 PET CARE") === "tel:8887382273"
+  && telHref("1 833 PET HELP") === "tel:18337384357" && telHref("+1 (800) PET-CARE") === "tel:+18007382273");
+check("tel: a note's digits after a vanity number aren't dialed", telHref("(800) PET-CARE 24h") === "tel:8007382273"
+  && telHref("(800) PET-CARE or 555-1234") === "tel:8007382273" && telHref("1-800-FLOWERS 24h") === "tel:18003569377");
+check("tel: a number sign is a label before a whole number", telHref("Cell # 555-1234") === "tel:5551234" && telHref("Vet #555-1234") === "tel:5551234"
+  && telHref("Phone #: (555) 123-4567") === "tel:5551234567" && telHref("Apt #4") === "tel:" && telHref("# 2") === "tel:");
+check("tel: an x word that is a label is skipped", telHref("X-ray clinic 555-1234") === "tel:5551234" && telHref("Extension 555-1234") === "tel:"
+  && telHref("Max x 555-1234") === "tel:");
+check("tel: every line break ends the number, as the app", telHref("555-1234\u2028555-9876") === "tel:5551234" && telHref("555-1234\u0085555-9876") === "tel:5551234"
+  && telHref("555-1234\u000b555-9876") === "tel:5551234");
 check("canDial", canDial("555-1234") && !canDial("none") && !canDial("x89") && !canDial(""));
 
 console.log(`\n${ok} ok, ${bad} wrong`);

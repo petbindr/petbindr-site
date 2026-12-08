@@ -211,14 +211,16 @@ export function fitInside(width: number, height: number, maxSide = 1600): { widt
  *  No digits: "". */
 const KEYPAD = "22233344455566677778889999"; // a-z
 const EXT_WORDS = ["x", "ext", "extn", "extension"];
-/** Where the vanity letters starting at `start` end, when the `digits` already typed plus those
- *  letters make exactly 10 digits (11 after a leading 1): words joined by spaces, "-" or ".",
- *  ASCII letters only, stopping at an extension word. null when it isn't certain. */
-function vanityEnd(chars: string[], start: number, digits: number, leadingOne: boolean): number | null {
+/** North American toll-free prefixes, with or without the leading 1 */
+const TOLL_FREE = ["800", "833", "844", "855", "866", "877", "888"].flatMap((p) => [p, "1" + p]);
+/** Where the 7 vanity letters starting at `start` end: words joined by spaces, "-" or ".",
+ *  ASCII letters only, stopping at an extension word and at the word that completes the number
+ *  ("(800) PET-CARE or 555-1234"). null when the words don't make exactly 7. */
+function vanityEnd(chars: string[], start: number): number | null {
   let j = start;
   let letters = 0;
   let end = start;
-  while (j < chars.length) {
+  while (j < chars.length && letters < 7) {
     let k = j;
     while (k < chars.length && /[A-Za-z]/.test(chars[k])) k++;
     if (k === j) break;
@@ -229,8 +231,7 @@ function vanityEnd(chars: string[], start: number, digits: number, leadingOne: b
     while (j < chars.length && " -.".includes(chars[j])) j++;
   }
   if (end < chars.length && /\p{L}/u.test(chars[end])) return null; // a non-ASCII letter follows
-  const total = digits + letters;
-  return letters > 0 && (total === 10 || (total === 11 && leadingOne)) ? end : null;
+  return letters === 7 ? end : null;
 }
 export function phoneDigits(typed: string): string {
   const chars = [...typed];
@@ -240,7 +241,11 @@ export function phoneDigits(typed: string): string {
   let i = 0;
   while (i < chars.length) {
     const ch = chars[i];
-    if (ch >= "0" && ch <= "9") { out += ch; hasDigit = true; i++; continue; }
+    if (ch >= "0" && ch <= "9") {
+      // digits after a vanity number's letters and a space are a note ("(800) PET-CARE 24h")
+      if (hasLetters && i > 0 && /\s/.test(chars[i - 1])) break;
+      out += ch; hasDigit = true; i++; continue;
+    }
     if (ch === "+") { if (out === "") out = "+"; i++; continue; }
     if (/\p{L}/u.test(ch)) {
       let j = i;
@@ -249,15 +254,23 @@ export function phoneDigits(typed: string): string {
       if (!hasDigit) {
         // an extension word with no number before it ("x555-1234", "Dr. X 555-1234") can't be
         // told from a name or a label: nothing is dialed (review fl59 #15)
-        if (EXT_WORDS.includes(word)) return "";
+        // Only when a digit follows it: "X-ray clinic 555-1234" is a label (review fl60 #4)
+        if (EXT_WORDS.includes(word)) {
+          let k = j;
+          while (k < chars.length && " .-:#".includes(chars[k])) k++;
+          if (k < chars.length && chars[k] >= "0" && chars[k] <= "9") return "";
+        }
         out = ""; i = j; continue; // a "+" inside the words before the number
       }
       const joined = /[0-9\-.]/.test(chars[i - 1] ?? " ");
       const count = out.length - (out.startsWith("+") ? 1 : 0);
       if (!joined && !hasLetters && count < 7 && !EXT_WORDS.includes(word)) {
-        // letters after a space or bracket ("(800) PET-CARE"): dialed only when the digits and
-        // the letters make exactly one full number, else nothing
-        const end = out.startsWith("+") ? null : vanityEnd(chars, i, count, out.startsWith("1"));
+        // letters after a space or bracket ("(800) PET-CARE"): a vanity number only after a
+        // toll-free prefix, and only when 7 letters complete it, else nothing. After any other
+        // digits the words are a note and the digits typed are the number: "911 if dying"
+        // dialed 9114339464 and "911 emergency" nothing (review fl60 #1)
+        if (!TOLL_FREE.includes(out.replace(/^\+/, ""))) break;
+        const end = vanityEnd(chars, i);
         if (end === null) return "";
         for (const c of chars.slice(i, end).join("").toLowerCase()) if (c >= "a" && c <= "z") out += KEYPAD[c.charCodeAt(0) - 97];
         hasLetters = true;
@@ -270,9 +283,14 @@ export function phoneDigits(typed: string): string {
       i = j;
       continue;
     }
-    if (!hasDigit && ch === "#") return ""; // "#12" alone: an extension or a number sign
+    if (!hasDigit && ch === "#") {
+      // "#12" alone: an extension or a number sign. Before a whole number it is a label
+      // ("Cell # 555-1234", review fl60 #2)
+      const rest = phoneDigits(chars.slice(i + 1).join(""));
+      return rest.replace(/^\+/, "").length < 7 ? "" : rest;
+    }
     if (hasLetters && ch === "(") break;
-    if (hasDigit && "/,;#|&\n\r".includes(ch)) break;
+    if (hasDigit && "/,;#|&\n\r\u000b\u000c\u0085\u2028\u2029".includes(ch)) break; // every line break the app counts
     i++;
   }
   return hasDigit ? out : "";
