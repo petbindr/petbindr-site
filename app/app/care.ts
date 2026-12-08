@@ -250,7 +250,7 @@ export type Medication = {
 const MED_FIELDS = ["medicationName", "dosage", "frequency", "scheduledTimes", "startDate", "endDate", "notes", "isActive"] as const;
 
 /** A new medication, every field the app expects */
-export function newMedication(petId: string, m: Omit<Medication, "id" | "petId">, id = newId()): Medication & Record<string, unknown> {
+export function newMedication(petId: string, m: Omit<Medication, "id" | "petId">, id = newId(), now = new Date()): Medication & Record<string, unknown> {
   return {
     id, petId,
     medicationName: (m.medicationName || "").trim(), dosage: (m.dosage || "").trim(),
@@ -258,11 +258,15 @@ export function newMedication(petId: string, m: Omit<Medication, "id" | "petId">
     scheduledTimes: m.scheduledTimes || [], startDate: m.startDate || new Date(),
     ...(m.endDate ? { endDate: m.endDate } : {}),
     notes: (m.notes || "").trim(), isActive: m.isActive !== false,
+    // When it was added, as the app saves it (a dose from before then isn't "Overdue" or "Not done")
+    createdAt: now,
   };
 }
 
-/** The fields to write for a medication edited here. Throws ChangedElsewhere. */
-export function medicationChanges(opened: Medication, mine: Medication, current: Medication | null, deleteField: () => unknown): Record<string, unknown> {
+/** The fields to write for a medication edited here. Throws ChangedElsewhere.
+ *  Stop Giving It also saves when (`pausedAt`), as the app does: its Sit Report lists the
+ *  doses up to then; turning it back on clears that (review fl57 #20). */
+export function medicationChanges(opened: Medication, mine: Medication, current: Medication | null, deleteField: () => unknown, now = new Date()): Record<string, unknown> {
   if (!current) throw new ChangedElsewhere(`${opened.medicationName || "this medication"} (it was removed)`);
   const changes: Record<string, unknown> = {};
   for (const k of MED_FIELDS) {
@@ -272,5 +276,7 @@ export function medicationChanges(opened: Medication, mine: Medication, current:
     changes[k] = edited === undefined || edited === null ? (k === "endDate" ? deleteField() : "") : edited;
   }
   if (changes.frequency !== undefined && !FREQUENCIES.includes(changes.frequency as Frequency)) changes.frequency = "Daily";
+  if (changes.isActive === false) changes.pausedAt = now;
+  else if (changes.isActive === true) changes.pausedAt = deleteField();
   return changes;
 }

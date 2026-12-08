@@ -90,6 +90,17 @@ mc = medicationChanges({ ...med, endDate: ts(new Date(2026, 11, 1)) }, { ...med,
 check("clearing the end date deletes it", mc.endDate === DEL);
 mc = medicationChanges(med, { ...med, isActive: false }, med, del);
 check("Stop Giving It sets isActive false", mc.isActive === false);
+const stopAt = new Date(2026, 11, 8, 12);
+mc = medicationChanges(med, { ...med, isActive: false }, med, del, stopAt);
+check("Stop Giving It saves when (pausedAt), as the app does", mc.isActive === false && mc.pausedAt === stopAt && Object.keys(mc).sort().join() === "isActive,pausedAt");
+const stopped = { ...med, isActive: false };
+mc = medicationChanges(stopped, { ...stopped, isActive: true }, stopped, del);
+check("turning it back on clears pausedAt", mc.isActive === true && mc.pausedAt === DEL);
+mc = medicationChanges(med, { ...med, dosage: "5.4 mg" }, med, del);
+check("another edit leaves pausedAt alone", !("pausedAt" in mc));
+mc = medicationChanges(stopped, { ...stopped, isActive: false, notes: "x" }, stopped, del);
+check("an edit of one already stopped doesn't move its pausedAt", !("pausedAt" in mc) && !("isActive" in mc));
+check("a new medication says when it was added (createdAt)", newMedication("rex", { medicationName: "G", scheduledTimes: [] }, "ID2", stopAt).createdAt === stopAt);
 mc = medicationChanges(med, { ...med, frequency: "Hourly" }, med, del);
 check("an unknown frequency is saved as Daily (the app couldn't read it)", mc.frequency === "Daily");
 const nm = newMedication("rex", { medicationName: " Gabapentin ", dosage: "100 mg", frequency: "Twice Daily", scheduledTimes: [new Date()], startDate: new Date(), notes: "" }, "ID1");
