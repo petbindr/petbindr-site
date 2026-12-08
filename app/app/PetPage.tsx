@@ -11,7 +11,7 @@ import { useEffect, useRef, useState } from "react";
 import { collection, doc, onSnapshot } from "firebase/firestore";
 import { getBlob, ref } from "firebase/storage";
 import { asImage } from "./attachments";
-import { telHref } from "./sitter";
+import { telHref, canDial } from "./sitter";
 import { Files } from "./RecordFiles";
 import { petPhotoJpeg, setPetPhoto, requireOnline, uploadErrorMessage } from "./uploads";
 import { firebase } from "./firebase";
@@ -272,7 +272,7 @@ export default function PetPage({ petId, onBack, sitter }: { petId: string; onBa
                   <p className="text-(--slate-gray)" style={{ fontSize: "14px" }}>{label}</p>
                   <p className="font-semibold text-(--charcoal)">{v!.name}{v!.veterinarianName ? `, ${v!.veterinarianName}` : ""}</p>
                   <div className="flex flex-wrap gap-x-4 gap-y-1 mt-1">
-                    {v!.phoneNumber && <a className="underline text-(--bindr-navy)" href={telHref(v!.phoneNumber)}>Call {v!.phoneNumber}</a>}
+                    {v!.phoneNumber && (canDial(v!.phoneNumber) ? <a className="underline text-(--bindr-navy)" href={telHref(v!.phoneNumber)}>Call {v!.phoneNumber}</a> : <span>{v!.phoneNumber}</span>)}
                     {address && <a className="underline text-(--bindr-navy)" target="_blank" rel="noreferrer"
                       href={`https://maps.google.com/?q=${encodeURIComponent(`${v!.name} ${address}`)}`}>Directions</a>}
                   </div>

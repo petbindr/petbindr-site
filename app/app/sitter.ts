@@ -201,20 +201,51 @@ export function fitInside(width: number, height: number, maxSide = 1600): { widt
   return { width: Math.max(1, Math.round(width * scale)), height: Math.max(1, Math.round(height * scale)) };
 }
 
-/** "tel:" link from a typed number */
 /** The first number in typed text: its digits with a leading "+". Port of the app's PhoneDial
  *  (fl57 #12): stops at a letter, "/", ",", ";" or "#" once digits have begun, so
- *  "555-1234 x89" dials 5551234, not 555123489. No digits: "". */
+ *  "555-1234 x89" dials 5551234, not 555123489. A vanity number's letters joined to it
+ *  without a space ("1-800-PET-HELP") dial as on a phone keypad; an extension with no
+ *  number before it ("x89", "ext. 2") dials nothing. No digits: "". */
+const KEYPAD = "22233344455566677778889999"; // a-z
+const EXT_WORDS = ["x", "ext", "extn", "extension"];
 export function phoneDigits(typed: string): string {
+  const chars = [...typed];
   let out = "";
   let hasDigit = false;
-  for (const ch of typed) {
-    if (ch >= "0" && ch <= "9") { out += ch; hasDigit = true; }
-    else if (ch === "+") { if (out === "") out = "+"; }
-    else if (hasDigit && (/\p{L}/u.test(ch) || "/,;#|&\n\r".includes(ch))) break;
-    else if (!hasDigit && /\p{L}/u.test(ch)) out = ""; // a "+" inside the words before the number
+  let i = 0;
+  while (i < chars.length) {
+    const ch = chars[i];
+    if (ch >= "0" && ch <= "9") { out += ch; hasDigit = true; i++; continue; }
+    if (ch === "+") { if (out === "") out = "+"; i++; continue; }
+    if (/\p{L}/u.test(ch)) {
+      let j = i;
+      while (j < chars.length && /\p{L}/u.test(chars[j])) j++;
+      const word = chars.slice(i, j).join("").toLowerCase();
+      if (!hasDigit) {
+        if (EXT_WORDS.includes(word)) {
+          // an extension with no number before it: skip its digits
+          let k = j;
+          while (k < chars.length && (chars[k] === "." || chars[k] === ":" || /\s/.test(chars[k]))) k++;
+          while (k < chars.length && chars[k] >= "0" && chars[k] <= "9") k++;
+          i = k;
+        } else { out = ""; i = j; } // a "+" inside the words before the number
+        continue;
+      }
+      const joined = /[0-9\-.]/.test(chars[i - 1] ?? " ");
+      if (!joined || EXT_WORDS.includes(word) || !/^[a-z]+$/.test(word)) break;
+      for (const c of word) out += KEYPAD[c.charCodeAt(0) - 97];
+      i = j;
+      continue;
+    }
+    if (hasDigit && "/,;#|&\n\r".includes(ch)) break;
+    i++;
   }
   return hasDigit ? out : "";
+}
+
+/** Whether a typed number has anything to dial (else show it as plain text) */
+export function canDial(typed: string): boolean {
+  return phoneDigits(typed) !== "";
 }
 
 /** "tel:" link from a typed number */

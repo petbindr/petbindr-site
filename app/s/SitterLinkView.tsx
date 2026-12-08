@@ -4,7 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { track } from "@vercel/analytics";
 import { loadQueue, shouldAutoRefresh } from "./loadQueue";
 import { glucoseUnitFor, glucoseText, parseGlucose, unitLabel, type GlucoseUnit } from "./glucose";
-import { telHref } from "../app/sitter";
+import { telHref, canDial } from "../app/sitter";
 import { CALL_TIMEOUT_MS, callFunctionAt, isPassingError } from "./callFunction";
 import {
   addPending, clearOutcomeNotes, flushNotes, flushPending, outcomeKey, pendingKey, queuedCheckOffs, readOutcome, readPending,
@@ -403,7 +403,7 @@ function ActiveLink({ data, token, onChanged, onOutcome, pending, onQueued }: {
             {data.endDate ? <>, through <strong>{fmtDay(data.endDate, tz)}</strong></> : null}.
           </p>
         )}
-        {data.ownerPhone && (
+        {data.ownerPhone && canDial(data.ownerPhone) && (
           <a href={telHref(data.ownerPhone)} className="btn-coral" style={{ textDecoration: "none" }}>
             Call {owner}
           </a>
@@ -1098,7 +1098,7 @@ function PetCard({ pet }: { pet: Pet }) {
           <Section title="Microchip">
             <p><strong>{pet.microchip.number}</strong>{pet.microchip.provider ? ` (${pet.microchip.provider})` : ""}</p>
             {pet.microchip.registryPhone && (
-              <p>Registry: <a href={telHref(pet.microchip.registryPhone)} className="text-(--bindr-navy) underline">{pet.microchip.registryPhone}</a></p>
+              <p>Registry: {canDial(pet.microchip.registryPhone) ? <a href={telHref(pet.microchip.registryPhone)} className="text-(--bindr-navy) underline">{pet.microchip.registryPhone}</a> : pet.microchip.registryPhone}</p>
             )}
           </Section>
         )}
@@ -1251,7 +1251,7 @@ function ContactRow({ title, subtitle, phone }: { title: string; subtitle?: stri
         <p className="font-semibold text-(--charcoal)">{title}</p>
         {subtitle && <p className="text-(--slate-gray)" style={{ fontSize: "0.875rem" }}>{subtitle}</p>}
       </div>
-      {phone && (
+      {phone && canDial(phone) && (
         <a
           href={telHref(phone)}
           className="shrink-0 rounded-full px-4 py-2 font-semibold"

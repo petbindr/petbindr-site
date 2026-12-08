@@ -14,7 +14,7 @@ import { ref, uploadBytes, deleteObject } from "firebase/storage";
 import { firebase } from "./firebase";
 import { validZone } from "./today";
 import {
-  datesText, telHref, may, isPending, reportDoc, reportPhotoPath, fitInside, MAX_REPORT_PHOTOS,
+  datesText, telHref, canDial, may, isPending, reportDoc, reportPhotoPath, fitInside, MAX_REPORT_PHOTOS,
   type Client, type Sit, type ReportItem,
 } from "./sitter";
 
@@ -162,7 +162,7 @@ function ClientCard({ client: c, tasks, views, uid, sitterName, reportItems }: {
       )}
 
       <div className="flex flex-wrap gap-2 mt-4">
-        {c.phone && <a className="btn-ghost" style={{ padding: "10px 16px" }} href={telHref(c.phone)}>Call {first}</a>}
+        {c.phone && canDial(c.phone) && <a className="btn-ghost" style={{ padding: "10px 16px" }} href={telHref(c.phone)}>Call {first}</a>}
         {c.live.length > 0 && !reporting && (
           <button className="btn-coral" style={{ padding: "10px 16px" }} onClick={() => setReporting(true)}>Send Visit Report</button>
         )}
@@ -254,7 +254,7 @@ function HomeInfo({ ownerId, ownerFirst, homeShared }: { ownerId: string; ownerF
             {contacts.map((x, i) => (
               <li key={x.id || i}>
                 <p className="text-(--charcoal)">{x.name}{x.relationship ? ` · ${x.relationship}` : ""}</p>
-                {x.phoneNumber && <a className="underline text-(--bindr-navy)" href={telHref(x.phoneNumber)}>Call {x.phoneNumber}</a>}
+                {x.phoneNumber && (canDial(x.phoneNumber) ? <a className="underline text-(--bindr-navy)" href={telHref(x.phoneNumber)}>Call {x.phoneNumber}</a> : <span>{x.phoneNumber}</span>)}
                 {x.notes && <p className="text-(--slate-gray)" style={{ fontSize: "14px" }}>{x.notes}</p>}
               </li>
             ))}

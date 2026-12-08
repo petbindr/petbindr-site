@@ -1,5 +1,5 @@
 // Checks for app/app/sitter.ts (sitter mode on petbindr.com/app). Run: node scripts/sitter-test.mts
-import { toSit, isLive, isUpcoming, isPending, clientsFrom, sitsByPet, may, datesText, doneToday, reportDoc, reportPhotoPath, fitInside, telHref } from "../app/app/sitter.ts";
+import { toSit, isLive, isUpcoming, isPending, clientsFrom, sitsByPet, may, datesText, doneToday, reportDoc, reportPhotoPath, fitInside, telHref, canDial } from "../app/app/sitter.ts";
 
 let ok = 0, bad = 0;
 const check = (label: string, cond: boolean) => { cond ? ok++ : bad++; console.log(cond ? "ok   " : "WRONG", label); };
@@ -93,6 +93,11 @@ check("no petTimeZone: none", toSit(share({}))!.petTimeZone === undefined);
 check("tel takes the first of two numbers split by a bar, an ampersand or a new line",
   telHref("555-1234 | 555-9876") === "tel:5551234" && telHref("555-1234 & 555-9876") === "tel:5551234" && telHref("555-1234\n555-9876") === "tel:5551234");
 check("tel keeps brackets after the first digit in one number", telHref("1 (859) 555-1234") === "tel:18595551234");
+check("tel: a vanity number dials the keypad", telHref("1-800-PET-HELP") === "tel:18007384357" && telHref("1-800-PETS-NOW") === "tel:18007387669" && telHref("800FLOWERS") === "tel:8003569377");
+check("tel: a vanity number then an extension", telHref("1-800-FLOWERS x5") === "tel:18003569377");
+check("tel: an extension alone dials nothing", telHref("x89") === "tel:" && telHref("ext. 2") === "tel:" && telHref("Ext 22") === "tel:");
+check("tel: letters after a space still end the number", telHref("555-1234 or 555-9876") === "tel:5551234" && telHref("555-1234x89") === "tel:5551234");
+check("canDial", canDial("555-1234") && !canDial("none") && !canDial("x89") && !canDial(""));
 
 console.log(`\n${ok} ok, ${bad} wrong`);
 process.exit(bad ? 1 : 0);
