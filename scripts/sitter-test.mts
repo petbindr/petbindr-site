@@ -77,6 +77,11 @@ check("photo path under the first pet", reportPhotoPath("rex", "r1", 0) === "vis
 check("photo fits 1600", fitInside(4032, 3024).width === 1600 && fitInside(4032, 3024).height === 1200);
 check("small photo kept", fitInside(800, 600).width === 800);
 check("tel link", telHref("(555) 010-0100") === "tel:5550100100");
+check("tel keeps a leading +", telHref("+1 555 010 0100") === "tel:+15550100100");
+check("tel stops at an extension", telHref("555-1234 x89") === "tel:5551234" && telHref("555-1234 ext. 2") === "tel:5551234");
+check("tel takes the first of two numbers", telHref("555-1234 / 555-9876") === "tel:5551234" && telHref("555-1234, 555-9876") === "tel:5551234");
+check("tel skips words before the number", telHref("Mom: 555-1234") === "tel:5551234");
+check("tel with no digits has none", telHref("none") === "tel:");
 
 // A pending invite carries the pet's zone (petTimeZone): its days are read there
 const invite = toSit(share({ status: "pending", petTimeZone: "America/Los_Angeles",

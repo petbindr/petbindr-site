@@ -202,6 +202,22 @@ export function fitInside(width: number, height: number, maxSide = 1600): { widt
 }
 
 /** "tel:" link from a typed number */
+/** The first number in typed text: its digits with a leading "+". Port of the app's PhoneDial
+ *  (fl57 #12): stops at a letter, "/", ",", ";" or "#" once digits have begun, so
+ *  "555-1234 x89" dials 5551234, not 555123489. No digits: "". */
+export function phoneDigits(typed: string): string {
+  let out = "";
+  let hasDigit = false;
+  for (const ch of typed) {
+    if (ch >= "0" && ch <= "9") { out += ch; hasDigit = true; }
+    else if (ch === "+") { if (out === "") out = "+"; }
+    else if (hasDigit && (/\p{L}/u.test(ch) || "/,;#".includes(ch))) break;
+    else if (!hasDigit && /\p{L}/u.test(ch)) out = ""; // a "+" inside the words before the number
+  }
+  return hasDigit ? out : "";
+}
+
+/** "tel:" link from a typed number */
 export function telHref(phone: string): string {
-  return `tel:${phone.replace(/[^0-9+]/g, "")}`;
+  return `tel:${phoneDigits(phone)}`;
 }

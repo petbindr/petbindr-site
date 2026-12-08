@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { track } from "@vercel/analytics";
 import { loadQueue, shouldAutoRefresh } from "./loadQueue";
 import { glucoseUnitFor, glucoseText, parseGlucose, unitLabel, type GlucoseUnit } from "./glucose";
+import { telHref } from "../app/sitter";
 import { CALL_TIMEOUT_MS, callFunctionAt, isPassingError } from "./callFunction";
 import {
   addPending, clearOutcomeNotes, flushNotes, flushPending, outcomeKey, pendingKey, queuedCheckOffs, readOutcome, readPending,
@@ -113,7 +114,6 @@ async function sendCheckOff(link: string, p: PendingCheckOff) {
 }
 
 const firstName = (name: string | null | undefined) => (name || "").trim().split(/\s+/)[0] || "the owner";
-const telHref = (phone: string) => `tel:${phone.replace(/[^0-9+]/g, "")}`;
 
 function fmtTime(iso: string, timeZone: string) {
   return new Intl.DateTimeFormat("en-US", { timeZone, hour: "numeric", minute: "2-digit" }).format(new Date(iso));
