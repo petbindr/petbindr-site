@@ -252,7 +252,11 @@ export type Medication = {
   id: string; petId?: string; medicationName?: string; dosage?: string; frequency?: string;
   scheduledTimes?: (Stamp | Date)[]; startDate?: Stamp | Date; endDate?: Stamp | Date | null; notes?: string; isActive?: boolean;
   timesZone?: string; // the zone the stored times are on (set by the server)
+  timesAdded?: Record<string, Stamp | Date>; // when each dose time was put on it, by `timeKey`
 };
+/** The key of a dose time in a medication's `timesAdded` (the app's LateRule.timeKey):
+ *  its clock time on the clock the times are listed on, "0800" */
+export const timeKey = (t: Stamp | Date | undefined, zone?: string): string => timeInput(t, zone).replace(":", "");
 const MED_FIELDS = ["medicationName", "dosage", "frequency", "scheduledTimes", "startDate", "endDate", "notes", "isActive"] as const;
 
 /** A new medication, every field the app expects */
@@ -271,8 +275,12 @@ export function newMedication(petId: string, m: Omit<Medication, "id" | "petId">
 
 /** The fields to write for a medication edited here. Throws ChangedElsewhere.
  *  Stop Giving It also saves when (`pausedAt`), as the app does: its Sit Report lists the
- *  doses up to then; turning it back on clears that (review fl57 #20). */
-export function medicationChanges(opened: Medication, mine: Medication, current: Medication | null, deleteField: () => unknown, now = new Date()): Record<string, unknown> {
+ *  doses up to then; turning it back on clears that (review fl57 #20).
+ *  A save that adds a time or moves a dose, or turns it back on, says when each such
+ *  time was put on it (`timesAdded`, as the app does; `zone`: the clock the times are
+ *  listed on): the app doesn't call a dose Overdue that was set up after its time
+ *  that day (review fl58 #15). Stamps of times no longer on it are dropped. */
+export function medicationChanges(opened: Medication, mine: Medication, current: Medication | null, deleteField: () => unknown, now = new Date(), zone?: string): Record<string, unknown> {
   if (!current) throw new ChangedElsewhere(`${opened.medicationName || "this medication"} (it was removed)`);
   const changes: Record<string, unknown> = {};
   for (const k of MED_FIELDS) {
@@ -284,5 +292,17 @@ export function medicationChanges(opened: Medication, mine: Medication, current:
   if (changes.frequency !== undefined && !FREQUENCIES.includes(changes.frequency as Frequency)) changes.frequency = "Daily";
   if (changes.isActive === false) changes.pausedAt = now;
   else if (changes.isActive === true) changes.pausedAt = deleteField();
+  const resumed = changes.isActive === true;
+  if (resumed || Array.isArray(changes.scheduledTimes)) {
+    const keys = (m: Medication) => (m.scheduledTimes || []).map((t) => timeKey(t, zone)).filter(Boolean);
+    const mineKeys = keys(mine), known = new Set([...keys(opened), ...keys(current)]);
+    const fresh = resumed ? mineKeys : mineKeys.filter((k) => !known.has(k));
+    if (fresh.length) {
+      changes.timesAdded = {
+        ...Object.fromEntries(Object.entries(current.timesAdded || {}).filter(([k]) => mineKeys.includes(k))),
+        ...Object.fromEntries(fresh.map((k) => [k, now])),
+      };
+    }
+  }
   return changes;
 }

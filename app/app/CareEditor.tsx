@@ -247,7 +247,7 @@ export function MedicationEditor({ petId, med, onDone, tz }: { petId: string; me
         await setDoc(doc(db, `pets/${petId}/medicationSchedules/${m.id}`), { ...m, timesZoneRead: zone });
         onDone(`${m.medicationName} added.`);
       } else {
-        const changes = medicationChanges(opened, { ...mine, id: opened.id }, current, deleteField);
+        const changes = medicationChanges(opened, { ...mine, id: opened.id }, current, deleteField, new Date(), zone);
         if ("scheduledTimes" in changes) changes.timesZoneRead = zone;
         if (Object.keys(changes).length) await updateDoc(ref!, changes);
         onDone(stop ? `${mine.medicationName} stopped.` : `${mine.medicationName} saved.`);

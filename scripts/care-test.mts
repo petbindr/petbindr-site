@@ -1,6 +1,6 @@
 // Checks for app/app/care.ts (editing feeding times and medications on petbindr.com/app).
 // Run: node scripts/care-test.mts
-import { feedingChanges, mealMoves, mealsOnClock, medicationChanges, newMedication, timeAt, timeInput, dayKey, ChangedElsewhere, same, type Schedule } from "../app/app/care.ts";
+import { feedingChanges, mealMoves, mealsOnClock, medicationChanges, newMedication, timeAt, timeInput, timeKey, dayKey, ChangedElsewhere, same, type Schedule } from "../app/app/care.ts";
 
 let ok = 0, bad = 0;
 const check = (label: string, cond: boolean) => { cond ? ok++ : bad++; console.log(cond ? "ok   " : "WRONG", label); };
@@ -94,8 +94,24 @@ const stopAt = new Date(2026, 11, 8, 12);
 mc = medicationChanges(med, { ...med, isActive: false }, med, del, stopAt);
 check("Stop Giving It saves when (pausedAt), as the app does", mc.isActive === false && mc.pausedAt === stopAt && Object.keys(mc).sort().join() === "isActive,pausedAt");
 const stopped = { ...med, isActive: false };
-mc = medicationChanges(stopped, { ...stopped, isActive: true }, stopped, del);
+mc = medicationChanges(stopped, { ...stopped, isActive: true }, stopped, del, stopAt);
 check("turning it back on clears pausedAt", mc.isActive === true && mc.pausedAt === DEL);
+// When each time was put on it (`timesAdded`, review fl58 #15), as the app's LateRule
+check("turning it back on stamps every time (timesAdded)", same(mc.timesAdded, { "0800": stopAt }) && Object.keys(mc).sort().join() === "isActive,pausedAt,timesAdded");
+const t8 = med.scheduledTimes[0], t14 = new Date(2026, 0, 1, 14), t20 = new Date(2026, 0, 1, 20), t9 = new Date(2026, 0, 1, 9);
+check("time key is the clock time", timeKey(t8) === "0800" && timeKey(t14) === "1400" && timeKey(undefined) === "");
+mc = medicationChanges(med, { ...med, scheduledTimes: [t8, t14] }, med, del, stopAt);
+check("a time added: only it is stamped", same(mc.timesAdded, { "1400": stopAt }));
+const two = { ...med, scheduledTimes: [t8, t20], timesAdded: { "0800": ts(new Date(2026, 0, 2)), "2000": ts(new Date(2026, 0, 3)) } };
+mc = medicationChanges(two, { ...two, scheduledTimes: [t9, t20] }, two, del, stopAt);
+check("a dose moved: the new time stamped, the old stamp dropped, the other kept",
+  Object.keys(mc.timesAdded as object).sort().join() === "0900,2000" && (mc.timesAdded as Record<string, unknown>)["0900"] === stopAt && (mc.timesAdded as Record<string, unknown>)["2000"] === two.timesAdded["2000"]);
+mc = medicationChanges(two, { ...two, scheduledTimes: [t8] }, two, del, stopAt);
+check("a time removed only: no stamp written", !!mc.scheduledTimes && !("timesAdded" in mc));
+mc = medicationChanges(med, { ...med, dosage: "6 mg" }, med, del, stopAt);
+check("an edit that leaves the times alone writes no stamp", !("timesAdded" in mc));
+mc = medicationChanges(med, { ...med, isActive: false }, med, del, stopAt);
+check("Stop Giving It writes no time stamp", !("timesAdded" in mc));
 mc = medicationChanges(med, { ...med, dosage: "5.4 mg" }, med, del);
 check("another edit leaves pausedAt alone", !("pausedAt" in mc));
 mc = medicationChanges(stopped, { ...stopped, isActive: false, notes: "x" }, stopped, del);
