@@ -211,6 +211,27 @@ export function fitInside(width: number, height: number, maxSide = 1600): { widt
  *  No digits: "". */
 const KEYPAD = "22233344455566677778889999"; // a-z
 const EXT_WORDS = ["x", "ext", "extn", "extension"];
+/** Where the vanity letters starting at `start` end, when the `digits` already typed plus those
+ *  letters make exactly 10 digits (11 after a leading 1): words joined by spaces, "-" or ".",
+ *  ASCII letters only, stopping at an extension word. null when it isn't certain. */
+function vanityEnd(chars: string[], start: number, digits: number, leadingOne: boolean): number | null {
+  let j = start;
+  let letters = 0;
+  let end = start;
+  while (j < chars.length) {
+    let k = j;
+    while (k < chars.length && /[A-Za-z]/.test(chars[k])) k++;
+    if (k === j) break;
+    if (EXT_WORDS.includes(chars.slice(j, k).join("").toLowerCase())) break;
+    letters += k - j;
+    end = k;
+    j = k;
+    while (j < chars.length && " -.".includes(chars[j])) j++;
+  }
+  if (end < chars.length && /\p{L}/u.test(chars[end])) return null; // a non-ASCII letter follows
+  const total = digits + letters;
+  return letters > 0 && (total === 10 || (total === 11 && leadingOne)) ? end : null;
+}
 export function phoneDigits(typed: string): string {
   const chars = [...typed];
   let out = "";
@@ -226,23 +247,30 @@ export function phoneDigits(typed: string): string {
       while (j < chars.length && /\p{L}/u.test(chars[j])) j++;
       const word = chars.slice(i, j).join("").toLowerCase();
       if (!hasDigit) {
-        if (EXT_WORDS.includes(word)) {
-          // an extension with no number before it: skip its digits
-          let k = j;
-          while (k < chars.length && (chars[k] === "." || chars[k] === ":" || /\s/.test(chars[k]))) k++;
-          while (k < chars.length && chars[k] >= "0" && chars[k] <= "9") k++;
-          i = k;
-        } else { out = ""; i = j; } // a "+" inside the words before the number
-        continue;
+        // an extension word with no number before it ("x555-1234", "Dr. X 555-1234") can't be
+        // told from a name or a label: nothing is dialed (review fl59 #15)
+        if (EXT_WORDS.includes(word)) return "";
+        out = ""; i = j; continue; // a "+" inside the words before the number
       }
       const joined = /[0-9\-.]/.test(chars[i - 1] ?? " ");
       const count = out.length - (out.startsWith("+") ? 1 : 0);
+      if (!joined && !hasLetters && count < 7 && !EXT_WORDS.includes(word)) {
+        // letters after a space or bracket ("(800) PET-CARE"): dialed only when the digits and
+        // the letters make exactly one full number, else nothing
+        const end = out.startsWith("+") ? null : vanityEnd(chars, i, count, out.startsWith("1"));
+        if (end === null) return "";
+        for (const c of chars.slice(i, end).join("").toLowerCase()) if (c >= "a" && c <= "z") out += KEYPAD[c.charCodeAt(0) - 97];
+        hasLetters = true;
+        i = end;
+        continue;
+      }
       if (!joined || EXT_WORDS.includes(word) || count >= (hasLetters ? 10 : 7) || !/^[a-z]+$/.test(word)) break;
       for (const c of word) out += KEYPAD[c.charCodeAt(0) - 97];
       hasLetters = true;
       i = j;
       continue;
     }
+    if (!hasDigit && ch === "#") return ""; // "#12" alone: an extension or a number sign
     if (hasLetters && ch === "(") break;
     if (hasDigit && "/,;#|&\n\r".includes(ch)) break;
     i++;

@@ -101,6 +101,14 @@ check("tel: a word after a whole number isn't dialed (review fl59 #3)", telHref(
   && telHref("859-555-1234-HOME") === "tel:8595551234" && telHref("1-800-FLOWERS.com") === "tel:18003569377" && telHref("+44 20 7946 0958-Desk") === "tel:+442079460958");
 check("tel: a vanity number with its digits in brackets dials once", telHref("800-PETCARE(738-2273)") === "tel:8007382273" && telHref("1-800-PET-CARE (738-2273)") === "tel:18007382273");
 check("tel: short and three-word vanity numbers", telHref("555-HOME") === "tel:5554663" && telHref("1-800-GO-FEDEX") === "tel:18004633339");
+// review fl59 #15 (fl60 item 2): ambiguous text is not dialed; a certain reading still is
+check("tel: a vanity number after a bracket or spaces dials", telHref("(800) PET-CARE") === "tel:8007382273" && telHref("800 PET CARE") === "tel:8007382273"
+  && telHref("1 (800) PET-HELP") === "tel:18007384357" && telHref("(800) PET-CARE x5") === "tel:8007382273");
+check("tel: letters that don't make a full number dial nothing", telHref("(800) PET-CAREE") === "tel:" && telHref("(800) PET") === "tel:");
+check("tel: an extension or #12 before any number dials nothing", telHref("x555-1234") === "tel:" && telHref("Dr. X 555-1234") === "tel:"
+  && telHref("#12") === "tel:" && telHref("x-12") === "tel:");
+check("tel: other words before the number are still skipped", telHref("Dr. Smith 555-1234") === "tel:5551234" && telHref("555-1234 #2") === "tel:5551234"
+  && telHref("859 555 1234 Home") === "tel:8595551234");
 check("canDial", canDial("555-1234") && !canDial("none") && !canDial("x89") && !canDial(""));
 
 console.log(`\n${ok} ok, ${bad} wrong`);
