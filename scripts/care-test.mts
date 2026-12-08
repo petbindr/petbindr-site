@@ -96,16 +96,41 @@ check("Stop Giving It saves when (pausedAt), as the app does", mc.isActive === f
 const stopped = { ...med, isActive: false };
 mc = medicationChanges(stopped, { ...stopped, isActive: true }, stopped, del, stopAt);
 check("turning it back on clears pausedAt", mc.isActive === true && mc.pausedAt === DEL);
-// When each time was put on it (`timesAdded`, review fl58 #15), as the app's LateRule
-check("turning it back on stamps every time (timesAdded)", same(mc.timesAdded, { "0800": stopAt }) && Object.keys(mc).sort().join() === "isActive,pausedAt,timesAdded");
+// When each time was put on it (`timesAdded`, review fl58 #15), as the app's LateRule:
+// { at, from? }, `from` the old time of a moved dose on the day of the move (review fl59 #20)
+type TS = { at?: Date; from?: Date };
+const stampIs = (map: unknown, key: string, at: Date, from?: Date) => {
+  const v = (map as Record<string, TS>)?.[key];
+  return !!v && v.at === at && (from ? v.from?.getTime() === from.getTime() : !("from" in v));
+};
+check("turning it back on stamps every time (timesAdded)", stampIs(mc.timesAdded, "0800", stopAt) && Object.keys(mc).sort().join() === "isActive,pausedAt,timesAdded");
 const t8 = med.scheduledTimes[0], t14 = new Date(2026, 0, 1, 14), t20 = new Date(2026, 0, 1, 20), t9 = new Date(2026, 0, 1, 9);
 check("time key is the clock time", timeKey(t8) === "0800" && timeKey(t14) === "1400" && timeKey(undefined) === "");
 mc = medicationChanges(med, { ...med, scheduledTimes: [t8, t14] }, med, del, stopAt);
-check("a time added: only it is stamped", same(mc.timesAdded, { "1400": stopAt }));
+check("a time added: only it is stamped, with no old time", Object.keys(mc.timesAdded as object).join() === "1400" && stampIs(mc.timesAdded, "1400", stopAt));
 const two = { ...med, scheduledTimes: [t8, t20], timesAdded: { "0800": ts(new Date(2026, 0, 2)), "2000": ts(new Date(2026, 0, 3)) } };
 mc = medicationChanges(two, { ...two, scheduledTimes: [t9, t20] }, two, del, stopAt);
 check("a dose moved: the new time stamped, the old stamp dropped, the other kept",
-  Object.keys(mc.timesAdded as object).sort().join() === "0900,2000" && (mc.timesAdded as Record<string, unknown>)["0900"] === stopAt && (mc.timesAdded as Record<string, unknown>)["2000"] === two.timesAdded["2000"]);
+  Object.keys(mc.timesAdded as object).sort().join() === "0900,2000" && stampIs(mc.timesAdded, "0900", stopAt, new Date(2026, 11, 8, 8)) && (mc.timesAdded as Record<string, unknown>)["2000"] === two.timesAdded["2000"]);
+{
+  // 8:00 not given, moved at 10:00 to 2:00 PM and back: the first old time stands
+  const at10 = new Date(2026, 11, 8, 10), at1005 = new Date(2026, 11, 8, 10, 5), d8 = new Date(2026, 11, 8, 8);
+  const away = medicationChanges(med, { ...med, scheduledTimes: [t14] }, med, del, at10).timesAdded as Record<string, TS>;
+  check("moved after missed keeps the old time", stampIs(away, "1400", at10, d8));
+  const there = { ...med, scheduledTimes: [t14], timesAdded: away };
+  const back = medicationChanges(there, { ...there, scheduledTimes: [t8] }, there, del, at1005).timesAdded;
+  check("... moved back the same day: still from the missed 8:00", stampIs(back, "0800", at1005, d8));
+  const next = new Date(2026, 11, 9, 15);
+  check("... the next day a move starts over", stampIs(medicationChanges(there, { ...there, scheduledTimes: [t9] }, there, del, next).timesAdded, "0900", next, new Date(2026, 11, 9, 14)));
+  const addedLate = { ...med, timesAdded: { "0800": { at: at10 } } };
+  check("a time added after its time, then moved: reads as added", stampIs(medicationChanges(addedLate, { ...addedLate, scheduledTimes: [t9] }, addedLate, del, at1005).timesAdded, "0900", at1005));
+  const bare = { ...med, timesAdded: { "0800": ts(at10) } };
+  check("a bare stamp (list 59's shape) says nothing: the move keeps the time it had", stampIs(medicationChanges(bare, { ...bare, scheduledTimes: [t9] }, bare, del, at1005).timesAdded, "0900", at1005, d8));
+  const twoMoved = medicationChanges(two, { ...two, scheduledTimes: [t9, new Date(2026, 0, 1, 21)] }, two, del, at10).timesAdded;
+  check("two doses moved: paired in clock order", stampIs(twoMoved, "0900", at10, d8) && stampIs(twoMoved, "2100", at10, new Date(2026, 11, 8, 20)));
+  const oneMore = medicationChanges(med, { ...med, scheduledTimes: [t9, t20] }, med, del, at10).timesAdded;
+  check("one removed, two put on: one is the move, the other added", stampIs(oneMore, "0900", at10, d8) && stampIs(oneMore, "2000", at10));
+}
 mc = medicationChanges(two, { ...two, scheduledTimes: [t8] }, two, del, stopAt);
 check("a time removed only: no stamp written", !!mc.scheduledTimes && !("timesAdded" in mc));
 mc = medicationChanges(med, { ...med, dosage: "6 mg" }, med, del, stopAt);
@@ -144,6 +169,17 @@ const NOW = new Date(2026, 11, 3, 9);
 const movedAm = { ...am, time: new Date(2026, 0, 1, 8, 0) };
 const mv = mealMoves(base, [movedAm, copy(pm)], base, undefined, NOW);
 check("moved breakfast: a move to 08:00", Object.keys(mv).join() === "mealMoves.am" && mv["mealMoves.am"].time === "08:00" && mv["mealMoves.am"].at === NOW);
+{
+  const fromAm = timeAt(timeInput(am.time), undefined, NOW)!;
+  check("... with the old time today (from)", mv["mealMoves.am"].from.getTime() === fromAm.getTime());
+  const thereNow = { ...base, scheduleItems: [movedAm, pm], mealMoves: { am: mv["mealMoves.am"] } };
+  const later = new Date(NOW.getTime() + 300_000);
+  const backMv = mealMoves(thereNow, [copy(am), copy(pm)], thereNow, undefined, later)["mealMoves.am"];
+  const missedFirst = fromAm < NOW;
+  check("moved back the same day: the first old time stands when it had been missed", backMv.from.getTime() === (missedFirst ? fromAm.getTime() : timeAt("08:00", undefined, later)!.getTime()));
+  const old59 = { ...thereNow, mealMoves: { am: { at: NOW, time: "08:00" } } };
+  check("back from a move saved without from: from the time it had", mealMoves(old59, [copy(am), copy(pm)], old59, undefined, later)["mealMoves.am"].from.getTime() === timeAt("08:00", undefined, later)!.getTime());
+}
 check("nothing moved: no move", Object.keys(mealMoves(base, [copy(am), copy(pm)], base, undefined, NOW)).length === 0);
 check("a new meal isn't a move", Object.keys(mealMoves(base, [{ id: "new", time: new Date(2026, 0, 1, 12) }], base, undefined, NOW)).length === 0);
 check("already moved there elsewhere: no move", Object.keys(mealMoves(base, [movedAm], { ...base, scheduleItems: [movedAm, pm] }, undefined, NOW)).length === 0);

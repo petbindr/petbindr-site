@@ -19,7 +19,11 @@ function toDate(v: Stamp): Date | null {
 
 export type Meal = { id: string; time?: Stamp | Date; portion?: string; notes?: string; timesZoneRead?: string };
 export type FeedingInfo = { foodName?: string; defaultPortion?: string; specialBowl?: string; feedingLocation?: string; specialInstructions?: string };
-export type Schedule = { feedingInfo?: FeedingInfo; scheduleItems?: Meal[]; mealDays?: Record<string, MealRepeat>; timesZone?: string; timesZoneRead?: string } | null;
+/** When a time was put where it is (`at`) and, for a move, the time it had before as a
+ *  moment on the day of the move (`from`; the app's LateRule.TimeStamp) */
+export type TimeStamp = { at?: Stamp | Date; from?: Stamp | Date };
+export type Schedule = { feedingInfo?: FeedingInfo; scheduleItems?: Meal[]; mealDays?: Record<string, MealRepeat>;
+  mealMoves?: Record<string, TimeStamp & { time?: string }>; timesZone?: string; timesZoneRead?: string } | null;
 
 /** Something changed here and elsewhere since the editor opened */
 export class ChangedElsewhere extends Error {
@@ -85,16 +89,33 @@ export function instantIn(y: number, m: number, d: number, h: number, mi: number
  * dated `now`. A check-off made after it on a copy that hadn't seen the move still
  * counts (today.ts logIsForMeal). Added and removed meals aren't moves.
  */
-export function mealMoves(opened: Schedule, mine: Meal[], current: Schedule, tz?: string, now = new Date()): Record<string, { at: Date; time: string }> {
-  const out: Record<string, { at: Date; time: string }> = {};
+export function mealMoves(opened: Schedule, mine: Meal[], current: Schedule, tz?: string, now = new Date()): Record<string, { at: Date; time: string; from: Date }> {
+  const out: Record<string, { at: Date; time: string; from: Date }> = {};
   for (const m of mine) {
     const before = opened?.scheduleItems?.find((o) => o.id === m.id);
     const stored = current?.scheduleItems?.find((c) => c.id === m.id);
     if (!before || !stored) continue;
-    const time = timeInput(m.time, tz);
-    if (time && time !== timeInput(before.time, tz) && time !== timeInput(stored.time, tz)) out[`mealMoves.${m.id}`] = { at: now, time };
+    const time = timeInput(m.time, tz), was = timeInput(stored.time, tz);
+    if (!time || time === timeInput(before.time, tz) || time === was) continue;
+    // The old time today (`from`): a meal already missed when it is moved stays missed
+    // that day in the app (review fl59 #20). A move saved without it reads as from
+    // the time the meal had (can't tell, so it can be late).
+    const old = timeAt(was, undefined, now, tz) || now;
+    const last = current?.mealMoves?.[m.id];
+    out[`mealMoves.${m.id}`] = { at: now, time, from: movedFrom(old, last?.time === was ? { at: last.at, from: last.from ?? old } : undefined, now, tz) || old };
   }
   return out;
+}
+
+/** The `from` of a move made `now` away from a time that was at `old` today (the app's
+ *  LateRule.movedFrom). `stored`: the stamp that old time had. Moved again the same day,
+ *  the first answer stands: "moved away and back" stays missed, and a time put there
+ *  after it had passed (added: no `from`; or moved in advance) stays excused. */
+export function movedFrom(old: Date, stored: TimeStamp | undefined, now: Date, tz?: string): Date | undefined {
+  const at = toDate(stored?.at as Stamp), first = toDate(stored?.from as Stamp) || undefined;
+  if (!at || dayKey(at, tz) !== dayKey(now, tz) || at.getTime() > now.getTime() + 120_000) return old;
+  if (first && first < at) return first;
+  return old < at ? first : old;
 }
 
 export function timeInput(t: Stamp | Date | undefined, tz?: string): string {
@@ -252,7 +273,9 @@ export type Medication = {
   id: string; petId?: string; medicationName?: string; dosage?: string; frequency?: string;
   scheduledTimes?: (Stamp | Date)[]; startDate?: Stamp | Date; endDate?: Stamp | Date | null; notes?: string; isActive?: boolean;
   timesZone?: string; // the zone the stored times are on (set by the server)
-  timesAdded?: Record<string, Stamp | Date>; // when each dose time was put on it, by `timeKey`
+  // when each dose time was put on it, by `timeKey`: { at, from? } (`from`: the old time of a
+  // moved dose). A bare time is list 59's shape: the app doesn't read it (it can't say whether it was a move).
+  timesAdded?: Record<string, Stamp | Date | TimeStamp>;
 };
 /** The key of a dose time in a medication's `timesAdded` (the app's LateRule.timeKey):
  *  its clock time on the clock the times are listed on, "0800" */
@@ -279,7 +302,8 @@ export function newMedication(petId: string, m: Omit<Medication, "id" | "petId">
  *  A save that adds a time or moves a dose, or turns it back on, says when each such
  *  time was put on it (`timesAdded`, as the app does; `zone`: the clock the times are
  *  listed on): the app doesn't call a dose Overdue that was set up after its time
- *  that day (review fl58 #15). Stamps of times no longer on it are dropped. */
+ *  that day (review fl58 #15); a moved dose keeps its old time (`from`), so one already
+ *  missed stays missed (review fl59 #20). Stamps of times no longer on it are dropped. */
 export function medicationChanges(opened: Medication, mine: Medication, current: Medication | null, deleteField: () => unknown, now = new Date(), zone?: string): Record<string, unknown> {
   if (!current) throw new ChangedElsewhere(`${opened.medicationName || "this medication"} (it was removed)`);
   const changes: Record<string, unknown> = {};
@@ -296,12 +320,25 @@ export function medicationChanges(opened: Medication, mine: Medication, current:
   if (resumed || Array.isArray(changes.scheduledTimes)) {
     const keys = (m: Medication) => (m.scheduledTimes || []).map((t) => timeKey(t, zone)).filter(Boolean);
     const mineKeys = keys(mine), known = new Set([...keys(opened), ...keys(current)]);
-    const fresh = resumed ? mineKeys : mineKeys.filter((k) => !known.has(k));
+    const added = mineKeys.filter((k) => !known.has(k)).sort();
+    const fresh = resumed ? mineKeys : added;
     if (fresh.length) {
-      changes.timesAdded = {
-        ...Object.fromEntries(Object.entries(current.timesAdded || {}).filter(([k]) => mineKeys.includes(k))),
-        ...Object.fromEntries(fresh.map((k) => [k, now])),
+      const storedMap = current.timesAdded || {};
+      const out: Record<string, unknown> = {
+        ...Object.fromEntries(Object.entries(storedMap).filter(([k]) => mineKeys.includes(k))),
+        ...Object.fromEntries(fresh.map((k) => [k, { at: now }])),
       };
+      // Times taken away and others put on in one save are doses moved, paired in clock
+      // order: each new one keeps the old time (review fl59 #20, the app's LateRule.timesAdded)
+      const removed = resumed ? [] : keys(opened).filter((k) => !mineKeys.includes(k)).sort();
+      added.slice(0, removed.length).forEach((k, i) => {
+        const old = timeAt(`${removed[i].slice(0, 2)}:${removed[i].slice(2)}`, undefined, now, zone);
+        if (!old) return;
+        const was = storedMap[removed[i]];
+        const from = movedFrom(old, was && typeof was === "object" && "at" in was ? was : undefined, now, zone);
+        out[k] = from ? { at: now, from } : { at: now };
+      });
+      changes.timesAdded = out;
     }
   }
   return changes;
