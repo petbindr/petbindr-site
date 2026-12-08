@@ -141,6 +141,15 @@ dials("tel: numbered labels and opening hours", [["Line 2: 555-1234", "5551234"]
   ["open 9:00-5:00 555-1234", "5551234"], ["Mon-Fri 8:30-17:00, 555-1234", "5551234"], ["open 9:00", ""], ["911: emergency", "911"]]);
 dials("tel: a star code dials nothing; a bullet is skipped", [["*67 555-1234", ""], ["*82 859-555-1234", ""], ["* 555-1234", "5551234"], ["555-1234 *22", "5551234"]]);
 dials("tel: a toll-free vanity number must come to ten digits", [["800-PETS-4-U", ""], ["1-800-PETS-4-YOU", ""], ["1-800-PET-4-YOU", "18007384968"]]);
+// review of list 61 item 11: three rules misread (as the app's phone-dial-test)
+dials("tel: an international number isn't cut at a space", [["011 44 20 7946 0958", "011442079460958"], ["011 52 55 1234 5678", "011525512345678"],
+  ["0086 138 0013 8000", "008613800138000"], ["0049 151 12345678", "004915112345678"], ["+49 15123 4567890", "+49151234567890"],
+  ["Vet: 011 44 20 7946 0958", "011442079460958"], ["+1 859-555-1234 859-555-9876", "+18595551234"]]);
+dials("tel: the 7 of 24/7 isn't the number's first digit", [["24/7 859-555-1234", "8595551234"], ["ER 24/7 (859) 555-1234", "8595551234"],
+  ["24/7: 859-555-1234", "8595551234"], ["24/7", "24"]]);
+dials("tel: a label, then hours, then the number", [["12 9:00 859-555-1234", "8595551234"], ["12 9:00-5:00 859-555-1234", "8595551234"]]);
+dials("tel: a star before a whole number is not a star code", [["*859-555-1234", "8595551234"], ["**859-555-1234**", "8595551234"],
+  ["Vet *859-555-1234", "8595551234"], ["*555-1234", "5551234"], ["*272 555-1234", ""], ["*67-555-1234", ""], ["*67", ""]]);
 check("canDial", canDial("555-1234") && !canDial("none") && !canDial("x89") && !canDial(""));
 
 console.log(`\n${ok} ok, ${bad} wrong`);

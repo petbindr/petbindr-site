@@ -256,7 +256,7 @@ type Note = { at: Date; time: string; from?: Date };
  * here. Handed on, the note has no `from`: one miss is carried once.
  */
 export function mealRemovals(opened: NonNullable<Schedule>, mine: NonNullable<Schedule>, current: NonNullable<Schedule>, now: Date, tz?: string,
-  servedToday: (r: MealRepeat) => boolean = () => true): { removed: Record<string, Note>; inherited: Record<string, Note> } {
+  servedToday: (r: MealRepeat) => boolean = () => true, fed: ReadonlySet<string> = new Set()): { removed: Record<string, Note>; inherited: Record<string, Note> } {
   const today = (d: Date) => d.getTime() <= now.getTime() + SLACK_MS && dayKey(d, tz) === dayKey(now, tz);
   const text = (m: Meal) => timeInput(m.time, tz);
   const mineItems = mine.scheduleItems || [], stored = current.scheduleItems || [];
@@ -277,7 +277,8 @@ export function mealRemovals(opened: NonNullable<Schedule>, mine: NonNullable<Sc
     const time = text(meal);
     const note: Note = { at: now, time };
     const old = time ? timeAt(time, undefined, now, tz) : null;
-    if (old && servedToday(current.mealDays?.[meal.id])) {
+    // A meal fed today owes nothing (review fl61 #1; the app's MealLogReport.removals `fed`)
+    if (old && !fed.has(was.id) && servedToday(current.mealDays?.[meal.id])) {
       const last = moveOf(meal.id), added = addedAt(meal.id);
       const from = movedFrom(old, last && last.time === time ? { at: last.at, from: last.from ?? old } : undefined, now, tz) || old;
       // A meal that itself took a miss over (its move dated as its adding) was owed from then
@@ -322,7 +323,7 @@ export function mealRemovals(opened: NonNullable<Schedule>, mine: NonNullable<Sc
 /** The fields to write for a schedule edited here (updateDoc), or the whole
  *  document when there's no schedule yet (`create`). Throws ChangedElsewhere. */
 export function feedingChanges(opened: Schedule, mine: NonNullable<Schedule>, current: Schedule, deleteField: () => unknown, now: Date = new Date(),
-  tz?: string, servedToday: (r: MealRepeat) => boolean = () => true):
+  tz?: string, servedToday: (r: MealRepeat) => boolean = () => true, fed: ReadonlySet<string> = new Set()):
   { create?: Record<string, unknown>; update?: Record<string, unknown> } {
   if (!current) {
     if (opened && (opened.scheduleItems || []).length) throw new ChangedElsewhere("the feeding schedule");
@@ -388,7 +389,7 @@ export function feedingChanges(opened: Schedule, mine: NonNullable<Schedule>, cu
     // A meal back on the list (a copy that hadn't seen its removal put it back): its note goes
     for (const id of Object.keys(noted)) if (currentIds.has(id) && mineById.has(id) && PLAIN_ID.test(id)) changes[`mealRemoved.${id}`] = deleteField();
     // The meals removed here, and the miss one of them leaves (review fl60 #11)
-    const edit = mealRemovals(o, mine, c, now, tz, servedToday);
+    const edit = mealRemovals(o, mine, c, now, tz, servedToday, fed);
     for (const [id, note] of Object.entries(edit.removed)) if (PLAIN_ID.test(id)) changes[`mealRemoved.${id}`] = note;
     for (const [id, move] of Object.entries(edit.inherited)) changes[`mealMoves.${id}`] = move;
   }

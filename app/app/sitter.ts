@@ -273,6 +273,16 @@ function digitsFrom(chars: string[], start: number): string {
     return time ? "" : out;
   }
   if (n < 3 && !out.startsWith("+")) {
+    // "24/7 859-555-1234": the "/7" belongs to the label too (it dialed 78595551234).
+    // Not before a ":" ("3/9:00" is a time), and only when a whole number follows
+    if (chars[end] === "/") {
+      let j = end + 1;
+      while (isDigit(chars[j])) j++;
+      if (j - end - 1 >= 1 && j - end - 1 <= 2 && chars[j] !== ":") {
+        const rest = digitsFrom(chars, j);
+        if (digitCount(rest) >= 7) return rest;
+      }
+    }
     const rest = digitsFrom(chars, end);
     if (digitCount(rest) >= 7) return rest;
   }
@@ -346,8 +356,14 @@ function scan(chars: string[], start: number): [string, number, boolean] {
     if (ch === "*") {
       // a star code ("*67 555-1234" dialed 675551234) can't go in a tel: link, and dialing
       // without it isn't what was typed: nothing. After a whole number a star ends it;
-      // elsewhere it is a bullet (review fl60 #19)
-      if (!hasDigit && isDigit(chars[i + 1])) return nothing;
+      // elsewhere it is a bullet (review fl60 #19). A star code is one to three digits; three
+      // joined by "-" or "." to more are a number ("*859-555-1234")
+      if (!hasDigit) {
+        let j = i + 1;
+        while (isDigit(chars[j])) j++;
+        const code = j - i - 1;
+        if (code === 1 || code === 2 || (code === 3 && chars[j] !== "-" && chars[j] !== ".")) return nothing;
+      }
       if (digitCount(out) >= 7) break;
       i++; continue;
     }
@@ -357,7 +373,10 @@ function scan(chars: string[], start: number): [string, number, boolean] {
       // "555-1234 9:00-5:00": the hour isn't part of the number
       const group = out.length - groupStart;
       if (isDigit(chars[i + 1]) && group <= 2 && groupStart > (out.startsWith("+") ? 1 : 0)) {
-        return [out.slice(0, out.length - group), i, false];
+        // it ends after the minutes: "12 9:00 859-555-1234" dialed 008595551234
+        let j = i + 1;
+        while (isDigit(chars[j])) j++;
+        return [out.slice(0, out.length - group), group > 0 && j - i - 1 <= 2 ? j : i, false];
       }
       return [out, i, true];
     }
@@ -370,8 +389,13 @@ function scan(chars: string[], start: number): [string, number, boolean] {
       // a whole number, then a gap or a bracket, then another whole number: two numbers
       // ("555-1234  555-9876", "555-1234 (555-9876)"). A gap inside one number
       // ("859  555 1234", "+44 20 7946  0958") leaves less than a whole number after it
-      // (typed digits only: "+44 20 7946 0958-Desk" is one number)
-      if (digitCount(out) >= 7 && typedDigits(chars, i + 1) >= 7) break;
+      // (typed digits only: "+44 20 7946 0958-Desk" is one number).
+      // Not after an international prefix ("+", "00", "011") while all the digits fit one
+      // number, 15 after the prefix: "011 44 20 7946 0958" dialed 0114420
+      const rest = typedDigits(chars, i + 1);
+      const prefix = out.startsWith("+") ? 0 : out.startsWith("00") ? 2 : out.startsWith("011") ? 3 : -1;
+      const oneNumber = prefix >= 0 && digitCount(out) + rest <= 15 + prefix;
+      if (digitCount(out) >= 7 && rest >= 7 && !oneNumber) break;
       if (space) groupStart = out.length;
     }
     i++;

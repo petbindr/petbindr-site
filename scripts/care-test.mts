@@ -312,6 +312,8 @@ check("already moved there elsewhere: no move", Object.keys(mealMoves(base, [mov
     eq(u["mealMoves.nine"], { at: D(10), time: "09:00", from: D(8) }) && eq(u["mealRemoved.bf"], { at: D(10, 1), time: "08:00" }));
   u = feedingChanges(sched, { ...sched, scheduleItems: [copy(bf)] }, sched, del, D(10)).update!;
   check("meal: one removed before its time owes nothing", eq(u["mealRemoved.dn"], { at: D(10), time: "18:00" }));
+  check("meal: fed today, removed: owes nothing (review fl61 #1)", !mealRemovals(sched!, { ...sched, scheduleItems: [dn] }, sched!, D(10), undefined, () => true, new Set(["bf"])).removed.bf.from
+    && !!mealRemovals(sched!, { ...sched, scheduleItems: [dn] }, sched!, D(10), undefined, () => true, new Set(["dn"])).removed.bf.from);
   check("meal: not served today owes nothing", !mealRemovals(sched!, { ...sched, scheduleItems: [dn] }, sched!, D(10), undefined, () => false).removed.bf.from);
   const addedLate: Schedule = { ...sched, mealAdded: { bf: D(9), dn: D(9) } };
   check("meal: added after its time, removed: owes nothing", !mealRemovals(addedLate!, { ...addedLate, scheduleItems: [dn] }, addedLate!, D(10)).removed.bf.from);

@@ -7,7 +7,7 @@
 import { useState } from "react";
 import { deleteField, doc, getDoc, setDoc, updateDoc } from "firebase/firestore";
 import { firebase } from "./firebase";
-import { mealServedOn, repeatSummary, toDate, type MealRepeat } from "./today";
+import { feedingLogId, mealServedOn, repeatSummary, toDate, type MealRepeat } from "./today";
 import {
   ChangedElsewhere, FREQUENCIES, dayKey, feedingChanges, instantIn, listZone, mealMoves, mealsOnClock, medicationChanges, newId, newMedication, timeAt, timeInput, timesPerDay,
   type FeedingInfo, type Meal, type Medication, type Schedule,
@@ -91,8 +91,18 @@ export function FeedingEditor({ petId, schedule, onDone, tz }: { petId: string; 
         return { id: r.id, time, portion: r.portion.trim(), ...(r.notes.trim() ? { notes: r.notes.trim() } : {}) };
       });
       const saveAt = new Date();
+      // The meals taken off here that were fed today: a fed meal leaves no miss
+      // (review fl61 #1). Its check-off has the day in its ID; a read that
+      // fails counts as not fed, which keeps the miss (the safe side).
+      const fed = new Set<string>();
+      for (const m of opened?.scheduleItems || []) {
+        if (meals.some((x) => x.id === m.id)) continue;
+        try {
+          if ((await getDoc(doc(db, `pets/${petId}/feedingLogs/${feedingLogId(m.id, saveAt, tz)}`))).exists()) fed.add(m.id);
+        } catch { /* not known: the miss stays */ }
+      }
       const out = feedingChanges(openedOn, { feedingInfo: info, scheduleItems: meals, mealDays }, currentOn, deleteField, saveAt, zone,
-        (r) => mealServedOn(r, saveAt, tz));
+        (r) => mealServedOn(r, saveAt, tz), fed);
       if (out.create) await setDoc(ref, { ...out.create, timesZoneRead: zone });
       else if (out.update && Object.keys(out.update).length) {
         // Moves read on the clock the times were put on (`zone`, what readers use
