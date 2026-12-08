@@ -126,8 +126,8 @@ export function instantIn(y: number, m: number, d: number, h: number, mi: number
  * dated `now`. A check-off made after it on a copy that hadn't seen the move still
  * counts (today.ts logIsForMeal). Added and removed meals aren't moves.
  */
-export function mealMoves(opened: Schedule, mine: Meal[], current: Schedule, tz?: string, now = new Date()): Record<string, { at: Date; time: string; from: Date }> {
-  const out: Record<string, { at: Date; time: string; from: Date }> = {};
+export function mealMoves(opened: Schedule, mine: Meal[], current: Schedule, tz?: string, now = new Date()): Record<string, { at: Date; time: string; from?: Date }> {
+  const out: Record<string, { at: Date; time: string; from?: Date }> = {};
   for (const m of mine) {
     const before = opened?.scheduleItems?.find((o) => o.id === m.id);
     const stored = current?.scheduleItems?.find((c) => c.id === m.id);
@@ -137,7 +137,11 @@ export function mealMoves(opened: Schedule, mine: Meal[], current: Schedule, tz?
     // The old time today (`from`): a meal already missed when it is moved stays missed
     // that day in the app (review fl59 #20). A move saved without it reads as from
     // the time the meal had (can't tell, so it can be late).
-    const old = timeAt(was, undefined, now, tz) || now;
+    // A stored time that can't be read (review fl60 #14; none is written): saved
+    // without `from`, which excuses nothing in the app. It was saved as moved from
+    // now, which read "moved in advance". (A fed meal goes by its ID: never Overdue.)
+    const old = timeAt(was, undefined, now, tz);
+    if (!old) { out[`mealMoves.${m.id}`] = { at: now, time }; continue; }
     const last = current?.mealMoves?.[m.id];
     out[`mealMoves.${m.id}`] = { at: now, time, from: movedFrom(old, last?.time === was ? { at: last.at, from: last.from ?? old } : undefined, now, tz) || old };
   }
@@ -488,6 +492,9 @@ export function medicationChanges(opened: Medication, mine: Medication, current:
       added.slice(0, taken.length).forEach((k, i) => {
         gone[taken[i]] = { at: now };
         const old = momentOf(taken[i]);
+        // An old key that can't be read (review fl60 #14; none is written) leaves the
+        // new time as added, on purpose, as the app (LateRule.timeEdit): read as late,
+        // a dose given at the old time would be Overdue with no old time to find its log by
         if (!old) return;
         const from = fromOf(taken[i], old);
         out[k] = from ? { at: now, from } : { at: now };

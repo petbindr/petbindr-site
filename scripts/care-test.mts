@@ -181,6 +181,13 @@ check("moved breakfast: a move to 08:00", Object.keys(mv).join() === "mealMoves.
   check("back from a move saved without from: from the time it had", mealMoves(old59, [copy(am), copy(pm)], old59, undefined, later)["mealMoves.am"].from.getTime() === timeAt("08:00", undefined, later)!.getTime());
 }
 check("nothing moved: no move", Object.keys(mealMoves(base, [copy(am), copy(pm)], base, undefined, NOW)).length === 0);
+{
+  // Review fl60 #14: a stored time that can't be read gives a move without `from`
+  // (it was "moved from now", which the app read as moved in advance: never late that day)
+  const unread = { ...base, scheduleItems: [{ ...am, time: "soon" as unknown as Date }, pm] } as Schedule;
+  const got = mealMoves(base, [movedAm, copy(pm)], unread, undefined, NOW)["mealMoves.am"];
+  check("a stored time that can't be read: the move is saved without from", !!got && got.at === NOW && !("from" in got));
+}
 check("a new meal isn't a move", Object.keys(mealMoves(base, [{ id: "new", time: new Date(2026, 0, 1, 12) }], base, undefined, NOW)).length === 0);
 check("already moved there elsewhere: no move", Object.keys(mealMoves(base, [movedAm], { ...base, scheduleItems: [movedAm, pm] }, undefined, NOW)).length === 0);
 
