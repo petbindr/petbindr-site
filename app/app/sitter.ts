@@ -234,16 +234,64 @@ function vanityEnd(chars: string[], start: number): number | null {
   return letters === 7 ? end : null;
 }
 export function phoneDigits(typed: string): string {
-  const chars = [...typed];
+  return digitsFrom([...typed], 0);
+}
+
+const isDigit = (ch: string | undefined): boolean => ch !== undefined && ch >= "0" && ch <= "9";
+/** Digits in a result, without its "+" */
+const digitCount = (out: string): number => out.length - (out.startsWith("+") ? 1 : 0);
+const LINE_BREAKS = "\n\r\u000b\u000c\u0085  "; // every line break the app counts
+
+/** How many digits follow before anything but a digit, a space, "-", "." or a bracket */
+function typedDigits(chars: string[], start: number): number {
+  let n = 0;
+  for (let k = start; k < chars.length; k++) {
+    const c = chars[k];
+    if (isDigit(c)) n++;
+    else if (LINE_BREAKS.includes(c) || !(/\s/.test(c) || "-.()[]".includes(c))) break;
+  }
+  return n;
+}
+
+/** Review fl60 #19, as the app's PhoneDial, each rule kept only where every earlier case passes:
+ *  - one or two digits are a label when a whole number (7 digits or more) follows them
+ *    ("Apt 4, 555-1234", "24/7 line 555-1234"); with nothing after, they are dialed as before
+ *    ("1 call Mom now"). Three digits are left alone: "Apt 204, 555-1234" can't be told from
+ *    "911 or 555-1234".
+ *  - a ":" ends a number. Under 7 digits before it are a label or a time ("Line 2:",
+ *    "open 9:00-5:00") when a whole number follows; a time with none dials nothing. */
+function digitsFrom(chars: string[], start: number): string {
+  const [out, end, colon] = scan(chars, start);
+  const n = digitCount(out);
+  if (n === 0) return "";
+  if (colon && n < 7) {
+    let k = end + 1;
+    let time = false;
+    while (isDigit(chars[k])) { k++; time = true; } // the minutes of "9:00"
+    const rest = digitsFrom(chars, k);
+    if (digitCount(rest) >= 7) return rest;
+    return time ? "" : out;
+  }
+  if (n < 3 && !out.startsWith("+")) {
+    const rest = digitsFrom(chars, end);
+    if (digitCount(rest) >= 7) return rest;
+  }
+  return out;
+}
+
+/** One number from `start`: its digits, where it ended, and whether a ":" ended it */
+function scan(chars: string[], start: number): [string, number, boolean] {
+  const nothing: [string, number, boolean] = ["", chars.length, false];
   let out = "";
   let hasDigit = false;
   let hasLetters = false;
-  let i = 0;
+  let groupStart = 0; // out's length at the last space: the digits after it are one group
+  let i = start;
   while (i < chars.length) {
     const ch = chars[i];
-    if (ch >= "0" && ch <= "9") {
+    if (isDigit(ch)) {
       // digits after a vanity number's letters and a space are a note ("(800) PET-CARE 24h")
-      if (hasLetters && i > 0 && /\s/.test(chars[i - 1])) break;
+      if (hasLetters && i > start && /\s/.test(chars[i - 1])) break;
       out += ch; hasDigit = true; i++; continue;
     }
     if (ch === "+") { if (out === "") out = "+"; i++; continue; }
@@ -258,12 +306,18 @@ export function phoneDigits(typed: string): string {
         if (EXT_WORDS.includes(word)) {
           let k = j;
           while (k < chars.length && " .-:#".includes(chars[k])) k++;
-          if (k < chars.length && chars[k] >= "0" && chars[k] <= "9") return "";
+          if (isDigit(chars[k])) return nothing;
         }
-        out = ""; i = j; continue; // a "+" inside the words before the number
+        out = ""; groupStart = 0; i = j; continue; // a "+" inside the words before the number
       }
-      const joined = /[0-9\-.]/.test(chars[i - 1] ?? " ");
-      const count = out.length - (out.startsWith("+") ? 1 : 0);
+      const before = i > start ? chars[i - 1] : " ";
+      const joined = /[0-9\-.]/.test(before);
+      const count = digitCount(out);
+      // one or two digits with a letter stuck to them are a label, not the start of a vanity
+      // number: "24h vet 555-1234" dialed 244, "Apt 12B" (review fl60 #19)
+      if (isDigit(before) && !hasLetters && count <= 2 && !out.startsWith("+") && !EXT_WORDS.includes(word)) {
+        out = ""; hasDigit = false; groupStart = 0; i = j; continue;
+      }
       if (!joined && !hasLetters && count < 7 && !EXT_WORDS.includes(word)) {
         // letters after a space or bracket ("(800) PET-CARE"): a vanity number only after a
         // toll-free prefix, and only when 7 letters complete it, else nothing. After any other
@@ -271,7 +325,7 @@ export function phoneDigits(typed: string): string {
         // dialed 9114339464 and "911 emergency" nothing (review fl60 #1)
         if (!TOLL_FREE.includes(out.replace(/^\+/, ""))) break;
         const end = vanityEnd(chars, i);
-        if (end === null) return "";
+        if (end === null) return nothing;
         for (const c of chars.slice(i, end).join("").toLowerCase()) if (c >= "a" && c <= "z") out += KEYPAD[c.charCodeAt(0) - 97];
         hasLetters = true;
         i = end;
@@ -286,14 +340,51 @@ export function phoneDigits(typed: string): string {
     if (!hasDigit && ch === "#") {
       // "#12" alone: an extension or a number sign. Before a whole number it is a label
       // ("Cell # 555-1234", review fl60 #2)
-      const rest = phoneDigits(chars.slice(i + 1).join(""));
-      return rest.replace(/^\+/, "").length < 7 ? "" : rest;
+      const rest = digitsFrom(chars, i + 1);
+      return [digitCount(rest) < 7 ? "" : rest, chars.length, false];
+    }
+    if (ch === "*") {
+      // a star code ("*67 555-1234" dialed 675551234) can't go in a tel: link, and dialing
+      // without it isn't what was typed: nothing. After a whole number a star ends it;
+      // elsewhere it is a bullet (review fl60 #19)
+      if (!hasDigit && isDigit(chars[i + 1])) return nothing;
+      if (digitCount(out) >= 7) break;
+      i++; continue;
     }
     if (hasLetters && ch === "(") break;
-    if (hasDigit && "/,;#|&\n\r\u000b\u000c\u0085\u2028\u2029".includes(ch)) break; // every line break the app counts
+    if (hasDigit && ("/,;#|&" + LINE_BREAKS).includes(ch)) break;
+    if (hasDigit && ch === ":") {
+      // "555-1234 9:00-5:00": the hour isn't part of the number
+      const group = out.length - groupStart;
+      if (isDigit(chars[i + 1]) && group <= 2 && groupStart > (out.startsWith("+") ? 1 : 0)) {
+        return [out.slice(0, out.length - group), i, false];
+      }
+      return [out, i, true];
+    }
+    if (ch === "(" && out.startsWith("+") && digitCount(out) >= 1 && digitCount(out) <= 3 && chars[i + 1] === "0" && chars[i + 2] === ")") {
+      // "+44 (0)20 7946 0958": the trunk 0 is left out after a country code
+      i += 3; continue;
+    }
+    const space = /\s/.test(ch);
+    if (space || ch === "(" || ch === "[") {
+      // a whole number, then a gap or a bracket, then another whole number: two numbers
+      // ("555-1234  555-9876", "555-1234 (555-9876)"). A gap inside one number
+      // ("859  555 1234", "+44 20 7946  0958") leaves less than a whole number after it
+      // (typed digits only: "+44 20 7946 0958-Desk" is one number)
+      if (digitCount(out) >= 7 && typedDigits(chars, i + 1) >= 7) break;
+      if (space) groupStart = out.length;
+    }
     i++;
   }
-  return hasDigit ? out : "";
+  if (!hasDigit) return nothing;
+  // a toll-free vanity number comes to ten digits (eleven with the 1): "800-PETS-4-U" is one
+  // short, and which digit is missing can't be known (review fl60 #19)
+  if (hasLetters) {
+    const typed = out.replace(/^\+/, "");
+    const prefix = TOLL_FREE.find((p) => typed.startsWith(p));
+    if (prefix && typed.length !== prefix.length + 7) return nothing;
+  }
+  return [out, i, false];
 }
 
 /** Whether a typed number has anything to dial (else show it as plain text) */

@@ -123,6 +123,24 @@ check("tel: an x word that is a label is skipped", telHref("X-ray clinic 555-123
   && telHref("Max x 555-1234") === "tel:");
 check("tel: every line break ends the number, as the app", telHref("555-1234\u2028555-9876") === "tel:5551234" && telHref("555-1234\u0085555-9876") === "tel:5551234"
   && telHref("555-1234\u000b555-9876") === "tel:5551234");
+// review fl60 #19 (list 61 item 11), the same cases as the app's scripts/phone-dial-test.swift
+const dials = (label: string, cases: [string, string][]) => {
+  const wrong = cases.filter(([typed, want]) => telHref(typed) !== "tel:" + want);
+  check(label + (wrong.length ? ": " + wrong.map(([t]) => `"${t}" gave ${telHref(t)}`).join("; ") : ""), wrong.length === 0);
+};
+dials("tel: the trunk 0 in brackets after a country code isn't dialed", [["+44 (0)20 7946 0958", "+442079460958"], ["+49 (0) 30 1234567", "+49301234567"],
+  ["(0)20 7946 0958", "02079460958"], ["+1 (859) 555-1234", "+18595551234"]]);
+dials("tel: a label's one or two digits aren't the number", [["24h vet 555-1234", "5551234"], ["Apt 4, 555-1234", "5551234"], ["Apt 12B, 555-1234", "5551234"],
+  ["24/7 line 859-555-1234", "8595551234"], ["4 paws clinic 555-1234", "5551234"], ["K9 clinic 555-1234", "5551234"], ["Apt #4, 555-1234", "5551234"]]);
+dials("tel: a label alone dials nothing; three digits and a 1 are left", [["24h vet", ""], ["2nd floor", ""], ["Apt 204, 555-1234", "204"], ["1 859 555 1234", "18595551234"]]);
+dials("tel: two whole numbers split by spaces, a tab, brackets or a colon", [["555-1234  555-9876", "5551234"], ["859-555-1234 859-555-9876", "8595551234"],
+  ["555-1234\t555-9876", "5551234"], ["859-555-1234 (859-555-9876)", "8595551234"], ["555-1234(555-9876)", "5551234"], ["555-1234 [555-9876]", "5551234"],
+  ["555-1234: 555-9876", "5551234"], ["(859) 555-1234 (859) 555-9876", "8595551234"]]);
+dials("tel: a gap or brackets inside one number don't end it", [["859  555 1234", "8595551234"], ["+44 20 7946  0958", "+442079460958"], ["+44 20 7946 (0958)", "+442079460958"]]);
+dials("tel: numbered labels and opening hours", [["Line 2: 555-1234", "5551234"], ["1: 555-1234, 2: 555-9876", "5551234"], ["555-1234 9:00-5:00", "5551234"],
+  ["open 9:00-5:00 555-1234", "5551234"], ["Mon-Fri 8:30-17:00, 555-1234", "5551234"], ["open 9:00", ""], ["911: emergency", "911"]]);
+dials("tel: a star code dials nothing; a bullet is skipped", [["*67 555-1234", ""], ["*82 859-555-1234", ""], ["* 555-1234", "5551234"], ["555-1234 *22", "5551234"]]);
+dials("tel: a toll-free vanity number must come to ten digits", [["800-PETS-4-U", ""], ["1-800-PETS-4-YOU", ""], ["1-800-PET-4-YOU", "18007384968"]]);
 check("canDial", canDial("555-1234") && !canDial("none") && !canDial("x89") && !canDial(""));
 
 console.log(`\n${ok} ok, ${bad} wrong`);
