@@ -23,7 +23,26 @@ export type FeedingInfo = { foodName?: string; defaultPortion?: string; specialB
  *  moment on the day of the move (`from`; the app's LateRule.TimeStamp) */
 export type TimeStamp = { at?: Stamp | Date; from?: Stamp | Date };
 export type Schedule = { feedingInfo?: FeedingInfo; scheduleItems?: Meal[]; mealDays?: Record<string, MealRepeat>;
-  mealMoves?: Record<string, TimeStamp & { time?: string }>; timesZone?: string; timesZoneRead?: string } | null;
+  mealMoves?: Record<string, TimeStamp & { time?: string }>; mealAdded?: Record<string, Stamp | Date>;
+  timesZone?: string; timesZoneRead?: string } | null;
+
+/** How long a removed meal's stamps are kept before a save of the list prunes them
+ *  (the app's MealLogReport.stampKeep) */
+export const STAMP_KEEP_MS = 2 * 86400_000;
+
+/** The stored stamps (`mealMoves.<id>`, `mealAdded.<id>`) a save of the meal list
+ *  removes (review fl59 #18; the app's MealLogReport.staleStamps): those of a meal
+ *  on none of the lists (`keep`: stored, edited here, as opened) made more than two
+ *  days ago. Nothing reads a stamp of a meal that isn't on the list. One that can't
+ *  be read, is dated ahead, or whose id isn't a plain field name stays. */
+export function staleStamps(stamps: Record<string, unknown> | undefined, at: (v: unknown) => Date | null, keep: Set<string>, now: Date): string[] {
+  if (!stamps || typeof stamps !== "object" || Array.isArray(stamps)) return [];
+  return Object.keys(stamps).filter((id) => {
+    if (keep.has(id) || !/^[A-Za-z0-9_-]+$/.test(id)) return false;
+    const made = at((stamps as Record<string, unknown>)[id]);
+    return !!made && now.getTime() - made.getTime() > STAMP_KEEP_MS;
+  }).sort();
+}
 
 /** Something changed here and elsewhere since the editor opened */
 export class ChangedElsewhere extends Error {
@@ -254,7 +273,14 @@ export function feedingChanges(opened: Schedule, mine: NonNullable<Schedule>, cu
       if (!currentIds.has(m.id)) changes[`mealAdded.${m.id}`] = now;
     }
   }
-  if (!same(merged, (c.scheduleItems || []).map(stored))) changes.scheduleItems = merged;
+  if (!same(merged, (c.scheduleItems || []).map(stored))) {
+    changes.scheduleItems = merged;
+    // Old stamps of meals on no copy of the list go with this save (review fl59 #18)
+    const keep = new Set([...atOpen.keys(), ...mineById.keys(), ...currentIds]);
+    const when = (v: unknown) => { try { return v instanceof Date ? v : toDate(v as Stamp) ?? null; } catch { return null; } };
+    for (const id of staleStamps(c.mealMoves, (v) => (v && typeof v === "object" ? when((v as TimeStamp).at) : null), keep, now)) changes[`mealMoves.${id}`] = deleteField();
+    for (const id of staleStamps(c.mealAdded, when, keep, now)) changes[`mealAdded.${id}`] = deleteField();
+  }
 
   // Which days, meal by meal
   const ids = new Set([...Object.keys(o.mealDays || {}), ...Object.keys(mine.mealDays || {})]);

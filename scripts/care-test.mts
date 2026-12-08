@@ -229,5 +229,21 @@ check("already moved there elsewhere: no move", Object.keys(mealMoves(base, [mov
   check("a first schedule stamps every meal", same((first.create!.mealAdded as Record<string, Date>).snack, when));
 }
 
+// Fresh list 60 O2 (review fl59 #18): old stamps of meals no longer on the list are pruned
+{
+  const nowP = new Date(2026, 11, 20, 12), old = new Date(2026, 11, 1), fresh = new Date(2026, 11, 19);
+  const cur: Schedule = { ...base, scheduleItems: [am, pm],
+    mealMoves: { am: { at: ts(old), time: "07:00" }, gone: { at: ts(old), time: "09:00" }, recent: { at: fresh, time: "09:00" }, "a.b": { at: old, time: "09:00" }, bad: "x" as never },
+    mealAdded: { am: ts(old), pm: ts(old), gone: old, recent: ts(fresh), ahead: new Date(2026, 11, 25), bad: "x" as never } };
+  let p = feedingChanges(cur, { ...cur, scheduleItems: [copy(am)] }, cur, del, nowP).update!;
+  check("prune: a removed meal's old stamps go with a save of the list", p["mealMoves.gone"] === DEL && p["mealAdded.gone"] === DEL);
+  check("prune: listed meals, the meal removed in this save, recent, future, unreadable and odd-id stamps stay",
+    Object.keys(p).sort().join() === "mealAdded.gone,mealMoves.gone,scheduleItems");
+  p = feedingChanges(cur, { ...cur, feedingInfo: { ...cur!.feedingInfo, foodName: "Other" } }, cur, del, nowP).update!;
+  check("prune: not on a save that leaves the list alone", !Object.keys(p).some((k) => k.startsWith("meal")));
+  p = feedingChanges(cur, { ...cur, scheduleItems: [copy(am), copy(pm), { id: "gone", time: new Date(2026, 0, 1, 9), portion: "" }] }, cur, del, nowP).update!;
+  check("prune: a meal put back in this save keeps its move and is stamped as added now", !("mealMoves.gone" in p) && p["mealAdded.gone"] === nowP);
+}
+
 console.log(`\n${ok} ok, ${bad} wrong`);
 process.exit(bad ? 1 : 0);
