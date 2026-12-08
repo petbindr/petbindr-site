@@ -205,13 +205,17 @@ export function fitInside(width: number, height: number, maxSide = 1600): { widt
  *  (fl57 #12): stops at a letter, "/", ",", ";" or "#" once digits have begun, so
  *  "555-1234 x89" dials 5551234, not 555123489. A vanity number's letters joined to it
  *  without a space ("1-800-PET-HELP") dial as on a phone keypad; an extension with no
- *  number before it ("x89", "ext. 2") dials nothing. No digits: "". */
+ *  number before it ("x89", "ext. 2") dials nothing. Letters count only while the number
+ *  isn't whole yet (under 7 digits when they begin, under 10 for a further word), so
+ *  "555-1234-Mom" dials 5551234; after them a "(" ends the number (review fl59 #3).
+ *  No digits: "". */
 const KEYPAD = "22233344455566677778889999"; // a-z
 const EXT_WORDS = ["x", "ext", "extn", "extension"];
 export function phoneDigits(typed: string): string {
   const chars = [...typed];
   let out = "";
   let hasDigit = false;
+  let hasLetters = false;
   let i = 0;
   while (i < chars.length) {
     const ch = chars[i];
@@ -232,11 +236,14 @@ export function phoneDigits(typed: string): string {
         continue;
       }
       const joined = /[0-9\-.]/.test(chars[i - 1] ?? " ");
-      if (!joined || EXT_WORDS.includes(word) || !/^[a-z]+$/.test(word)) break;
+      const count = out.length - (out.startsWith("+") ? 1 : 0);
+      if (!joined || EXT_WORDS.includes(word) || count >= (hasLetters ? 10 : 7) || !/^[a-z]+$/.test(word)) break;
       for (const c of word) out += KEYPAD[c.charCodeAt(0) - 97];
+      hasLetters = true;
       i = j;
       continue;
     }
+    if (hasLetters && ch === "(") break;
     if (hasDigit && "/,;#|&\n\r".includes(ch)) break;
     i++;
   }

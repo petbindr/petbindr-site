@@ -1251,6 +1251,10 @@ function ContactRow({ title, subtitle, phone }: { title: string; subtitle?: stri
         <p className="font-semibold text-(--charcoal)">{title}</p>
         {subtitle && <p className="text-(--slate-gray)" style={{ fontSize: "0.875rem" }}>{subtitle}</p>}
       </div>
+      {/* Nothing to dial ("ask the front desk", "x89"): the words, not a blank (review fl59 #4) */}
+      {phone && !canDial(phone) && (
+        <span className="shrink-0 text-(--slate-gray)" style={{ fontSize: "0.875rem" }}>{phone}</span>
+      )}
       {phone && canDial(phone) && (
         <a
           href={telHref(phone)}

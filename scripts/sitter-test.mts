@@ -97,6 +97,10 @@ check("tel: a vanity number dials the keypad", telHref("1-800-PET-HELP") === "te
 check("tel: a vanity number then an extension", telHref("1-800-FLOWERS x5") === "tel:18003569377");
 check("tel: an extension alone dials nothing", telHref("x89") === "tel:" && telHref("ext. 2") === "tel:" && telHref("Ext 22") === "tel:");
 check("tel: letters after a space still end the number", telHref("555-1234 or 555-9876") === "tel:5551234" && telHref("555-1234x89") === "tel:5551234");
+check("tel: a word after a whole number isn't dialed (review fl59 #3)", telHref("555-1234-Mom") === "tel:5551234" && telHref("555-1234.Call after 5") === "tel:5551234"
+  && telHref("859-555-1234-HOME") === "tel:8595551234" && telHref("1-800-FLOWERS.com") === "tel:18003569377" && telHref("+44 20 7946 0958-Desk") === "tel:+442079460958");
+check("tel: a vanity number with its digits in brackets dials once", telHref("800-PETCARE(738-2273)") === "tel:8007382273" && telHref("1-800-PET-CARE (738-2273)") === "tel:18007382273");
+check("tel: short and three-word vanity numbers", telHref("555-HOME") === "tel:5554663" && telHref("1-800-GO-FEDEX") === "tel:18004633339");
 check("canDial", canDial("555-1234") && !canDial("none") && !canDial("x89") && !canDial(""));
 
 console.log(`\n${ok} ok, ${bad} wrong`);
