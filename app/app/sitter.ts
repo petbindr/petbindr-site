@@ -230,17 +230,40 @@ function vanityEnd(chars: string[], start: number): number | null {
     j = k;
     while (j < chars.length && " -.".includes(chars[j])) j++;
   }
-  if (end < chars.length && /\p{L}/u.test(chars[end])) return null; // a non-ASCII letter follows
+  if (end < chars.length && isLetter(chars[end])) return null; // a non-ASCII letter follows
   return letters === 7 ? end : null;
 }
+/** The most that is read, as the app's `PhoneDial.scanLimit` (review fl61 #21: the scan calls
+ *  itself once per "#" or "1," and looks ahead at every gap; 2,000 "#" overflowed the stack).
+ *  Longer text is read up to here, and a number that could only be found by reading right up
+ *  to the cut isn't dialed: it may go on past it. */
+const SCAN_LIMIT = 200;
+type Scan = { ranOff: boolean };
+
 export function phoneDigits(typed: string): string {
-  return digitsFrom([...typed], 0);
+  // Code points, as the app reads unicode scalars. Not [...typed]: that would walk all of a long text
+  const chars: string[] = [];
+  let cut = false;
+  for (const ch of typed) {
+    if (chars.length === SCAN_LIMIT) { cut = true; break; }
+    chars.push(ch);
+  }
+  const st: Scan = { ranOff: false };
+  const out = digitsFrom(chars, 0, st);
+  return cut && st.ranOff ? "" : out;
 }
 
+// What a character is, the very lists of the app's PhoneDial (review fl61 #20: `\s` and Swift's
+// isWhitespace differ on U+0085 and U+FEFF, `\p{L}` and Swift's isLetter on a roman numeral and a circled letter)
 const isDigit = (ch: string | undefined): boolean => ch !== undefined && ch >= "0" && ch <= "9";
+const isLineBreak = (ch: string | undefined): boolean => ch !== undefined && /^[\n-\r\u0085\u2028\u2029]$/.test(ch);
+/** Unicode's white space, and U+FEFF (a zero-width no-break space; it reaches text by copy and paste) */
+const isSpace = (ch: string | undefined): boolean =>
+  ch !== undefined && /^[\t-\r \u0085\u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000\ufeff]$/.test(ch);
+/** Unicode's Alphabetic: letters, and what reads as one (a roman numeral, a circled letter) */
+const isLetter = (ch: string | undefined): boolean => ch !== undefined && /^\p{Alphabetic}$/u.test(ch);
 /** Digits in a result, without its "+" */
 const digitCount = (out: string): number => out.length - (out.startsWith("+") ? 1 : 0);
-const LINE_BREAKS = "\n\r\u000b\u000c\u0085  "; // every line break the app counts
 
 /** How many digits follow before anything but a digit, a space, "-", "." or a bracket */
 function typedDigits(chars: string[], start: number): number {
@@ -248,7 +271,7 @@ function typedDigits(chars: string[], start: number): number {
   for (let k = start; k < chars.length; k++) {
     const c = chars[k];
     if (isDigit(c)) n++;
-    else if (LINE_BREAKS.includes(c) || !(/\s/.test(c) || "-.()[]".includes(c))) break;
+    else if (isLineBreak(c) || !(isSpace(c) || "-.()[]".includes(c))) break;
   }
   return n;
 }
@@ -259,17 +282,20 @@ function typedDigits(chars: string[], start: number): number {
  *    ("1 call Mom now"). Three digits are left alone: "Apt 204, 555-1234" can't be told from
  *    "911 or 555-1234".
  *  - a ":" ends a number. Under 7 digits before it are a label or a time ("Line 2:",
- *    "open 9:00-5:00") when a whole number follows; a time with none dials nothing. */
-function digitsFrom(chars: string[], start: number): string {
-  const [out, end, colon] = scan(chars, start);
+ *    "open 9:00-5:00") when a whole number follows; a time with none dials nothing.
+ *    One or two digits before it are a label also before a short number of 3 digits or more
+ *    ("Line 2: 911" dialed 2, review fl61 #19). */
+function digitsFrom(chars: string[], start: number, st: Scan): string {
+  const [out, end, colon] = scan(chars, start, st);
   const n = digitCount(out);
   if (n === 0) return "";
   if (colon && n < 7) {
     let k = end + 1;
     let time = false;
     while (isDigit(chars[k])) { k++; time = true; } // the minutes of "9:00"
-    const rest = digitsFrom(chars, k);
+    const rest = digitsFrom(chars, k, st);
     if (digitCount(rest) >= 7) return rest;
+    if (!time && n < 3 && !out.startsWith("+") && digitCount(rest) >= 3) return rest;
     return time ? "" : out;
   }
   if (n < 3 && !out.startsWith("+")) {
@@ -279,35 +305,57 @@ function digitsFrom(chars: string[], start: number): string {
       let j = end + 1;
       while (isDigit(chars[j])) j++;
       if (j - end - 1 >= 1 && j - end - 1 <= 2 && chars[j] !== ":") {
-        const rest = digitsFrom(chars, j);
+        const rest = digitsFrom(chars, j, st);
         if (digitCount(rest) >= 7) return rest;
       }
     }
-    const rest = digitsFrom(chars, end);
+    const rest = digitsFrom(chars, end, st);
     if (digitCount(rest) >= 7) return rest;
   }
   return out;
 }
 
-/** One number from `start`: its digits, where it ended, and whether a ":" ended it */
-function scan(chars: string[], start: number): [string, number, boolean] {
+/** Opening hours typed after a whole number and a space (review fl61 #19; they were dialed on:
+ *  "859-555-1234 9-5" as 859555123495). Only the forms no number is written in:
+ *  - one or two digits with a letter stuck to them ("24h", "8am-5pm");
+ *  - "24/7";
+ *  - one digit, a dash, one digit, and no more of a number after it ("9-5").
+ *  Two-digit hours ("10-6", "8-17") are left: "8 495 123 45-67" is how a number is written. */
+function hoursFollow(chars: string[], start: number): boolean {
+  let j = start;
+  while (isDigit(chars[j])) j++;
+  const n = j - start;
+  if ((n !== 1 && n !== 2) || j >= chars.length) return false;
+  if (isLetter(chars[j])) return true;
+  if (n === 2 && chars[start] === "2" && chars[start + 1] === "4" && chars[j] === "/" && chars[j + 1] === "7") return !isDigit(chars[j + 2]);
+  if (n === 1 && (chars[j] === "-" || chars[j] === "\u2013") && isDigit(chars[j + 1])) {
+    const after = chars[j + 2];
+    return !(isDigit(after) || after === "-" || after === "." || after === "\u2013");
+  }
+  return false;
+}
+
+/** One number from `start`: its digits, where it ended, and whether a ":" ended it.
+ *  `st.ranOff` is set when it read to the end of the text without the number having ended. */
+function scan(chars: string[], start: number, st: Scan): [string, number, boolean] {
   const nothing: [string, number, boolean] = ["", chars.length, false];
   let out = "";
   let hasDigit = false;
   let hasLetters = false;
+  let opened = false; // a "(" or "[" before or inside the number's digits
   let groupStart = 0; // out's length at the last space: the digits after it are one group
   let i = start;
   while (i < chars.length) {
     const ch = chars[i];
     if (isDigit(ch)) {
       // digits after a vanity number's letters and a space are a note ("(800) PET-CARE 24h")
-      if (hasLetters && i > start && /\s/.test(chars[i - 1])) break;
+      if (hasLetters && i > start && isSpace(chars[i - 1])) break;
       out += ch; hasDigit = true; i++; continue;
     }
     if (ch === "+") { if (out === "") out = "+"; i++; continue; }
-    if (/\p{L}/u.test(ch)) {
+    if (isLetter(ch)) {
       let j = i;
-      while (j < chars.length && /\p{L}/u.test(chars[j])) j++;
+      while (j < chars.length && isLetter(chars[j])) j++;
       const word = chars.slice(i, j).join("").toLowerCase();
       if (!hasDigit) {
         // an extension word with no number before it ("x555-1234", "Dr. X 555-1234") can't be
@@ -318,7 +366,7 @@ function scan(chars: string[], start: number): [string, number, boolean] {
           while (k < chars.length && " .-:#".includes(chars[k])) k++;
           if (isDigit(chars[k])) return nothing;
         }
-        out = ""; groupStart = 0; i = j; continue; // a "+" inside the words before the number
+        out = ""; groupStart = 0; opened = false; i = j; continue; // a "+" inside the words before the number
       }
       const before = i > start ? chars[i - 1] : " ";
       const joined = /[0-9\-.]/.test(before);
@@ -326,7 +374,7 @@ function scan(chars: string[], start: number): [string, number, boolean] {
       // one or two digits with a letter stuck to them are a label, not the start of a vanity
       // number: "24h vet 555-1234" dialed 244, "Apt 12B" (review fl60 #19)
       if (isDigit(before) && !hasLetters && count <= 2 && !out.startsWith("+") && !EXT_WORDS.includes(word)) {
-        out = ""; hasDigit = false; groupStart = 0; i = j; continue;
+        out = ""; hasDigit = false; groupStart = 0; opened = false; i = j; continue;
       }
       if (!joined && !hasLetters && count < 7 && !EXT_WORDS.includes(word)) {
         // letters after a space or bracket ("(800) PET-CARE"): a vanity number only after a
@@ -350,7 +398,7 @@ function scan(chars: string[], start: number): [string, number, boolean] {
     if (!hasDigit && ch === "#") {
       // "#12" alone: an extension or a number sign. Before a whole number it is a label
       // ("Cell # 555-1234", review fl60 #2)
-      const rest = digitsFrom(chars, i + 1);
+      const rest = digitsFrom(chars, i + 1, st);
       return [digitCount(rest) < 7 ? "" : rest, chars.length, false];
     }
     if (ch === "*") {
@@ -368,7 +416,7 @@ function scan(chars: string[], start: number): [string, number, boolean] {
       i++; continue;
     }
     if (hasLetters && ch === "(") break;
-    if (hasDigit && ("/,;#|&" + LINE_BREAKS).includes(ch)) break;
+    if (hasDigit && (isLineBreak(ch) || "/,;#|&".includes(ch))) break;
     if (hasDigit && ch === ":") {
       // "555-1234 9:00-5:00": the hour isn't part of the number
       const group = out.length - groupStart;
@@ -384,8 +432,19 @@ function scan(chars: string[], start: number): [string, number, boolean] {
       // "+44 (0)20 7946 0958": the trunk 0 is left out after a country code
       i += 3; continue;
     }
-    const space = /\s/.test(ch);
+    if ((ch === ")" || (ch === "." && isSpace(chars[i + 1]))) && !hasLetters && !opened && (out.length === 1 || out.length === 2)
+      && !out.startsWith("+") && isDigit(chars[i - 1])) {
+      // a list label: "2) 859-555-1234" and "2. 859-555-1234" dialed the 2 too (review fl61 #19).
+      // One or two digits with a ")" or ". " right after them and no bracket opened
+      // ("(1) 859-555-1234" is a country code; "1.859.555.1234" has no space), and only when a
+      // whole number follows
+      const rest = digitsFrom(chars, i + 1, st);
+      if (digitCount(rest) >= 7) return [rest, chars.length, false];
+      i++; continue;
+    }
+    const space = isSpace(ch);
     if (space || ch === "(" || ch === "[") {
+      if (space && digitCount(out) >= 7 && hoursFollow(chars, i + 1)) break;
       // a whole number, then a gap or a bracket, then another whole number: two numbers
       // ("555-1234  555-9876", "555-1234 (555-9876)"). A gap inside one number
       // ("859  555 1234", "+44 20 7946  0958") leaves less than a whole number after it
@@ -396,10 +455,11 @@ function scan(chars: string[], start: number): [string, number, boolean] {
       const prefix = out.startsWith("+") ? 0 : out.startsWith("00") ? 2 : out.startsWith("011") ? 3 : -1;
       const oneNumber = prefix >= 0 && digitCount(out) + rest <= 15 + prefix;
       if (digitCount(out) >= 7 && rest >= 7 && !oneNumber) break;
-      if (space) groupStart = out.length;
+      if (space) groupStart = out.length; else opened = true;
     }
     i++;
   }
+  if (i >= chars.length) st.ranOff = true;
   if (!hasDigit) return nothing;
   // a toll-free vanity number comes to ten digits (eleven with the 1): "800-PETS-4-U" is one
   // short, and which digit is missing can't be known (review fl60 #19)
