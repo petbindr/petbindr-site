@@ -1,6 +1,6 @@
 // Checks for app/app/care.ts (editing feeding times and medications on petbindr.com/app).
 // Run: node scripts/care-test.mts
-import { feedingChanges, mealMoves, mealRemovals, mealsOnClock, medicationChanges, newMedication, timeAt, timeInput, timeKey, dayKey, ChangedElsewhere, same, type Schedule } from "../app/app/care.ts";
+import { frequencyOf, feedingChanges, mealMoves, mealRemovals, mealsOnClock, medicationChanges, newMedication, timeAt, timeInput, timeKey, dayKey, ChangedElsewhere, same, type Schedule } from "../app/app/care.ts";
 
 let ok = 0, bad = 0;
 const check = (label: string, cond: boolean) => { cond ? ok++ : bad++; console.log(cond ? "ok   " : "WRONG", label); };
@@ -384,6 +384,16 @@ check("already moved there elsewhere: no move", Object.keys(mealMoves(base, [mov
   const back: Schedule = { ...pr, scheduleItems: [dn, bf] };
   u = feedingChanges(back, { ...back, scheduleItems: [{ ...dn, portion: "2" }, copy(bf)] }, back, del, D(12)).update!;
   check("prune: a meal back on the list loses its removal note and keeps its stamps", u["mealRemoved.bf"] === DEL && !("mealAdded.bf" in u));
+}
+
+// List 63 #i-6: stored text with another case or spaces is that frequency
+{
+  check("#i-6 frequencyOf", frequencyOf(" weekly ") === "Weekly" && frequencyOf("EVERY OTHER DAY") === "Every Other Day"
+    && frequencyOf("Once Daily") === null && frequencyOf(undefined) === null && frequencyOf(3) === null);
+  check("#i-6 a new medication's \"twice daily\" saved as Twice Daily", newMedication("rex", { medicationName: "G", frequency: "twice daily", scheduledTimes: [] }, "ID3").frequency === "Twice Daily");
+  const odd = { ...med, frequency: "Once Daily" };
+  check("#i-6 the stored text kept isn't written", !("frequency" in medicationChanges(odd, { ...odd, dosage: "2 mg" }, odd, del)));
+  check("#i-6 \" weekly \" picked as Weekly is saved Weekly", medicationChanges({ ...med, frequency: " weekly " }, { ...med, frequency: "Weekly" }, { ...med, frequency: " weekly " }, del).frequency === "Weekly");
 }
 
 console.log(`\n${ok} ok, ${bad} wrong`);

@@ -1,5 +1,5 @@
 // Checks for app/app/today.ts (web Today list and check-offs). Run: node scripts/today-test.mts
-import { tasksFor, feedingLogDoc, mealServedOn, repeatSummary, logsForSlot, doseLinks, mayChangeDose, doseChangeFields } from "../app/app/today.ts";
+import { shouldGiveOn, tasksFor, feedingLogDoc, mealServedOn, repeatSummary, logsForSlot, doseLinks, mayChangeDose, doseChangeFields } from "../app/app/today.ts";
 
 let ok = 0, bad = 0;
 const check = (label: string, cond: boolean) => { cond ? ok++ : bad++; console.log(cond ? "ok   " : "WRONG", label); };
@@ -146,6 +146,17 @@ check("Given After All: time given moves to now", giveFields.actualTime?.getTime
   const given930 = [{ id: "g", scheduleId: "m", scheduledTime: ts(z(9, 30)), wasGiven: true }] as never;
   check("fl63 #5 a log at the middle time follows the dose moved twice (10 AM), not 11 AM",
     logsForSlot(z(10), [z(10), z(11)], given930, tz, kept).length === 1 && logsForSlot(z(11), [z(10), z(11)], given930, tz, kept).length === 0);
+}
+// List 63 #i-6: another case or spaces around it is the same frequency (it read as due every day)
+{
+  const tz = "America/New_York";
+  const start = new Date("2026-11-01T21:00:00Z");
+  const on = (f: string, iso: string) => shouldGiveOn({ id: "m", frequency: f, startDate: start } as never, new Date(iso), tz);
+  check("#i-6 \"weekly\": Nov 8 on, Nov 9 off", on("weekly", "2026-11-08T14:00:00Z") && !on("weekly", "2026-11-09T14:00:00Z"));
+  check("#i-6 \" Every Other Day \": Nov 2 off", !on(" Every Other Day ", "2026-11-02T14:00:00Z"));
+  check("#i-6 \"EVERY 3 DAYS\": Nov 2 off, Nov 4 on", !on("EVERY 3 DAYS", "2026-11-02T14:00:00Z") && on("EVERY 3 DAYS", "2026-11-04T14:00:00Z"));
+  check("#i-6 \"every 2 weeks\": Nov 8 off", !on("every 2 weeks", "2026-11-08T14:00:00Z"));
+  check("#i-6 \"Once Daily\" still every day", on("Once Daily", "2026-11-02T14:00:00Z"));
 }
 console.log(`\n${ok} ok, ${bad} wrong`);
 process.exit(bad ? 1 : 0);

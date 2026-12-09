@@ -76,6 +76,14 @@ export class ChangedElsewhere extends Error {
 /** The app's frequency names (MedicationFrequency raw values); anything else won't load in the app */
 export const FREQUENCIES = ["Daily", "Twice Daily", "Three Times Daily", "Every Other Day", "Every 3 Days", "Weekly", "Every 2 Weeks", "Monthly"] as const;
 export type Frequency = (typeof FREQUENCIES)[number];
+/** The frequency stored text names, ignoring case and spaces around it (" weekly " is
+ *  "Weekly"; list 63, review fl62 #i-6), as the app (MedicationFrequency.reading) and the
+ *  server (frequencyOf) read it. Null for text no app writes. */
+export function frequencyOf(text: unknown): Frequency | null {
+  if (typeof text !== "string") return null;
+  const key = text.trim().toLowerCase();
+  return FREQUENCIES.find((f) => f.toLowerCase() === key) || null;
+}
 /** How many times a day each frequency expects (the app's timesPerDay) */
 export function timesPerDay(f: string): number { return f === "Twice Daily" ? 2 : f === "Three Times Daily" ? 3 : 1; }
 
@@ -457,7 +465,7 @@ export function newMedication(petId: string, m: Omit<Medication, "id" | "petId">
   return {
     id, petId,
     medicationName: (m.medicationName || "").trim(), dosage: (m.dosage || "").trim(),
-    frequency: FREQUENCIES.includes(m.frequency as Frequency) ? m.frequency : "Daily",
+    frequency: frequencyOf(m.frequency) || "Daily",
     scheduledTimes: m.scheduledTimes || [], startDate: m.startDate || new Date(),
     ...(m.endDate ? { endDate: m.endDate } : {}),
     notes: (m.notes || "").trim(), isActive: m.isActive !== false,
@@ -494,7 +502,8 @@ export function medicationChanges(opened: Medication, mine: Medication, current:
     if (!same(now, before)) throw new ChangedElsewhere(current.medicationName || "this medication");
     changes[k] = edited === undefined || edited === null ? (k === "endDate" ? deleteField() : "") : edited;
   }
-  if (changes.frequency !== undefined && !FREQUENCIES.includes(changes.frequency as Frequency)) changes.frequency = "Daily";
+  // Text no app writes, other than the stored text kept (the editor offers it as it was)
+  if (changes.frequency !== undefined) changes.frequency = frequencyOf(changes.frequency) || "Daily";
   if (changes.isActive === false) changes.pausedAt = now;
   else if (changes.isActive === true) changes.pausedAt = deleteField();
   const resumed = changes.isActive === true;

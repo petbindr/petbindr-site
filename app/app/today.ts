@@ -244,12 +244,14 @@ export function shouldGiveOn(s: MedicationSchedule, now: Date, tz?: string): boo
   if (start && daysBetween(start, now, tz) < 0) return false;
   if (end && daysBetween(end, now, tz) > 0) return false;
   const days = start ? daysBetween(start, now, tz) : 0;
-  switch (s.frequency) {
-    case "Every Other Day": return days % 2 === 0;
-    case "Every 3 Days": return days % 3 === 0;
-    case "Weekly": return days % 7 === 0;
-    case "Every 2 Weeks": return days % 14 === 0;
-    case "Monthly": {
+  // Another case or spaces around it is the same frequency (" weekly " read as due every
+  // day; list 63, review fl62 #i-6), as the app and the server's frequencyOf read it
+  switch (typeof s.frequency === "string" ? s.frequency.trim().toLowerCase() : "") {
+    case "every other day": return days % 2 === 0;
+    case "every 3 days": return days % 3 === 0;
+    case "weekly": return days % 7 === 0;
+    case "every 2 weeks": return days % 14 === 0;
+    case "monthly": {
       if (!start) return true;
       const n = partsIn(now, tz);
       const daysInMonth = new Date(Date.UTC(n.y, n.m + 1, 0)).getUTCDate();

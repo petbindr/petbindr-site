@@ -9,7 +9,7 @@ import { deleteField, doc, getDoc, setDoc, updateDoc } from "firebase/firestore"
 import { firebase } from "./firebase";
 import { feedingLogId, mealServedOn, repeatSummary, toDate, type MealRepeat } from "./today";
 import {
-  ChangedElsewhere, FREQUENCIES, dayKey, feedingChanges, instantIn, listZone, mealMoves, mealsOnClock, medicationChanges, newId, newMedication, timeAt, timeInput, timesPerDay,
+  ChangedElsewhere, FREQUENCIES, dayKey, frequencyOf, feedingChanges, instantIn, listZone, mealMoves, mealsOnClock, medicationChanges, newId, newMedication, timeAt, timeInput, timesPerDay,
   type FeedingInfo, type Meal, type Medication, type Schedule,
 } from "./care";
 
@@ -214,9 +214,13 @@ const dayStart = (key: string, tz?: string) => dayAtHour(key, 0, tz);
 
 export function MedicationEditor({ petId, med, onDone, tz }: { petId: string; med: Medication | null; onDone: (msg: string) => void; tz?: string }) {
   const [opened] = useState<Medication | null>(med);
+  const openedTimes = (med?.scheduledTimes || []).map((t) => timeInput(t as never, tz)).filter(Boolean);
+  // A stored frequency no app writes ("Once Daily"): offered as stored, so it can be picked again
+  const storedText = med?.frequency && !frequencyOf(med.frequency) ? med.frequency : null;
   const [form, setForm] = useState<MedForm>(() => ({
-    name: med?.medicationName || "", dosage: med?.dosage || "", frequency: med?.frequency || "Daily",
-    times: (med?.scheduledTimes || []).map((t) => timeInput(t as never, tz)).filter(Boolean),
+    // " weekly " opens as Weekly (list 63, review fl62 #i-6); text no app writes stays as stored
+    name: med?.medicationName || "", dosage: med?.dosage || "", frequency: frequencyOf(med?.frequency) || med?.frequency || "Daily",
+    times: openedTimes,
     start: med ? dateInput(med.startDate, tz) : dayKey(new Date(), tz), end: med?.endDate ? dateInput(med.endDate, tz) : "", notes: med?.notes || "",
   }));
   if (form.times.length === 0) form.times = ["08:00"];
@@ -227,6 +231,8 @@ export function MedicationEditor({ petId, med, onDone, tz }: { petId: string; me
     && (!form.end || (!!dayStart(form.end, tz) && form.end >= form.start));
 
   function setFrequency(f: string) {
+    // The stored text picked again: the times it opened with (list 63, review fl62 #i-6)
+    if (storedText && f === storedText) return set({ frequency: f, times: openedTimes.length ? openedTimes : ["08:00"] });
     // Twice / three times a day: offer that many times
     const want = timesPerDay(f);
     const defaults = ["08:00", "20:00", "14:00"];
@@ -291,6 +297,7 @@ export function MedicationEditor({ petId, med, onDone, tz }: { petId: string; me
         <label className={label} htmlFor="med-freq" style={{ fontSize: "14px" }}>How often</label>
         <select id="med-freq" className={input} style={inputStyle} value={form.frequency} onChange={(e) => setFrequency(e.target.value)}>
           {FREQUENCIES.map((f) => <option key={f} value={f}>{f}</option>)}
+          {storedText && <option value={storedText}>{storedText}</option>}
         </select>
       </div>
       <fieldset>
