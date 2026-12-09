@@ -425,7 +425,8 @@ export function doseLinks(med: Pick<MedicationSchedule, "timesAdded" | "timesRem
     const from = stamp.from;
     if (from && from < stamp.at) {
       for (const [k, note] of Object.entries(removed)) {
-        if (!sameDay(note.at, stamp.at, tz) || !(note.at > from)) continue;
+        // A time put back on the medication keeps its note for a chain through it (review fl63 i-4): a row again, not a time in between
+        if (added[k] || !sameDay(note.at, stamp.at, tz) || !(note.at > from)) continue;
         if (note.from && minute(note.from) !== minute(from)) continue;
         const time = moment(k, stamp.at);
         if (minute(time) !== minute(from) && !others.includes(minute(time))) links.push(time);

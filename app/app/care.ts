@@ -499,7 +499,8 @@ export function newMedication(petId: string, m: Omit<Medication, "id" | "petId">
  *  day (the same clock time first, else in clock order: "remove 8:00, save, add 8:00
  *  back"), or to a time added earlier that day, after the miss, that carries no old time
  *  yet ("add 9:00, save, remove 8:00"). Handed on, the note loses its `from`. A note goes
- *  when its time is back on the medication, after two days, or as the oldest past 100.
+ *  when its time is back on the medication (keeping only its `fromKey` and `at`, for a chain
+ *  of moves through it, review fl63 i-4), after two days, or as the oldest past 100.
  *  Each move, and each time that takes a miss over, keeps the old key (`fromKey`), and a
  *  removal note the key its time had been moved from that day, so Today follows a log at
  *  an old time to its dose (`doseLinks`, list 63 O1, the app's LateRule.timeEdit). */
@@ -584,12 +585,20 @@ export function medicationChanges(opened: Medication, mine: Medication, current:
             const stamp = readStamp(out[x]);
             return !added.includes(x) && !!stamp && !stamp.from && today(stamp.at) && stamp.at > owes!;
           }).sort()[0];
-          if (heir) { out[heir] = { at: (out[heir] as Out).at, from: owes, fromKey: k }; owes = undefined; }
+          // An heir moved ahead of time earlier today keeps its own old key: the miss is
+          // linked by `from` (review fl63 i-3, the app's LateRule.timeEdit)
+          if (heir) { out[heir] = { at: (out[heir] as Out).at, from: owes, fromKey: readStamp(out[heir])?.fromKey || k }; owes = undefined; }
         }
         gone[k] = withKey(owes ? { at: now, from: owes } : { at: now }, movedHereFrom(k));
       }
     }
-    for (const k of mineKeys) delete gone[k];
+    // A time back on the medication keeps of its note only what a chain of moves through
+    // it needs, its old key and when (review fl63 i-4: deleting it cut the chain)
+    for (const k of mineKeys) {
+      const note = gone[k];
+      if (note && note.fromKey) gone[k] = { at: note.at, fromKey: note.fromKey };
+      else delete gone[k];
+    }
     const newest = Object.entries(gone).sort(([ka, a], [kb, b]) => (when(b.at)!.getTime() - when(a.at)!.getTime()) || (ka < kb ? 1 : -1)).slice(0, 100);
     const goneOut = Object.fromEntries(newest);
     if (!same(out, storedMap)) changes.timesAdded = out;

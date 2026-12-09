@@ -52,7 +52,7 @@ await admin.doc("pets/rex/medicationSchedules/m2").set({ id: "m2", ...whole });
 await admin.doc("pets/rex/medicationSchedules/m3").set({ id: "m3", ...whole });
 await admin.doc("pets/other/medicationSchedules/x1").set({ id: "x1", ...whole, petId: "other" });
 
-type StampMap = Record<string, { at?: Timestamp; from?: Timestamp }>;
+type StampMap = Record<string, { at?: Timestamp; from?: Timestamp; fromKey?: string }>;
 type Stored = { scheduledTimes: Timestamp[]; isActive: boolean; pausedAt?: Timestamp; timesAdded?: StampMap; timesRemoved?: StampMap };
 const ref = doc(db, "pets/rex/medicationSchedules/m1");
 const read = async (): Promise<Stored> => (await getDoc(ref)).data() as Stored;
@@ -60,7 +60,8 @@ const keys = (m?: StampMap) => Object.keys(m || {}).sort().join();
 const isAt = (t: Timestamp | undefined, d: Date) => t instanceof Timestamp && t.toMillis() === d.getTime();
 /** Every entry is { at, from? } with times, the shape the app's reader takes */
 const wellFormed = (m?: StampMap) => Object.values(m || {}).every((v) => v.at instanceof Timestamp
-  && Object.keys(v).every((k) => k === "at" || k === "from") && (!("from" in v) || v.from instanceof Timestamp));
+  && Object.keys(v).every((k) => k === "at" || k === "from" || k === "fromKey") && (!("from" in v) || v.from instanceof Timestamp)
+  && (!("fromKey" in v) || /^([01]\d|2[0-3])[0-5]\d$/.test(String(v.fromKey))));
 
 /** One save as the website makes it: read, edit the times, write `medicationChanges`, read back */
 async function save(times: Date[] | null, now: Date, extra: Partial<Medication> = {}): Promise<{ changes: Record<string, unknown>; stored: Stored }> {
@@ -98,7 +99,9 @@ check("site, the missed dose's time removed: its stamp goes and the miss passes 
 s = (await save([clock(9), clock(14)], at(12, 20))).stored;
 check("site, that time put back the same day: stamped as added, the miss stays where it went",
   keys(s.timesAdded) === "0900,1400" && isAt(s.timesAdded!["0900"].at, at(12, 20)) && !("from" in s.timesAdded!["0900"]) && isAt(s.timesAdded!["1400"].from, at(8)));
-check("... its removal note is gone, the others stay", keys(s.timesRemoved) === "0800,2000");
+// 9:00 had been moved there from 8:00: its note keeps that, for a chain of moves through it (review fl63 i-4)
+check("... its removal note keeps only its old key, the others stay", keys(s.timesRemoved) === "0800,0900,2000"
+  && isAt(s.timesRemoved!["0900"].at, at(12, 15)) && s.timesRemoved!["0900"].fromKey === "0800" && !("from" in s.timesRemoved!["0900"]));
 
 // The other order, on its own medication: remove the missed 8:00 with nothing to take it, put it back
 const ref3 = doc(db, "pets/rex/medicationSchedules/m3");

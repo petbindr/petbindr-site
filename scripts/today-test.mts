@@ -151,6 +151,15 @@ check("Given After All: time given moves to now", giveFields.actualTime?.getTime
   // Review fl63 i-5: a malformed old key ("0999" would roll over to 10:39) is no old time: the 10:39 log is 10 AM's own
   const badKey = doseLinks({ timesAdded: { "1000": { at: ts(z(9)), fromKey: "0999" } }, timesRemoved: {} } as never, tz);
   check("fl64 i-5 a fromKey 0999 gives the 10 AM dose no old time (not 10:39)", badKey(z(10)).length === 0);
+  // Review fl63 i-4: a put-back time's kept note carries a chain; as a row again it is no time in between
+  const putBack = doseLinks({ timesAdded: { "0900": { at: ts(z(7, 45)), from: ts(z(7)), fromKey: "0800" }, "0800": { at: ts(z(7, 50)) } },
+    timesRemoved: { "0700": { at: ts(z(7, 30)) }, "0800": { at: ts(z(7, 45)), fromKey: "0700" } } } as never, tz);
+  check("fl63 i-4 a put-back time's kept note carries 9 AM's chain to 7 AM", putBack(z(9)).some((d) => d.getTime() === z(7).getTime()));
+  const betweenMap = { timesAdded: { "1000": { at: ts(z(7)), from: ts(z(6)), fromKey: "0600" }, "0800": { at: ts(z(7, 20)) } } as Record<string, unknown>,
+    timesRemoved: { "0600": { at: ts(z(7)) }, "0800": { at: ts(z(7, 10)), fromKey: "0730" } } };
+  check("fl63 i-4 ... a put-back time isn't one a moved row had in between", !doseLinks(betweenMap as never, tz)(z(10)).some((d) => d.getTime() === z(8).getTime()));
+  check("fl63 i-4 ... while taken off it was",
+    doseLinks({ ...betweenMap, timesAdded: { "1000": betweenMap.timesAdded["1000"] } } as never, tz)(z(10)).some((d) => d.getTime() === z(8).getTime()));
   const kept = doseLinks({ timesAdded: { "1000": { at: ts(z(9, 45)), from: ts(z(8)), fromKey: "0930" } },
     timesRemoved: { "0800": { at: ts(z(9)) }, "0930": { at: ts(z(9, 45)), fromKey: "0800" } } } as never, tz);
   const given930 = [{ id: "g", scheduleId: "m", scheduledTime: ts(z(9, 30)), wasGiven: true }] as never;
