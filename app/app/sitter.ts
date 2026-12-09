@@ -423,7 +423,8 @@ function scan(chars: string[], start: number, st: Scan): [string, number, boolea
       if (!hasDigit) firstDigit = i;
       out += ch; hasDigit = true; i++; continue;
     }
-    if (ch === "+") { if (out === "") out = "+"; i++; continue; }
+    // after a whole number a "+" starts the next one (review fl60 #19)
+    if (ch === "+") { if (out === "") out = "+"; else if (digitCount(out) >= 7) break; i++; continue; }
     if (isLetter(ch)) {
       let j = i;
       while (j < chars.length && isLetter(chars[j])) j++;

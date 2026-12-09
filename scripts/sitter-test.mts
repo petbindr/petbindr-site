@@ -79,6 +79,8 @@ check("small photo kept", fitInside(800, 600).width === 800);
 check("tel link", telHref("(555) 010-0100") === "tel:5550100100");
 check("tel keeps a leading +", telHref("+1 555 010 0100") === "tel:+15550100100");
 check("tel stops at an extension", telHref("555-1234 x89") === "tel:5551234" && telHref("555-1234 ext. 2") === "tel:5551234");
+check("a + after a whole number starts the second (review fl60 #19)",
+  telHref("+1 859-555-1234 +1 859-555-9876") === "tel:+18595551234" && telHref("555-1234 +1 859-555-9876") === "tel:5551234");
 check("tel takes the first of two numbers", telHref("555-1234 / 555-9876") === "tel:5551234" && telHref("555-1234, 555-9876") === "tel:5551234");
 check("tel skips words before the number", telHref("Mom: 555-1234") === "tel:5551234");
 check("tel with no digits has none", telHref("none") === "tel:");
