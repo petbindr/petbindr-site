@@ -1,5 +1,5 @@
 // Checks for app/app/today.ts (web Today list and check-offs). Run: node scripts/today-test.mts
-import { tasksFor, feedingLogDoc, mealServedOn, repeatSummary, logsForSlot, mayChangeDose, doseChangeFields } from "../app/app/today.ts";
+import { tasksFor, feedingLogDoc, mealServedOn, repeatSummary, logsForSlot, doseLinks, mayChangeDose, doseChangeFields } from "../app/app/today.ts";
 
 let ok = 0, bad = 0;
 const check = (label: string, cond: boolean) => { cond ? ok++ : bad++; console.log(cond ? "ok   " : "WRONG", label); };
@@ -102,5 +102,32 @@ check("Didn't Give It: wasGiven false, time kept", skipFields.wasGiven === false
 const giveFields = doseChangeFields(true, "sam", new Date(5000)) as { actualTime?: Date };
 check("Given After All: time given moves to now", giveFields.actualTime?.getTime() === 5000);
 
+// A given dose's time moved on (list 62 O5): 8 AM missed, moved at 10 AM to 7 PM, given
+// at 7 PM, then 7 PM moved at 7:30 PM to 11 PM: the 7 PM log is the 11 PM dose's, not 8 PM's
+{
+  const tz = "America/Los_Angeles";
+  const z = (h: number, mi = 0) => new Date(Date.UTC(2026, 11, 8, h + 8, mi));
+  const med = { timesAdded: { "2300": { at: ts(z(19, 30)), from: ts(z(8)) } },
+    timesRemoved: { "0800": { at: ts(z(10)) }, "1900": { at: ts(z(19, 30)) } } };
+  const given7 = [{ id: "g7", scheduleId: "m", scheduledTime: ts(z(19)), wasGiven: true }] as never;
+  const slots = [z(20), z(23)], links = doseLinks(med, tz);
+  check("moved on after it was given: 11 PM has the 7 PM log", logsForSlot(z(23), slots, given7, tz, links).length === 1);
+  check("... and 8 PM doesn't", logsForSlot(z(20), slots, given7, tz, links).length === 0);
+  check("... without links, the nearest (8 PM), as before", logsForSlot(z(20), slots, given7, tz).length === 1);
+  const far = doseLinks({ timesAdded: { "2330": { at: ts(z(19, 30)), from: ts(z(8)) } }, timesRemoved: med.timesRemoved }, tz);
+  check("moved 4.5 hours: neither has it", logsForSlot(z(20), [z(20), z(23, 30)], given7, tz, far).length === 0
+    && logsForSlot(z(23, 30), [z(20), z(23, 30)], given7, tz, far).length === 0);
+  const i2 = doseLinks({ timesAdded: { "2300": { at: ts(z(20, 45)), from: ts(z(8)) } },
+    timesRemoved: { "0800": { at: ts(z(10)) }, "2030": { at: ts(z(20, 45)) } } }, tz);
+  const given830 = [{ id: "g", scheduleId: "m", scheduledTime: ts(z(20, 30)), wasGiven: true }] as never;
+  check("#i-2 the 8:30 PM log is 11 PM's: 8 PM not given", logsForSlot(z(23), slots, given830, tz, i2).length === 1
+    && logsForSlot(z(20), slots, given830, tz, i2).length === 0);
+  const i1 = doseLinks({ timesAdded: { "1100": { at: ts(z(9)), from: ts(z(8)) }, "1800": { at: ts(z(15)), from: ts(z(14)) } },
+    timesRemoved: { "0800": { at: ts(z(9)) }, "1400": { at: ts(z(15)) } } }, tz);
+  const given2 = [{ id: "g", scheduleId: "m", scheduledTime: ts(z(14)), wasGiven: true }] as never;
+  check("#i-1 the 2 PM log is 6 PM's, not the missed 11 AM's", logsForSlot(z(18), [z(11), z(18)], given2, tz, i1).length === 1
+    && logsForSlot(z(11), [z(11), z(18)], given2, tz, i1).length === 0);
+  check("a bare stamp isn't read", doseLinks({ timesAdded: { "2300": ts(z(19, 30)) } }, tz)(z(23)).length === 0);
+}
 console.log(`\n${ok} ok, ${bad} wrong`);
 process.exit(bad ? 1 : 0);

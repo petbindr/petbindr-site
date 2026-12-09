@@ -88,7 +88,9 @@ export function FeedingEditor({ petId, schedule, onDone, tz }: { petId: string; 
         const kept = openedOn?.scheduleItems?.find((m) => m.id === r.id);
         // Unchanged time: the stored value as it was (same date), so it doesn't count as an edit
         const time = old && timeInput(old.time, tz) === r.time ? kept?.time ?? old.time : timeAt(r.time, r.keepDateOf, undefined, zone)!;
-        return { id: r.id, time, portion: r.portion.trim(), ...(r.notes.trim() ? { notes: r.notes.trim() } : {}) };
+        // An empty portion is the usual one, as the app saves it (review fl62 #iii-3: "8:00 AM — "
+        // in the app's Quick Reference, no portion on Today, the reminder or the alert)
+        return { id: r.id, time, portion: r.portion.trim() || portion.trim(), ...(r.notes.trim() ? { notes: r.notes.trim() } : {}) };
       });
       const saveAt = new Date();
       // The meals taken off here that were fed today: a fed meal leaves no miss
@@ -244,10 +246,12 @@ export function MedicationEditor({ petId, med, onDone, tz }: { petId: string; me
       const current = snap && snap.exists() ? ({ ...(snap.data() as Medication), id: snap.id }) : null;
       // Typed times go on the stored list's clock, and that zone is sent (review 2026-12-03 #3)
       const zone = listZone(current, tz);
+      // In clock order, as the app lists them (review fl62 #iii-2: [8:00 PM, 8:00 AM]
+      // read "Morning Dose 8:00 PM" in the app's editor and listed unsorted on the link page)
       const times = form.times.map((t, i) => {
         const old = opened?.scheduledTimes?.[i];
-        return old && timeInput(old as never, tz) === t ? old : timeAt(t, old as never, undefined, zone)!;
-      });
+        return { t, at: old && timeInput(old as never, tz) === t ? old : timeAt(t, old as never, undefined, zone)! };
+      }).sort((a, b) => a.t.localeCompare(b.t)).map((x) => x.at);
       const startOld = opened && dateInput(opened.startDate, tz) === form.start ? opened.startDate : dayStart(form.start, tz)!;
       const endOld = opened?.endDate && dateInput(opened.endDate, tz) === form.end ? opened.endDate : form.end ? dayAtNoon(form.end, tz) : null;
       const mine: Omit<Medication, "id"> = {
