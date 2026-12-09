@@ -384,22 +384,72 @@ function labelBefore(chars: string[], digit: number, start: number): boolean {
   return k >= start && isLetter(chars[k]);
 }
 
-/** Whether a label word ("Rm", "Apt.", "Suite", "Box"...) comes right before `digit`, after a space or a ".":
- *  "Rm 205/555-1234" can't be told from an area code and a slash, a plain word before one can ("Vet 859/555-1234"
- *  had no link; list 65, review fl64 ii-4), as the app's PhoneDial */
-function labelWordBefore(chars: string[], digit: number, start: number): boolean {
+/** Whether a word comes right before `digit` (after spaces or a ".", or stuck to it) that isn't a phone word or a
+ *  name after "Dr": "Rm 205/555-1234" can't be told from an area code and a slash, "Vet 859/555-1234" can (list 65,
+ *  review fl64 ii-4). Any other word gives no link: "Flat 205/555-1234", "Order 205/..." dialed 2055551234 while only
+ *  a list of label words did (review fl65 i-1). As the app's PhoneDial */
+function otherWordBefore(chars: string[], digit: number, start: number): boolean {
   let k = digit - 1;
   while (k >= start && isSpace(chars[k]) && !isLineBreak(chars[k])) k--;
   if (k >= start && chars[k] === ".") k--;
-  else if (k === digit - 1) return false;
   let w = k;
   while (w >= start && isLetter(chars[w])) w--;
-  return w < k && LABEL_WORDS.includes(chars.slice(w + 1, k + 1).join("").toLowerCase());
+  if (w >= k) return false;
+  if (PHONE_WORDS.includes(chars.slice(w + 1, k + 1).join("").toLowerCase())) return false;
+  // a name after "Dr" or "Dr." ("Dr. Lee 859/555-1234")
+  let m = w;
+  while (m >= start && isSpace(chars[m]) && !isLineBreak(chars[m])) m--;
+  if (m < w && m >= start && chars[m] === ".") m--;
+  let v = m;
+  while (v >= start && isLetter(chars[v])) v--;
+  return !(m < w && v < m && ["dr", "doctor"].includes(chars.slice(v + 1, m + 1).join("").toLowerCase()));
 }
-const LABEL_WORDS = ["rm", "rms", "room", "rooms", "apt", "apts", "apartment", "suite", "suites", "ste",
-  "unit", "units", "box", "bldg", "building", "fl", "flr", "floor", "lot", "space", "spc", "ward", "bed", "bay", "cabin",
-  "site", "slip", "stall", "dept", "office", "ofc", "no", "num", "door", "gate", "dock", "pier", "hangar", "wing", "level",
-  "lvl", "kennel", "run", "pen", "hwy", "rte", "route", "exit"];
+const PHONE_WORDS = ["vet", "vets", "veterinarian", "cell", "cellphone", "mobile", "mob", "home",
+  "work", "phone", "ph", "tel", "telephone", "call", "text", "txt", "main", "landline", "line", "emergency", "er", "clinic",
+  "hospital", "desk", "direct", "pager", "hours", "contact", "mom", "dad", "mum", "mother", "father", "wife", "husband",
+  "partner", "sister", "brother", "son", "daughter", "grandma", "grandpa", "neighbor", "neighbour", "friend", "sitter",
+  "owner", "walker", "groomer", "mon", "tue", "tues", "wed", "thu", "thur", "thurs", "fri", "sat", "sun", "monday",
+  "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday", "weekdays", "weekends", "weekend", "days",
+  "nights", "evenings", "am", "pm"];
+
+/** Whether a word or digits come right before `digit` (after spaces on the same line): "Rm 911/555-1234", "Rm 1 911/..." */
+function wordOrDigitsBefore(chars: string[], digit: number): boolean {
+  let k = digit - 1;
+  while (k >= 0 && isSpace(chars[k]) && !isLineBreak(chars[k])) k--;
+  if (k < 0) return false;
+  return isLetter(chars[k]) || isDigit(chars[k]) || (chars[k] === "." && k >= 1 && isLetter(chars[k - 1]));
+}
+
+/** Where the fraction ends when the "." at `dot` makes a decimal ("9.11", "99.9", "0.00"): digits that no "." or
+ *  dash joins to more digits before them, one or two digits after it, and no "." and digit after those
+ *  ("859.555.1234", "01.42.68.53.00" and "555-1234.5" aren't decimals). Review fl65 i-3, as the app's PhoneDial */
+function decimalEnd(chars: string[], dot: number): number | null {
+  if (dot <= 0 || !isDigit(chars[dot - 1])) return null;
+  let d = dot - 1;
+  while (d >= 0 && isDigit(chars[d])) d--;
+  if (d >= 1 && (chars[d] === "." || DASHES.includes(chars[d])) && isDigit(chars[d - 1])) return null;
+  let j = dot + 1;
+  while (isDigit(chars[j])) j++;
+  if (j - dot - 1 !== 1 && j - dot - 1 !== 2) return null;
+  if (chars[j] === "." && isDigit(chars[j + 1])) return null;
+  return j;
+}
+
+/** Whether a list or bracket label ("1)", "1.)", "[9]", "2. ") or a label's own one or two digits ("Kids 2,3",
+ *  "Rm 2"; not a lone 1, which may be a country code) come before `digit`: a range after them is a label too
+ *  ("1) 4-12 555-1234" dialed 4125551234, review fl65 i-4). As the app's PhoneDial */
+function rangeLabelBefore(chars: string[], digit: number): boolean {
+  let k = digit - 1;
+  while (k >= 0 && isSpace(chars[k]) && !isLineBreak(chars[k])) k--;
+  if (k < 1) return false;
+  if ((chars[k] === ")" || chars[k] === "]") && (isDigit(chars[k - 1]) || chars[k - 1] === ".")) return true;
+  if (k >= digit - 1) return false;
+  if (chars[k] === "." && isDigit(chars[k - 1])) return true;
+  if (!isDigit(chars[k])) return false;
+  let d = k;
+  while (d >= 0 && isDigit(chars[d])) d--;
+  return (k - d === 1 || k - d === 2) && !(k === d + 1 && chars[k] === "1") && labelBefore(chars, d + 1, 0);
+}
 
 /** Whether a dash and a digit come next, after spaces on the same line ("(1)-12"); with `most`, a group of
  *  at most that many digits that no dash or dot goes on from ("Rm 4 - 12", not "Line 2 - 911" or
@@ -468,12 +518,12 @@ function digitNext(chars: string[], start: number): boolean {
 }
 
 /** A "/" between an area code (3 digits from 2-9, not an N11 code like 911; a 1 may come before it)
- *  and 7 digits joined by "-" or "." is a separator: "859/555-1234" */
-function slashJoins(chars: string[], i: number, out: string): boolean {
+ *  and 7 digits joined by "-" or "." is a separator: "859/555-1234". With `anyCode`, any 3 digits */
+function slashJoins(chars: string[], i: number, out: string, anyCode = false): boolean {
   if (i === 0 || !isDigit(chars[i - 1]) || !isDigit(chars[i + 1])) return false;
   let d = out.startsWith("+") ? out.slice(1) : out;
   if (d.length === 4 && d[0] === "1") d = d.slice(1);
-  if (d.length !== 3 || d[0] === "0" || d[0] === "1" || (d[1] === "1" && d[2] === "1")) return false;
+  if (d.length !== 3 || (!anyCode && (d[0] === "0" || d[0] === "1" || (d[1] === "1" && d[2] === "1")))) return false;
   let n = 0;
   for (let k = i + 1; k < chars.length && (isDigit(chars[k]) || chars[k] === "-" || chars[k] === "."); k++) if (isDigit(chars[k])) n++;
   return n === 7;
@@ -576,11 +626,31 @@ function scan(chars: string[], start: number, st: Scan): [string, number, boolea
       i++; continue;
     }
     if (hasLetters && ch === "(") break;
-    if (ch === "/" && hasDigit && slashJoins(chars, i, out)) {
-      // "859/555-1234" (review fl62 iii-6). After a label word, "Rm 205/555-1234" (dialed 2055551234) can't be
-      // told from it: no link (list 64; only after a label word since list 65, "Vet 859/555-1234" dials)
-      if (labelWordBefore(chars, firstDigit, start)) return nothing;
+    if (ch === "/" && hasDigit && slashJoins(chars, i, out, true)) {
+      // "859/555-1234" (review fl62 iii-6). After a word, "Rm 205/555-1234" (dialed 2055551234) can't be told from it:
+      // no link (list 64; a phone word or a name after "Dr" dials since list 65, "Vet 859/555-1234"; any other word
+      // since review fl65 i-1). Not an area code (N11, 0 or 1): two numbers ("911/555-1234"), but after a word or
+      // digits no link, as after an area code ("Rm 911/555-1234" dialed 911, review fl65 i-2)
+      if (!slashJoins(chars, i, out)) {
+        if (wordOrDigitsBefore(chars, firstDigit)) return nothing;
+        break;
+      }
+      if (otherWordBefore(chars, firstDigit, start)) return nothing;
       i++; continue;
+    }
+    if (ch === "." && hasDigit && !hasLetters) {
+      const end = decimalEnd(chars, i);
+      if (end !== null) {
+        // a decimal ("Weight 9.11 kg", "Temp 99.9", "1) 0.00") is no number (they dialed 911, 999, 000): a label,
+        // and a whole number after it is dialed, nothing shorter ("Weight 9.11 9 11"). After a number of 7 digits or
+        // more it ends the number; after fewer they are a label with it (review fl65 i-3)
+        let d = i - 1;
+        while (d > firstDigit && isDigit(chars[d - 1])) d--;
+        out = out.slice(0, out.length - (i - d));
+        if (digitCount(out) >= 7) return [out, d, false];
+        const rest = digitsFrom(chars, end, st);
+        return digitCount(rest) >= 7 ? [rest, chars.length, false] : nothing;
+      }
     }
     if (hasDigit && (isLineBreak(ch) || "/,;#|&".includes(ch))) break;
     if (hasDigit && ch === ":") {
@@ -608,8 +678,9 @@ function scan(chars: string[], start: number, st: Scan): [string, number, boolea
       const rest = digitsFrom(chars, i + 1, st);
       // not 3 digits typed in groups of one and two ("1) 1 12", "1) 9-11" dialed 112 and 911; list 65)
       if (digitCount(rest) >= 3) return digitCount(rest) === 3 && mixedGroups(chars, i + 1) ? nothing : [rest, chars.length, false];
-      // before one or two digits: no link ("1) 12" dialed 112, list 64, review fl63 iii-5)
-      if ((digitCount(rest) === 1 || digitCount(rest) === 2) && digitNext(chars, i + 1)) return nothing;
+      // before one or two digits: no link ("1) 12" dialed 112, list 64, review fl63 iii-5). Also before digits that
+      // give nothing, a range or a decimal ("1) 9-11", "1) 0.00"; review fl65 i-3/i-4)
+      if (digitCount(rest) <= 2 && digitNext(chars, i + 1)) return nothing;
       // "1.)" is a list label too ("1.) 12" dialed 112). One with words after it and no number of 3 digits
       // or more dials nothing ("1) Apt. 4-12" dialed 1; list 65, review fl64 ii-7)
       // (only a label the text starts with: "Rm 9 1 1) days" read from the last 1 is no list)
@@ -621,14 +692,33 @@ function scan(chars: string[], start: number, st: Scan): [string, number, boolea
       // a bracketed one-digit label: "(2) 859-555-1234" dialed 2859... (review fl62 iii-6).
       // Not "(1)", a country code; only before a number of 3 digits or more
       const rest = digitsFrom(chars, i + 3, st);
-      if (chars[i + 1] !== "1" && digitCount(rest) >= 3) return digitCount(rest) === 3 && mixedGroups(chars, i + 3) ? nothing : [rest, chars.length, false];
+      // "(1)" too before 3 digits in groups of one and two: "(1) 9 11" dialed 1911 (review fl65 i-5)
+      if (digitCount(rest) === 3 && mixedGroups(chars, i + 3)) return nothing;
+      if (chars[i + 1] !== "1" && digitCount(rest) >= 3) return [rest, chars.length, false];
       // before one or two digits, "(1)" too: no link ("(1) 12" dialed 112, list 64)
-      if ((digitCount(rest) === 1 || digitCount(rest) === 2) && (digitNext(chars, i + 3) || dashThenDigit(chars, i + 3))) return nothing;
+      // also before digits that give nothing, a range or a decimal ("[9] 9-11", "[9] 1.12 kg"; review fl65 i-3/i-4)
+      if (digitCount(rest) <= 2 && (digitNext(chars, i + 3) || (digitCount(rest) > 0 && dashThenDigit(chars, i + 3)))) return nothing;
       // "(1)" before a group of one or two digits is a label, not a country code: "(1) 12, 555-1234" dialed
       // 112 (list 65, review fl64 ii-7). The whole number after them, or nothing
       if (chars[i + 1] === "1" && digitNext(chars, i + 3)) {
         const [first] = scan(chars, i + 3, { ranOff: false });
-        if (digitCount(first) === 1 || digitCount(first) === 2) return digitCount(rest) >= 7 ? [rest, chars.length, false] : nothing;
+        // a range there too ("(1) 9-11 555-1234" dialed 19115551234; review fl65 i-4)
+        let g = i + 3;
+        while (g < chars.length && isSpace(chars[g]) && !isLineBreak(chars[g])) g++;
+        let e = g;
+        while (isDigit(chars[e])) e++;
+        let range = false;
+        if ((e - g === 1 || e - g === 2) && dashThenDigit(chars, e, 2)) {
+          // as the range rule below: no more digits after it, or only after a gap ("(1) 9-11 - 555-1234" isn't one)
+          let d = e;
+          while (d < chars.length && ((isSpace(chars[d]) && !isLineBreak(chars[d])) || DASHES.includes(chars[d]))) d++;
+          let j = d;
+          while (isDigit(chars[j])) j++;
+          let k = j;
+          while (k < chars.length && ((isSpace(chars[k]) && !isLineBreak(chars[k])) || DASHES.includes(chars[k]) || chars[k] === ".")) k++;
+          range = !isDigit(chars[k]) || (j < k && chars.slice(j, k).every((c) => isSpace(c) && !isLineBreak(c)));
+        }
+        if (digitCount(first) === 1 || digitCount(first) === 2 || range) return digitCount(rest) >= 7 ? [rest, chars.length, false] : nothing;
       }
       opened = true;
       i++; continue;
@@ -660,7 +750,8 @@ function scan(chars: string[], start: number, st: Scan): [string, number, boolea
           && !(out.length === 2 && digitCount(rest) >= 8 && !oneThenWhole(chars, i, rest))) return [rest, chars.length, false];
         // one or two digits after the label: too short for any number, and joined they made 112 or 911
         // ("Apt 1 12", "Rm 9 11"): no link (list 64, review fl63 iii-5)
-        if (!out.startsWith("0") && (digitCount(rest) === 1 || digitCount(rest) === 2) && digitNext(chars, i)) return nothing;
+        // Also digits that give nothing, a range or a decimal ("Rm 1 1-12", "Rm 4 9.11"; review fl65 i-3/i-4)
+        if (!out.startsWith("0") && digitCount(rest) <= 2 && digitNext(chars, i)) return nothing;
       }
       if (space && digitCount(out) >= 7 && hoursFollow(chars, i + 1)) break;
       // a short group after a whole number ("859-555-1234 7 days", "(24/7)", "9 to 5") is a note
@@ -693,8 +784,8 @@ function scan(chars: string[], start: number, st: Scan): [string, number, boolea
     }
     if (DASHES.includes(ch) && !hasLetters && (out.length === 1 || out.length === 2) && !out.startsWith("+") && firstDigit + out.length <= i
     && chars.slice(firstDigit + out.length, i).every((c) => isSpace(c) && !isLineBreak(c))
-      && labelBefore(chars, firstDigit, start)) {
-      // a range after a word, "Rm 9-11" or "Ward 1-12" (they dialed 911 and 112): no link. Not when more
+      && (labelBefore(chars, firstDigit, start) || rangeLabelBefore(chars, firstDigit))) {
+      // a range after a word (or a list label, review fl65 i-4), "Rm 9-11" or "Ward 1-12" (they dialed 911 and 112): no link. Not when more
       // digits follow ("Dial 9-1-1"); list 64, review fl63 iii-5. Spaces around the dash too ("Rm 9 - 11", review fl64 ii-1)
       let d = i + 1;
       while (d < chars.length && isSpace(chars[d]) && !isLineBreak(chars[d])) d++;
