@@ -151,6 +151,18 @@ mc = medicationChanges(med, { ...med, dosage: "6 mg" }, med, del, stopAt);
 check("an edit that leaves the times alone writes no stamp", !("timesAdded" in mc));
 mc = medicationChanges(med, { ...med, isActive: false }, med, del, stopAt);
 check("Stop Giving It writes no time stamp", !("timesAdded" in mc));
+// Fresh list 66 #5 (review fl65 ii-2): a stamp left on a time that isn't listed (an offline phone's save from a
+// stale copy) goes with the next save, also one that leaves the times alone; the removal notes stay
+{
+  const strayMed = { ...med, scheduledTimes: [t8], timesAdded: { "0800": { at: stopAt }, "2000": { at: stopAt } },
+    timesRemoved: { "2000": { at: stopAt, fromKey: "1900" } } };
+  mc = medicationChanges(strayMed, { ...strayMed, dosage: "6 mg" }, strayMed, del, stopAt);
+  check("fl66 #5 a save drops a stamp whose time isn't listed, the removal note stays",
+    same(mc.timesAdded, { "0800": { at: stopAt } }) && !("timesRemoved" in mc) && mc.dosage === "6 mg");
+  mc = medicationChanges(strayMed, { ...strayMed, scheduledTimes: [t8, t14] }, strayMed, del, stopAt);
+  check("fl66 #5 ... and a save that changes the times", Object.keys(mc.timesAdded as object).sort().join() === "0800,1400"
+    && (mc.timesRemoved === undefined || (mc.timesRemoved as Record<string, unknown>)["2000"] !== undefined));
+}
 mc = medicationChanges(med, { ...med, dosage: "5.4 mg" }, med, del);
 check("another edit leaves pausedAt alone", !("pausedAt" in mc));
 mc = medicationChanges(stopped, { ...stopped, isActive: false, notes: "x" }, stopped, del);

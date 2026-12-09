@@ -611,6 +611,12 @@ export function medicationChanges(opened: Medication, mine: Medication, current:
     const goneOut = Object.fromEntries(newest);
     if (!same(out, storedMap)) changes.timesAdded = out;
     if (!same(goneOut, storedGone)) changes.timesRemoved = goneOut;
+  } else if (Object.keys(changes).length && current.timesAdded && typeof current.timesAdded === "object") {
+    // A stamp left on a time that isn't listed (an offline phone's save from a stale copy,
+    // review fl65 ii-2) goes with the next save too; the removal notes stay (list 66 #5)
+    const listed = (current.scheduledTimes || []).map((t) => timeKey(t, zone)).filter(Boolean);
+    const kept = Object.fromEntries(Object.entries(current.timesAdded).filter(([k]) => listed.includes(k)));
+    if (Object.keys(kept).length !== Object.keys(current.timesAdded).length) changes.timesAdded = kept;
   }
   return changes;
 }

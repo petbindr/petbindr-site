@@ -356,7 +356,7 @@ function doseShownBy(log: MedicationLog, names: Record<string, string>): string 
  *  marks a 10:30 dose given). Returns (slot) => Date[], with `.gone(on)`. */
 export type DoseLinks = ((slot: Date) => Date[]) & { gone?: (on: Date) => { time: Date; links: Date[] }[] };
 const NO_LINKS: DoseLinks = Object.assign(() => [], { gone: () => [] });
-export function doseLinks(med: Pick<MedicationSchedule, "timesAdded" | "timesRemoved">, tz?: string): DoseLinks {
+export function doseLinks(med: Pick<MedicationSchedule, "timesAdded" | "timesRemoved" | "scheduledTimes" | "timesZone" | "timesZoneRead">, tz?: string): DoseLinks {
   type Note = { at: Date; from: Date | null; fromKey: string | null };
   const read = (map: unknown) => {
     const out: Record<string, Note> = {};
@@ -375,6 +375,18 @@ export function doseLinks(med: Pick<MedicationSchedule, "timesAdded" | "timesRem
   if (!Object.keys(added).length && !Object.keys(removed).length) return NO_LINKS;
   const minute = (d: Date) => Math.floor(d.getTime() / 60000);
   const pad = (n: number) => String(n).padStart(2, "0");
+  // The keys of the times listed now, on the schedule's clock (as Today lists them). Put back
+  // means a stamp AND listed, as the app's pairingLinks and the server (list 66 #4, review fl65
+  // ii-2: a stamp left on a time taken off read as put back, so its chain held no log and a
+  // 7:30 log marked 10:00, a missed 6:00, given). No list (none is stored without one): the stamps
+  const listed = Array.isArray(med.scheduledTimes)
+    ? new Set(med.scheduledTimes.map(toDate).filter((t): t is Date => !!t).map((t) => {
+      const p = partsIn(mealClockTime(t, med, tz), tz);
+      return `${pad(p.h)}${pad(p.mi)}`;
+    }))
+    : null;
+  const isListed = (k: string) => (listed ? listed.has(k) : !!added[k]);
+  const putBack = (k: string) => !!added[k] && isListed(k);
   const moment = (key: string, on: Date) => {
     const p = partsIn(on, tz);
     return dateIn(p.y, p.m, p.d, Number(key.slice(0, 2)), Number(key.slice(2)), tz);
@@ -410,23 +422,29 @@ export function doseLinks(med: Pick<MedicationSchedule, "timesAdded" | "timesRem
     const index = news.indexOf(key);
     return index >= 0 && index < olds.length ? [moment(olds[index], stamp.at)] : [];
   };
-  const gone = (on: Date) => Object.keys(removed)
-    .filter((k) => !added[k] && removed[k].fromKey && sameDay(removed[k].at, on, tz))
-    .map((k) => ({ time: moment(k, on), links: chain(removed[k].fromKey, on, removed[k].at) }));
+  // Each time taken off that day and not put back, with the times it had: those not listed
+  // (`.gone`), and those listed again without a stamp, which hold their chain's log as the
+  // app does (list 66 #4, review fl65 ii-1 option (b): dropped here, a 7:30 log moved to
+  // 8:00 marked 10:00, a missed 6:00, given)
+  const held = (on: Date) => Object.keys(removed)
+    .filter((k) => !putBack(k) && removed[k].fromKey && sameDay(removed[k].at, on, tz))
+    .map((k) => ({ key: k, time: moment(k, on), links: chain(removed[k].fromKey, on, removed[k].at) }));
+  const gone = (on: Date) => held(on).filter((g) => !isListed(g.key)).map(({ time, links }) => ({ time, links }));
   const links = (slot: Date) => {
     const p = partsIn(slot, tz);
     const key = `${pad(p.h)}${pad(p.mi)}`;
     const stamp = added[key];
-    if (!stamp || !sameDay(stamp.at, slot, tz)) return [];
+    if (!stamp) return held(slot).filter((g) => g.key === key).flatMap((g) => g.links).filter((t) => sameDay(t, slot, tz));
+    if (!sameDay(stamp.at, slot, tz)) return [];
     const links = direct(key);
     // Another time's old time is that dose's, not one this dose had in between (review fl62 #i-1)
-    const others = [...Object.keys(added).filter((k) => k !== key && sameDay(added[k].at, slot, tz)).flatMap(direct),
-      ...gone(slot).flatMap((g) => g.links)].map(minute);
+    const others = [...Object.keys(added).filter((k) => k !== key && putBack(k) && sameDay(added[k].at, slot, tz)).flatMap(direct),
+      ...held(slot).flatMap((g) => g.links)].map(minute);
     const from = stamp.from;
     if (from && from < stamp.at) {
       for (const [k, note] of Object.entries(removed)) {
         // A time put back on the medication keeps its note for a chain through it (review fl63 i-4): a row again, not a time in between
-        if (added[k] || !sameDay(note.at, stamp.at, tz) || !(note.at > from)) continue;
+        if (putBack(k) || !sameDay(note.at, stamp.at, tz) || !(note.at > from)) continue;
         if (note.from && minute(note.from) !== minute(from)) continue;
         const time = moment(k, stamp.at);
         if (minute(time) !== minute(from) && !others.includes(minute(time))) links.push(time);

@@ -165,6 +165,27 @@ check("Given After All: time given moves to now", giveFields.actualTime?.getTime
   check("fl63 i-4 ... a put-back time isn't one a moved row had in between", !doseLinks(betweenMap as never, tz)(z(10)).some((d) => d.getTime() === z(8).getTime()));
   check("fl63 i-4 ... while taken off it was",
     doseLinks({ ...betweenMap, timesAdded: { "1000": betweenMap.timesAdded["1000"] } } as never, tz)(z(10)).some((d) => d.getTime() === z(8).getTime()));
+  // Fresh list 66 #4 (review fl65 ii-1 option (b), ii-2): put back = a stamp AND listed; the same cases as the
+  // app's late-rule-test and the server's dose-days-test
+  {
+    const base = { "1000": { at: ts(z(7)), from: ts(z(6)), fromKey: "0600" } };
+    const notes = { "0600": { at: ts(z(7)) }, "0800": { at: ts(z(7, 10)), fromKey: "0730" } };
+    const stray = { ...base, "0800": { at: ts(z(7, 20)) } };
+    const two = [z(8), z(10)];
+    const lg = (...ds: Date[]) => ds.map((d, i) => ({ id: `l${i}`, scheduleId: "m", scheduledTime: ts(d), wasGiven: true })) as never;
+    const a = doseLinks({ scheduledTimes: two.map(ts), timesAdded: base, timesRemoved: notes } as never, tz);
+    check("fl66 #4 a listed time with a note and no stamp takes its chain (7:30)", a(z(8)).map((d) => d.getTime()).join() === String(z(7, 30).getTime()));
+    check("fl66 #4 ... logs 7:30 and 8:05: 8:00 given, 10:00 (a missed 6:00) not",
+      logsForSlot(z(8), two, lg(z(7, 30), z(8, 5)), tz, a).length >= 1 && logsForSlot(z(10), two, lg(z(7, 30), z(8, 5)), tz, a).length === 0);
+    check("fl66 #4 ... the 7:30 log alone: 8:00 given, 10:00 not",
+      logsForSlot(z(8), two, lg(z(7, 30)), tz, a).length === 1 && logsForSlot(z(10), two, lg(z(7, 30)), tz, a).length === 0);
+    const b = doseLinks({ scheduledTimes: [ts(z(10))], timesAdded: stray, timesRemoved: notes } as never, tz);
+    check("fl66 #4 (fl65 ii-2) a stamp on a time not listed isn't put back: the 7:30 log marks 10:00 not given",
+      logsForSlot(z(10), [z(10)], lg(z(7, 30)), tz, b).length === 0);
+    const c = doseLinks({ scheduledTimes: two.map(ts), timesAdded: stray, timesRemoved: notes } as never, tz);
+    check("fl66 #4 put back (stamp and listed): the 7:30 log is 8:00's, 10:00 not given",
+      logsForSlot(z(8), two, lg(z(7, 30)), tz, c).length === 1 && logsForSlot(z(10), two, lg(z(7, 30)), tz, c).length === 0);
+  }
   const kept = doseLinks({ timesAdded: { "1000": { at: ts(z(9, 45)), from: ts(z(8)), fromKey: "0930" } },
     timesRemoved: { "0800": { at: ts(z(9)) }, "0930": { at: ts(z(9, 45)), fromKey: "0800" } } } as never, tz);
   const given930 = [{ id: "g", scheduleId: "m", scheduledTime: ts(z(9, 30)), wasGiven: true }] as never;
