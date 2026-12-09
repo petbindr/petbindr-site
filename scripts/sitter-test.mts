@@ -153,7 +153,7 @@ dials("tel: a star before a whole number is not a star code", [["*859-555-1234",
 // Fresh list 62 item 13 (review fl61 #19-#21), the same cases as the app's phone-dial-test
 dials("tel: a list label isn't dialed", [["2) 859-555-1234", "8595551234"], ["2. 859-555-1234", "8595551234"], ["1) 555-1234 2) 555-9876", "5551234"],
   ["1. 555-1234 2. 555-9876", "5551234"], ["10) 859-555-1234", "8595551234"], ["1.\n859-555-1234", "8595551234"]]);
-dials("tel: what looks like a list label and isn't", [["(1) 859-555-1234", "18595551234"], ["1.859.555.1234", "18595551234"], ["+1) 859-555-1234", "+18595551234"], ["2) 55", "255"]]);
+dials("tel: what looks like a list label and isn't", [["(1) 859-555-1234", "18595551234"], ["1.859.555.1234", "18595551234"], ["+1) 859-555-1234", "+18595551234"], ["2) 55", ""]]); // "2) 55": no link since list 64 (was 255)
 check("tel: a bracket label before a short number is dropped too (list 63)", telHref("2) 555") === "tel:555");
 dials("tel: a numbered label before a short number", [["Line 2: 911", "911"], ["Line 2: 911 or 555-1234", "911"], ["Line 2: 55", "2"]]);
 dials("tel: hours after the number aren't dialed", [["859-555-1234 9-5", "8595551234"], ["555-1234 9\u20135", "5551234"], ["859-555-1234 24h", "8595551234"],
@@ -218,6 +218,52 @@ check("tel: a slash between two short groups still ends the number", telHref("55
 check("tel: ... after 911 it is two numbers", telHref("911/555-1234") === "tel:911");
 check("tel: ... nor with spaces around it", telHref("859 / 555-1234") === "tel:859");
 check("tel: fullwidth digits keep no link (by design)", telHref("１２３-４５６７") === "tel:");
+
+// Fresh list 64 items 7-9 (review fl63 iii-3 to iii-7, fl61 #18)
+check("tel: a list label before one or two digits gives no link (\"1) 12\" dialed 112)", telHref("1) 12") === "tel:");
+check("tel: ... \"1. 12\"", telHref("1. 12") === "tel:");
+check("tel: ... with no space", telHref("1)12") === "tel:");
+check("tel: ... \"2) 11\" (211)", telHref("2) 11") === "tel:");
+check("tel: ... \"9) 11\"", telHref("9) 11") === "tel:");
+check("tel: ... \"9. 11\"", telHref("9. 11") === "tel:");
+check("tel: ... the short number in two groups", telHref("1) 1 2") === "tel:");
+check("tel: ... a bracketed \"(1)\" before one or two digits", telHref("(1) 12") === "tel:");
+check("tel: ... \"(9) 11\"", telHref("(9) 11") === "tel:");
+check("tel: a word and a label before one or two digits give no link (\"Apt 1 12\" dialed 112)", telHref("Apt 1 12") === "tel:");
+check("tel: ... \"Rm 9 11\"", telHref("Rm 9 11") === "tel:");
+check("tel: ... \"Box 9 1 1\"", telHref("Box 9 1 1") === "tel:");
+check("tel: ... \"Rm 1 1 2\"", telHref("Rm 1 1 2") === "tel:");
+check("tel: ... a period after the word", telHref("Apt. 9 11") === "tel:");
+check("tel: ... three digits, \"Room 99 9\"", telHref("Room 99 9") === "tel:");
+check("tel: a range after a word gives no link (\"Rm 9-11\" dialed 911)", telHref("Rm 9-11") === "tel:");
+check("tel: ... \"Ward 1-12\"", telHref("Ward 1-12") === "tel:");
+check("tel: a short number typed in groups is still dialed", telHref("9 1 1") === "tel:911");
+check("tel: ... with dashes after a word", telHref("Dial 9-1-1") === "tel:911");
+check("tel: ... after a list label", telHref("1) 9 1 1") === "tel:911");
+check("tel: a list label before 911 still dials 911", telHref("1) 911") === "tel:911");
+check("tel: two labels after a word (\"Box 2 1 911\" dialed 1911)", telHref("Box 2 1 911") === "tel:911");
+check("tel: ... \"Rm 12 1 911\"", telHref("Rm 12 1 911") === "tel:911");
+check("tel: ... then one or two digits: no link", telHref("Box 2 1 12") === "tel:");
+check("tel: ... a 1 before ten digits stays the country code", telHref("Line 2 1 859 555 1234") === "tel:18595551234");
+check("tel: ... a two-digit group before a long number is left as before", telHref("Line 2 44 20 7946 0958") === "tel:442079460958");
+check("tel: a period after the word (\"Apt. 4 911\" dialed 4911)", telHref("Apt. 4 911") === "tel:911");
+check("tel: ... before a whole number", telHref("Apt. 4 555-1234") === "tel:5551234");
+check("tel: ... two digits", telHref("Rm. 12 911") === "tel:911");
+check("tel: two short labels before a whole number (\"Vet 24 7 859-555-1234\")", telHref("Vet 24 7 859-555-1234") === "tel:8595551234");
+check("tel: ... before 911", telHref("Vet 24 7 911") === "tel:911");
+check("tel: three digits or more after a whole number end it (\"859-555-1234 205\")", telHref("859-555-1234 205") === "tel:8595551234");
+check("tel: ... then words", telHref("859-555-1234 205 days") === "tel:8595551234");
+check("tel: ... with a country code", telHref("+1 859 555 1234 4567") === "tel:+18595551234");
+check("tel: labels joined by \"&\" (\"Kids 2 & 3 555-1234\" dialed 35551234)", telHref("Kids 2 & 3 555-1234") === "tel:5551234");
+check("tel: ... by a comma", telHref("Kids 2, 3 555-1234") === "tel:5551234");
+check("tel: a word before an area code and a slash: no link (\"Rm 205/555-1234\" dialed 2055551234)", telHref("Rm 205/555-1234") === "tel:");
+check("tel: ... it can't be told from \"Vet 859/555-1234\"", telHref("Vet 859/555-1234") === "tel:");
+check("tel: ... with no word the slash still joins", telHref("859/555-1234") === "tel:8595551234");
+check("tel: an over-long toll-free vanity number dials its first 7 letters (\"877-GO-KENNEL\" had no link)", telHref("877-GO-KENNEL") === "tel:8774653663");
+check("tel: ... with the 1", telHref("1-877-GO-KENNEL") === "tel:18774653663");
+check("tel: ... \"1-800-MATTRESS\"", telHref("1-800-MATTRESS") === "tel:18006288737");
+check("tel: ... a digit after the letters: no link", telHref("877-GO-KENNEL5") === "tel:");
+check("tel: ... after a space the letters must still make exactly 7", telHref("(877) GO-KENNEL") === "tel:");
 
 console.log(`\n${ok} ok, ${bad} wrong`);
 process.exit(bad ? 1 : 0);
