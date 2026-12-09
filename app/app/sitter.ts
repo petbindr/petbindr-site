@@ -371,9 +371,8 @@ function labelBefore(chars: string[], digit: number, start: number): boolean {
   let k = digit - 1;
   while (k >= start && isSpace(chars[k]) && !isLineBreak(chars[k])) k--;
   if (k >= start + 1 && chars[k] === "." && isLetter(chars[k - 1])) return true;
-  if (k >= digit - 1) return false;
-  if (k >= start && isLetter(chars[k])) return true;
-  // the scan after "&" or "," starts there: the label before it is looked for in the whole text
+  // the scan after "&" or "," starts there: the label before it is looked for in the whole text.
+  // No space is needed after them ("Kids 2,3 555-1234" dialed 35551234; list 65, review fl64 ii-6)
   if (k >= 0 && (chars[k] === "&" || chars[k] === ",")) {
     let m = k - 1;
     while (m >= 0 && isSpace(chars[m]) && !isLineBreak(chars[m])) m--;
@@ -381,8 +380,26 @@ function labelBefore(chars: string[], digit: number, start: number): boolean {
     while (d >= 0 && isDigit(chars[d])) d--;
     if ((m - d === 1 || m - d === 2) && !(d >= 0 && isDigit(chars[d])) && labelBefore(chars, d + 1, 0)) return true;
   }
-  return false;
+  if (k >= digit - 1) return false;
+  return k >= start && isLetter(chars[k]);
 }
+
+/** Whether a label word ("Rm", "Apt.", "Suite", "Box"...) comes right before `digit`, after a space or a ".":
+ *  "Rm 205/555-1234" can't be told from an area code and a slash, a plain word before one can ("Vet 859/555-1234"
+ *  had no link; list 65, review fl64 ii-4), as the app's PhoneDial */
+function labelWordBefore(chars: string[], digit: number, start: number): boolean {
+  let k = digit - 1;
+  while (k >= start && isSpace(chars[k]) && !isLineBreak(chars[k])) k--;
+  if (k >= start && chars[k] === ".") k--;
+  else if (k === digit - 1) return false;
+  let w = k;
+  while (w >= start && isLetter(chars[w])) w--;
+  return w < k && LABEL_WORDS.includes(chars.slice(w + 1, k + 1).join("").toLowerCase());
+}
+const LABEL_WORDS = ["rm", "rms", "room", "rooms", "apt", "apts", "apartment", "suite", "suites", "ste",
+  "unit", "units", "box", "bldg", "building", "fl", "flr", "floor", "lot", "space", "spc", "ward", "bed", "bay", "cabin",
+  "site", "slip", "stall", "dept", "office", "ofc", "no", "num", "door", "gate", "dock", "pier", "hangar", "wing", "level",
+  "lvl", "kennel", "run", "pen", "hwy", "rte", "route", "exit"];
 
 /** Whether a dash and a digit come next, after spaces on the same line ("(1)-12"); with `most`, a group of
  *  at most that many digits that no dash or dot goes on from ("Rm 4 - 12", not "Line 2 - 911" or
@@ -520,7 +537,9 @@ function scan(chars: string[], start: number, st: Scan): [string, number, boolea
         i = end;
         continue;
       }
-      if (!joined || EXT_WORDS.includes(word) || count >= (hasLetters ? 10 : 7) || !/^[a-z]+$/.test(word)) break;
+      // a leading 1 doesn't count: "1-888-GO-PETS-NOW" had no link while "888-GO-PETS-NOW" dialed (list 65, review fl64 ii-5)
+      const numberDigits = count - (out.startsWith("1") || out.startsWith("+1") ? 1 : 0);
+      if (!joined || EXT_WORDS.includes(word) || numberDigits >= (hasLetters ? 10 : 7) || !/^[a-z]+$/.test(word)) break;
       for (const c of word) out += KEYPAD[c.charCodeAt(0) - 97];
       lettersDialed += word.length;
       // a toll-free vanity number spelled in letters only: those past the seventh aren't dialed, as on a
@@ -558,9 +577,9 @@ function scan(chars: string[], start: number, st: Scan): [string, number, boolea
     }
     if (hasLetters && ch === "(") break;
     if (ch === "/" && hasDigit && slashJoins(chars, i, out)) {
-      // "859/555-1234" (review fl62 iii-6). After a word, "Rm 205/555-1234" (dialed 2055551234) can't be
-      // told from "Vet 859/555-1234": no link (list 64)
-      if (labelBefore(chars, firstDigit, start)) return nothing;
+      // "859/555-1234" (review fl62 iii-6). After a label word, "Rm 205/555-1234" (dialed 2055551234) can't be
+      // told from it: no link (list 64; only after a label word since list 65, "Vet 859/555-1234" dials)
+      if (labelWordBefore(chars, firstDigit, start)) return nothing;
       i++; continue;
     }
     if (hasDigit && (isLineBreak(ch) || "/,;#|&".includes(ch))) break;
