@@ -136,6 +136,13 @@ check("Given After All: time given moves to now", giveFields.actualTime?.getTime
   const i3old = doseLinks({ timesAdded: { "1030": { at: ts(z(7, 30)), from: ts(z(10)) } },
     timesRemoved: { "0700": { at: ts(z(7, 30)) }, "1000": { at: ts(z(7, 30)) }, "0800": { at: ts(z(7, 45)), from: ts(z(7)) } } }, tz);
   check("fl63 #5 old stamps (no old key): the nearest open time takes it, as before", logsForSlot(z(10, 30), [z(10, 30)], given7am, tz, i3old).length === 1);
+  // Review fl63 i-1 (list 63 O5): 9:30 used again later by another dose. D 7 AM missed, at 8:30 moved to 9:30,
+  // at 8:35 to 10; E 8 AM given, at 8:40 moved to 9:30, at 8:45 to 10:30 (9:30's note is now E's)
+  const reused = doseLinks({ timesAdded: { "1000": { at: ts(z(8, 35)), from: ts(z(7)), fromKey: "0930" }, "1030": { at: ts(z(8, 45)), fromKey: "0930" } },
+    timesRemoved: { "0700": { at: ts(z(8, 30)) }, "0800": { at: ts(z(8, 40)) }, "0930": { at: ts(z(8, 45)), fromKey: "0800" } } } as never, tz);
+  const givenE = [{ id: "g", scheduleId: "m", scheduledTime: ts(z(8)), wasGiven: true }] as never;
+  check("fl63 O5 i-1 the 8 AM log is E's: 10:30 given, D's 10 AM not",
+    logsForSlot(z(10, 30), [z(10), z(10, 30)], givenE, tz, reused).length === 1 && logsForSlot(z(10), [z(10), z(10, 30)], givenE, tz, reused).length === 0);
   // A chain: 8 AM given; at 9 moved to 9:30, at 9:15 to 10, at 9:20 10 AM removed; 11 AM listed
   const given8 = [{ id: "g", scheduleId: "m", scheduledTime: ts(z(8)), wasGiven: true }] as never;
   const chain = doseLinks({ timesAdded: {}, timesRemoved: { "0800": { at: ts(z(9)) }, "0930": { at: ts(z(9, 15)), fromKey: "0800" },

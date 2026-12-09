@@ -8,6 +8,7 @@
 // footer and these buttons are left off the paper (print:hidden).
 import { useEffect } from "react";
 import { toDate, convertWeight as toUnit, fmtWeight as fmtW, type HealthRecord } from "./health";
+import { frequencyLabel } from "./care";
 
 type Med = { id: string; medicationName?: string; dosage?: string; frequency?: string };
 type Allergy = { id: string; allergenName?: string; severity?: string; symptoms?: string };
@@ -116,7 +117,7 @@ export default function HealthSummary({ name, identity, chip, photo, allergies, 
         {section("Current Medications", shownMeds.length === 0 ? <p style={{ color: MUTED }}>None</p> : (
           <>
             {shownMeds.slice(0, MAX).map((m) => (
-              <p key={m.id}><strong>{m.medicationName}</strong>{"  "}{[m.dosage, m.frequency].filter((x) => x && x.trim()).join(", ")}</p>
+              <p key={m.id}><strong>{m.medicationName}</strong>{"  "}{[m.dosage, frequencyLabel(m.frequency)].filter((x) => x && x.trim()).join(", ")}</p>
             ))}
             {shownMeds.length > MAX && <p style={{ color: MUTED }}>and {shownMeds.length - MAX} more (see the Full Record)</p>}
           </>

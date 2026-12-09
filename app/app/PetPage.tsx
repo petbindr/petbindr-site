@@ -20,7 +20,7 @@ import AddToRecord from "./AddToRecord";
 import CareEditor from "./CareEditor";
 import { VaccinesEditor, AllergiesEditor, RemindersEditor, type AllergyDoc } from "./HealthEditors";
 import HealthSummary from "./HealthSummary";
-import { wallIn, type Medication, type Schedule } from "./care";
+import { frequencyLabel, wallIn, type Medication, type Schedule } from "./care";
 import { latestVaccines, weightSummary, newest, fmtDay, fmtWeight, isWeightUnit, type HealthRecord } from "./health";
 
 type Stamp = Parameters<typeof toDate>[0];
@@ -402,7 +402,7 @@ function medLine(m: MedicationSchedule, tz?: string): string {
   // On the schedule's clock (a home-zone move the server hasn't applied yet)
   const times = (m.scheduledTimes || []).map(toDate).filter((d): d is Date => !!d).map((d) => mealClockTime(d, m, tz))
     .sort((a, b) => minutes(a, tz) - minutes(b, tz)).map((d) => fmtTime(d, tz));
-  return [m.dosage, m.frequency, times.length ? `at ${times.join(", ")}` : ""].filter(Boolean).join(" · ");
+  return [m.dosage, frequencyLabel(m.frequency), times.length ? `at ${times.join(", ")}` : ""].filter(Boolean).join(" · ");
 }
 
 function routineRows(r: Record<string, string> | null | undefined): [string, string][] {
@@ -516,7 +516,7 @@ function HealthCard({ records, deceased, editPetId }: { records: HealthRecord[];
                   <li key={r.id}>
                     <p className="font-semibold text-(--charcoal)">{m.medicationName || r.title}</p>
                     <p className="text-(--slate-gray)" style={{ fontSize: "14px" }}>
-                      {[m.dosage, m.frequency, `${fmtDay(toDate(m.startDate) || toDate(r.date))}${end ? ` – ${fmtDay(end)}` : ""}`, m.prescribedBy && `by ${m.prescribedBy}`, m.reason].filter(Boolean).join(" · ")}
+                      {[m.dosage, frequencyLabel(m.frequency), `${fmtDay(toDate(m.startDate) || toDate(r.date))}${end ? ` – ${fmtDay(end)}` : ""}`, m.prescribedBy && `by ${m.prescribedBy}`, m.reason].filter(Boolean).join(" · ")}
                     </p>
                     <Files files={r.attachments} edit={edit(r.id, `the ${m.medicationName || r.title || "medication"} record`)} />
                   </li>

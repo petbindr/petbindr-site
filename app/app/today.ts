@@ -380,13 +380,20 @@ export function doseLinks(med: Pick<MedicationSchedule, "timesAdded" | "timesRem
     return dateIn(p.y, p.m, p.d, Number(key.slice(0, 2)), Number(key.slice(2)), tz);
   };
   // The times a dose had that day, from the key it was moved from back through the removal notes
-  const chain = (start: string | null, on: Date): Date[] => {
+  // (`since`: when the step that named `start` was written. A note written after the step before it is another dose's: one note is kept per
+  // key, and a later stay of another dose at that key writes over it (review fl63 i-1:
+  // D 7:00 missed, moved to 9:30 and on to 10:00; E 8:00 given, moved to 9:30 and on to
+  // 10:30: D's chain read E's 8:00 and took its log))
+  const chain = (start: string | null, on: Date, since: Date): Date[] => {
     const times: Date[] = [], seen = new Set<string>();
+    let bound = since;
     for (let key = start; key && !seen.has(key);) {
       seen.add(key);
       times.push(moment(key, on));
       const note: Note | undefined = removed[key];
-      key = note && sameDay(note.at, on, tz) ? note.fromKey : null;
+      if (!note || !sameDay(note.at, on, tz) || note.at.getTime() > bound.getTime()) break;
+      key = note.fromKey;
+      bound = note.at;
     }
     return times;
   };
@@ -396,7 +403,7 @@ export function doseLinks(med: Pick<MedicationSchedule, "timesAdded" | "timesRem
   const direct = (key: string): Date[] => {
     const stamp = added[key];
     const own = stamp.from ? [stamp.from] : [];
-    if (stamp.fromKey) return [...own, ...chain(stamp.fromKey, stamp.at).filter((t) => !own.some((o) => minute(o) === minute(t)))];
+    if (stamp.fromKey) return [...own, ...chain(stamp.fromKey, stamp.at, stamp.at).filter((t) => !own.some((o) => minute(o) === minute(t)))];
     if (stamp.from) return own;
     const news = Object.keys(added).filter((k) => added[k].at.getTime() === stamp.at.getTime()).sort();
     const olds = Object.keys(removed).filter((k) => removed[k].at.getTime() === stamp.at.getTime()).sort();
@@ -405,7 +412,7 @@ export function doseLinks(med: Pick<MedicationSchedule, "timesAdded" | "timesRem
   };
   const gone = (on: Date) => Object.keys(removed)
     .filter((k) => !added[k] && removed[k].fromKey && sameDay(removed[k].at, on, tz))
-    .map((k) => ({ time: moment(k, on), links: chain(removed[k].fromKey, on) }));
+    .map((k) => ({ time: moment(k, on), links: chain(removed[k].fromKey, on, removed[k].at) }));
   const links = (slot: Date) => {
     const p = partsIn(slot, tz);
     const key = `${pad(p.h)}${pad(p.mi)}`;

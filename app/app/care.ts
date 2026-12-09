@@ -84,6 +84,12 @@ export function frequencyOf(text: unknown): Frequency | null {
   const key = text.trim().toLowerCase();
   return FREQUENCIES.find((f) => f.toLowerCase() === key) || null;
 }
+/** The frequency as it reads on a page: its label for stored text that names one
+ *  (" weekly" is "Weekly", as the app and the editor show it; list 63 O5, O4 finding 2),
+ *  else the stored text trimmed; empty for none. */
+export function frequencyLabel(text: unknown): string {
+  return frequencyOf(text) || (typeof text === "string" ? text.trim() : "");
+}
 /** How many times a day each frequency expects (the app's timesPerDay) */
 export function timesPerDay(f: string): number { return f === "Twice Daily" ? 2 : f === "Three Times Daily" ? 3 : 1; }
 
@@ -414,7 +420,11 @@ export function feedingChanges(opened: Schedule, mine: NonNullable<Schedule>, cu
     }
   }
   if (!same(merged, (c.scheduleItems || []).map(stored))) {
-    changes.scheduleItems = merged;
+    // In clock order, as the app lists them (list 63 O5, O4 finding 3; the medication
+    // times since review fl62 #iii-2). Only in a save that changes the list: one stored
+    // out of order is not rewritten by a save that changes nothing.
+    const clock = (m: Meal) => timeInput(m.time as never, tz);
+    changes.scheduleItems = merged.map((m, i) => ({ m, i })).sort((a, b) => clock(a.m).localeCompare(clock(b.m)) || a.i - b.i).map((x) => x.m);
     // Old stamps of meals on no copy of the list go with this save (review fl59 #18),
     // two days after the meal was removed (review fl60 #17a)
     const keep = new Set([...atOpen.keys(), ...mineById.keys(), ...currentIds]);
@@ -499,6 +509,10 @@ export function medicationChanges(opened: Medication, mine: Medication, current:
   for (const k of MED_FIELDS) {
     const before = opened[k], edited = mine[k], now = current[k];
     if (same(edited, before) || same(edited, now)) continue;
+    // The stored frequency as the editor shows it (" weekly " opens as Weekly) is no edit:
+    // another phone's change to it is kept, not refused (list 63 O5, review ii-1); unchanged
+    // elsewhere, the save still writes it as its label
+    if (k === "frequency" && !same(now, before) && frequencyOf(before) && frequencyOf(edited) === frequencyOf(before)) continue;
     if (!same(now, before)) throw new ChangedElsewhere(current.medicationName || "this medication");
     changes[k] = edited === undefined || edited === null ? (k === "endDate" ? deleteField() : "") : edited;
   }

@@ -1,6 +1,6 @@
 // Checks for app/app/care.ts (editing feeding times and medications on petbindr.com/app).
 // Run: node scripts/care-test.mts
-import { frequencyOf, feedingChanges, mealMoves, mealRemovals, mealsOnClock, medicationChanges, newMedication, timeAt, timeInput, timeKey, dayKey, ChangedElsewhere, same, type Schedule } from "../app/app/care.ts";
+import { frequencyOf, frequencyLabel, feedingChanges, mealMoves, mealRemovals, mealsOnClock, medicationChanges, newMedication, timeAt, timeInput, timeKey, dayKey, ChangedElsewhere, same, type Schedule } from "../app/app/care.ts";
 
 let ok = 0, bad = 0;
 const check = (label: string, cond: boolean) => { cond ? ok++ : bad++; console.log(cond ? "ok   " : "WRONG", label); };
@@ -394,6 +394,31 @@ check("already moved there elsewhere: no move", Object.keys(mealMoves(base, [mov
   const odd = { ...med, frequency: "Once Daily" };
   check("#i-6 the stored text kept isn't written", !("frequency" in medicationChanges(odd, { ...odd, dosage: "2 mg" }, odd, del)));
   check("#i-6 \" weekly \" picked as Weekly is saved Weekly", medicationChanges({ ...med, frequency: " weekly " }, { ...med, frequency: "Weekly" }, { ...med, frequency: " weekly " }, del).frequency === "Weekly");
+}
+
+// List 63 O5 (O4 findings 2 and 3)
+{
+  check("O5 #2 the stored frequency shows as its label", frequencyLabel(" weekly") === "Weekly" && frequencyLabel("twice daily") === "Twice Daily");
+  check("O5 #2 text no app writes shows as stored (trimmed); none is empty", frequencyLabel(" Once Daily ") === "Once Daily" && frequencyLabel(undefined) === "" && frequencyLabel(3) === "");
+  const noon = { id: "noon", time: new Date(2026, 0, 1, 12), portion: "1 cup" };
+  const added = feedingChanges(base, { ...base, scheduleItems: [copy(am), copy(pm), noon] }, base, del);
+  const order = (added.update!.scheduleItems as { id: string }[]).map((m) => m.id).join();
+  check("O5 #3 a meal added is saved in clock order", order === "am,noon,pm");
+  const kept = feedingChanges(base, { ...base, scheduleItems: [{ ...am, portion: "2 cups" }, copy(pm)] }, { ...base, scheduleItems: [am, pm, lunch] }, del);
+  check("O5 #3 one added elsewhere goes in clock order too", (kept.update!.scheduleItems as { id: string }[]).map((m) => m.id).join() === "am,lunch,pm");
+  const unsorted: Schedule = { ...base, scheduleItems: [pm, am] };
+  const none = feedingChanges(unsorted, { ...unsorted, scheduleItems: [copy(pm), copy(am)], mealDays: {} }, unsorted, del);
+  check("O5 #3 a list stored out of order is not rewritten by a save that changes nothing", Object.keys(none.update!).length === 0);
+}
+
+{
+  const odd = { ...med, frequency: " weekly " };
+  let threw = false;
+  try {
+    const out = medicationChanges(odd, { ...odd, frequency: "Weekly", notes: "with food" }, { ...odd, frequency: "Daily" }, del);
+    check("O5 review ii-1 a save that doesn't change the frequency keeps the other phone's", out.frequency === undefined && out.notes === "with food");
+  } catch { threw = true; }
+  check("O5 review ii-1 ... and is not refused as changed elsewhere", !threw);
 }
 
 console.log(`\n${ok} ok, ${bad} wrong`);

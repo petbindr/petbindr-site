@@ -509,8 +509,12 @@ function scan(chars: string[], start: number, st: Scan): [string, number, boolea
       // stays the country code ("Phone 1 859 555 1234", review fl62 iii-4)
       if (space && !hasLetters && (out.length === 1 || out.length === 2) && !out.startsWith("+") && i - firstDigit === out.length
         && wordBefore(chars, firstDigit, start)) {
+        // Not a group starting with 0 ("UK 0 20 7946 0958", "Sydney 02 9876 5432": a trunk 0), nor two
+        // digits before 8 digits or more ("UK 44 20 7946 0958" dialed 2079460958, a Maine number): a
+        // country code typed without "+" (list 63 O5, review iii-1/2)
         const rest = digitsFrom(chars, i, st);
-        if (digitCount(rest) >= 3 && !(out === "1" && digitCount(rest) === 10 && !rest.startsWith("+"))) return [rest, chars.length, false];
+        if (digitCount(rest) >= 3 && !(out === "1" && digitCount(rest) === 10 && !rest.startsWith("+")) && !out.startsWith("0")
+          && !(out.length === 2 && digitCount(rest) >= 8)) return [rest, chars.length, false];
       }
       if (space && digitCount(out) >= 7 && hoursFollow(chars, i + 1)) break;
       // a short group after a whole number ("859-555-1234 7 days", "(24/7)", "9 to 5") is a note

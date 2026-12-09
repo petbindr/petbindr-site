@@ -174,6 +174,14 @@ check("tel: a list label before a short number is dropped", telHref("1) 911") ==
 check("tel: ... \"2.\"", telHref("2. 911") === "tel:911");
 check("tel: ... two digits", telHref("10) 911") === "tel:911");
 check("tel: ... in brackets with a \")\" too", telHref("(2) 911") === "tel:911");
+check("tel: O5 review iii-1: a country code after a word stays (UK 44)", telHref("UK 44 20 7946 0958") === "tel:442079460958");
+check("tel: O5 ... Mexico 52", telHref("Mexico 52 55 1234 5678") === "tel:525512345678");
+check("tel: O5 ... France 33", telHref("France 33 1 42 68 53 00") === "tel:33142685300");
+check("tel: O5 review iii-2: a leading 0 after a word stays", telHref("UK 0 20 7946 0958") === "tel:02079460958");
+check("tel: O5 ... Sydney 02", telHref("Sydney 02 9876 5432") === "tel:0298765432");
+check("tel: O5 ... a two-digit label before a short number still goes", telHref("Rm 12 911") === "tel:911");
+check("tel: O5 ... and before seven digits", telHref("Apt 12 555-1234") === "tel:5551234");
+check("tel: O5 ... a one-digit label before a whole number still goes", telHref("Line 2 859-555-1234") === "tel:8595551234");
 check("tel: a word and a short label before a short number", telHref("Line 2 911") === "tel:911");
 check("tel: ... before a whole number", telHref("Line 2 859-555-1234") === "tel:8595551234");
 check("tel: ... \"Apt 4\"", telHref("Apt 4 555-1234") === "tel:5551234");

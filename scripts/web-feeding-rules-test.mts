@@ -72,6 +72,7 @@ async function save(ref: DocumentReference, edit: (meals: Meal[]) => Meal[], now
 }
 const retime = (id: string, hhmm: string, now: Date) => (meals: Meal[]) => meals.map((m) => (m.id === id ? { ...m, time: timeAt(hhmm, m.time, now, zone)! } : m));
 
+// Stored in clock order since list 63 O5 (O4 finding 3)
 const hhmm = (s: Stored) => s.scheduleItems.map((m) => `${m.id}@${m.time.toDate().toTimeString().slice(0, 5)}`).join();
 /** Every stamp has the shape the app reads: mealAdded a time; mealMoves { at, time, from?, took? };
  *  mealRemoved { at, time, from? } */
@@ -92,7 +93,7 @@ check("site, a meal added: only it is stamped", keys(s.mealAdded) === "am,mid,pm
 
 s = await save(ref, retime("am", "09:00", at(12, 5)), at(12, 5));
 check("site, a missed meal moved (8:00 to 9:00): the move keeps the old time",
-  hhmm(s) === "am@09:00,pm@20:00,mid@14:00" && keys(s.mealMoves) === "am" && isAt(s.mealMoves!.am.at, at(12, 5)) && s.mealMoves!.am.time === "09:00"
+  hhmm(s) === "am@09:00,mid@14:00,pm@20:00" && keys(s.mealMoves) === "am" && isAt(s.mealMoves!.am.at, at(12, 5)) && s.mealMoves!.am.time === "09:00"
   && isAt(s.mealMoves!.am.from, at(8)) && !("took" in s.mealMoves!.am));
 check("... the added stamps are untouched", isAt(s.mealAdded!.am, at(7)) && isAt(s.mealAdded!.mid, at(12)));
 
@@ -113,11 +114,11 @@ check("... the removal notes stay as they were", keys(s.mealRemoved) === "am,pm"
 
 s = await save(ref, (m) => [...m, meal("am2", "08:00", at(12, 25))], at(12, 25));
 check("site, breakfast put back (a new meal, as the editor adds it): stamped as added after its time, no miss with it",
-  hhmm(s) === "mid@15:00,am2@08:00" && isAt(s.mealAdded!.am2, at(12, 25)) && !s.mealMoves!.am2 && isAt(s.mealMoves!.mid.from, at(8)) && keys(s.mealRemoved) === "am,pm");
+  hhmm(s) === "am2@08:00,mid@15:00" && isAt(s.mealAdded!.am2, at(12, 25)) && !s.mealMoves!.am2 && isAt(s.mealMoves!.mid.from, at(8)) && keys(s.mealRemoved) === "am,pm");
 
 // The same id again (the editor never does this; a merge of two devices' lists can)
 s = await save(ref, (m) => [...m, meal("pm", "20:00", at(12, 30))], at(12, 30));
-check("a removed meal back under its own id: stamped as added now", hhmm(s) === "mid@15:00,am2@08:00,pm@20:00" && isAt(s.mealAdded!.pm, at(12, 30)));
+check("a removed meal back under its own id: stamped as added now", hhmm(s) === "am2@08:00,mid@15:00,pm@20:00" && isAt(s.mealAdded!.pm, at(12, 30)));
 s = await save(ref, retime("am2", "08:30", at(12, 35)), at(12, 35));
 check("... its removal note goes with the next save of the list", keys(s.mealRemoved) === "am");
 check("every stored stamp has the shape the app reads", wellFormed(s) && keys(s.mealMoves) !== "" && keys(s.mealRemoved) !== "");
