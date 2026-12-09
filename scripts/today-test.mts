@@ -185,6 +185,20 @@ check("Given After All: time given moves to now", giveFields.actualTime?.getTime
     const c = doseLinks({ scheduledTimes: two.map(ts), timesAdded: stray, timesRemoved: notes } as never, tz);
     check("fl66 #4 put back (stamp and listed): the 7:30 log is 8:00's, 10:00 not given",
       logsForSlot(z(8), two, lg(z(7, 30)), tz, c).length === 1 && logsForSlot(z(10), two, lg(z(7, 30)), tz, c).length === 0);
+    // fl66 O3b (3), fl64 i-1's family: a miss handed 1400 -> 2000 -> 1400, both removal notes naming each other
+    // (as the app's late-rule-test and the server's dose-days-test)
+    const eight2 = [z(8), z(14)];
+    const loop = doseLinks({ scheduledTimes: eight2.map(ts), timesAdded: { "1400": { at: ts(z(15)), from: ts(z(14)), fromKey: "2000" } },
+      timesRemoved: { "2000": { at: ts(z(15)), fromKey: "1400" }, "1400": { at: ts(z(15)), fromKey: "2000" } } } as never, tz);
+    check("fl66 O3b (3) a 1400 -> 2000 -> 1400 loop: the readers stop", loop(z(14)).length <= 2);
+    check("fl66 O3b (3) ... a 2:05 PM log is 2 PM's, not 8 AM's",
+      logsForSlot(z(14), eight2, lg(z(14, 5)), tz, loop).length === 1 && logsForSlot(z(8), eight2, lg(z(14, 5)), tz, loop).length === 0);
+    // Review fl66 i-1 (as the app's late-rule-test): 0700 -> 0800 -> 0900, 0800 listed again with no stamp
+    const nine = [z(8), z(9)];
+    const onward = doseLinks({ scheduledTimes: nine.map(ts), timesAdded: { "0900": { at: ts(z(7, 40)), fromKey: "0800" } },
+      timesRemoved: { "0700": { at: ts(z(7, 10)) }, "0800": { at: ts(z(7, 40)), fromKey: "0700" } } } as never, tz);
+    check("fl66 i-1 a time listed again that its dose moved on from holds no chain: the 7:00 log is 9:00's",
+      logsForSlot(z(9), nine, lg(z(7)), tz, onward).length === 1 && logsForSlot(z(8), nine, lg(z(7)), tz, onward).length === 0);
   }
   const kept = doseLinks({ timesAdded: { "1000": { at: ts(z(9, 45)), from: ts(z(8)), fromKey: "0930" } },
     timesRemoved: { "0800": { at: ts(z(9)) }, "0930": { at: ts(z(9, 45)), fromKey: "0800" } } } as never, tz);

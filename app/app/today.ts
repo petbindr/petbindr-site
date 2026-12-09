@@ -426,8 +426,11 @@ export function doseLinks(med: Pick<MedicationSchedule, "timesAdded" | "timesRem
   // (`.gone`), and those listed again without a stamp, which hold their chain's log as the
   // app does (list 66 #4, review fl65 ii-1 option (b): dropped here, a 7:30 log moved to
   // 8:00 marked 10:00, a missed 6:00, given)
+  // A listed one its dose moved on from that day holds nothing: the chain is that row's (review fl66 i-1: 0700 -> 0800
+  // -> 0900 with 0800 listed again, a 7:00 log went to 8:00 and the given 9:00 read open)
+  const movedOn = (k: string, on: Date) => isListed(k) && Object.values(added).some((s) => s.fromKey === k && sameDay(s.at, on, tz));
   const held = (on: Date) => Object.keys(removed)
-    .filter((k) => !putBack(k) && removed[k].fromKey && sameDay(removed[k].at, on, tz))
+    .filter((k) => !putBack(k) && removed[k].fromKey && sameDay(removed[k].at, on, tz) && !movedOn(k, on))
     .map((k) => ({ key: k, time: moment(k, on), links: chain(removed[k].fromKey, on, removed[k].at) }));
   const gone = (on: Date) => held(on).filter((g) => !isListed(g.key)).map(({ time, links }) => ({ time, links }));
   const links = (slot: Date) => {

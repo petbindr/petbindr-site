@@ -364,6 +364,12 @@ function hoursFollow(chars: string[], start: number): boolean {
 
 /** A whole North American number: ten digits from 2-9, or eleven with a leading 1 ("+1" too), as
  *  the app's PhoneDial. Other countries' numbers vary in length, so a short group after them is still read. */
+/** A local 7-digit number written as "555-1234", "555.1234" or "(555) 1234": whole as typed, so a short group
+ *  after it is a note, not more of it ("555 1234 5-67" still joins; review fl66 ii-2). As the app's PhoneDial. */
+function dashedSeven(chars: string[], from: number, to: number): boolean {
+  return /^(\d{3}[-.]|\d{3}\) ?)\d{4}$/.test(chars.slice(from, to).join(""));
+}
+
 function isWhole(out: string): boolean {
   const d = out.startsWith("+") ? out.slice(1) : out;
   if (d.length === 11) return d[0] === "1";
@@ -611,7 +617,7 @@ function scan(chars: string[], start: number, st: Scan): [string, number, boolea
       // ... and digits after a vanity number of 10 digits and a dash or dot ("859-555-PETS-911" dialed 8595557387911;
       // list 66). Stuck to the letters, or after digits among them, they are a typing slip: no link, as before
       // ("877-GO-KENNEL5", "8002PET555-1234")
-      if (hasLetters && vanityDigits(out) === 10 && i > start + 1 && (DASHES + ".").includes(chars[i - 1]) && isLetter(chars[i - 2])) break;
+      if (hasLetters && (vanityDigits(out) === 10 || vanityDigits(out) === 7) && i > start + 1 && (DASHES + ".").includes(chars[i - 1]) && isLetter(chars[i - 2])) break;
       if (!hasDigit) firstDigit = i;
       out += ch; hasDigit = true; i++; continue;
     }
@@ -825,8 +831,9 @@ function scan(chars: string[], start: number, st: Scan): [string, number, boolea
         if (!out.startsWith("0") && digitCount(rest) <= 2 && digitNext(chars, i)) return nothing;
       }
       if (space && digitCount(out) >= 7 && hoursFollow(chars, i + 1)) break;
-      // a short group after a whole number ("859-555-1234 7 days", "(24/7)", "9 to 5") is a note
-      if (isWhole(out)) {
+      // a short group after a whole number ("859-555-1234 7 days", "(24/7)", "9 to 5") is a note; also after a
+      // 7-digit one written with its dash, dot or brackets ("555-1234 9 11" dialed 5551234911; review fl66 ii-2)
+      if (isWhole(out) || dashedSeven(chars, firstDigit, i)) {
         const end = shortGroupEnd(chars, i);
         if (end !== null) {
           if (end === chars.length) st.ranOff = true; // the group may go on past a cut

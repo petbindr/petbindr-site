@@ -397,6 +397,11 @@ check("tel: ... after a phone word the 1 is still the country code: \"Phone 1 85
 check("tel: ... \"9.11/7\" no link (list 66)", telHref("9.11/7") === "tel:");
 check("tel: fl66 7 comma-joined short groups after a word are a label: \"Kids 22,33 859-555-1234\" (dialed 338595551234) (list 66)", telHref("Kids 22,33 859-555-1234") === "tel:8595551234");
 check("tel: ... \"Kids 2,3 911\" as \"Kids 2 ,3 911\" (dialed 2) (list 66)", telHref("Kids 2,3 911") === "tel:911");
+check("tel: a 7-digit vanity number ends at a dash and digits too: \"555-PETS-911\" (dialed 5557387911; review fl66 ii-1)", telHref("555-PETS-911") === "tel:5557387");
+check("tel: a short group after a dashed 7-digit number is a note: \"555-1234 9 11\" (dialed 5551234911; review fl66 ii-2)", telHref("555-1234 9 11") === "tel:5551234");
+check("tel: ... \"555.1234 9 11\"", telHref("555.1234 9 11") === "tel:5551234");
+check("tel: ... \"(555) 1234 9 11\"", telHref("(555) 1234 9 11") === "tel:5551234");
+check("tel: ... \"555-1234 1 2\"", telHref("555-1234 1 2") === "tel:5551234");
 check("tel: ... \"Kids 2 ,3 911\" (list 66)", telHref("Kids 2 ,3 911") === "tel:911");
 check("tel: ... \"Kids 2&3 911\" (list 66)", telHref("Kids 2&3 911") === "tel:911");
 check("tel: ... a country code typed without \"+\" stays: \"UK 44 20 7946 0958\" (list 66)", telHref("UK 44 20 7946 0958") === "tel:442079460958");
