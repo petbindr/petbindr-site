@@ -151,6 +151,11 @@ check("Given After All: time given moves to now", giveFields.actualTime?.getTime
   // Review fl63 i-5: a malformed old key ("0999" would roll over to 10:39) is no old time: the 10:39 log is 10 AM's own
   const badKey = doseLinks({ timesAdded: { "1000": { at: ts(z(9)), fromKey: "0999" } }, timesRemoved: {} } as never, tz);
   check("fl64 i-5 a fromKey 0999 gives the 10 AM dose no old time (not 10:39)", badKey(z(10)).length === 0);
+  // Review fl64 i-2: a malformed map key ("2460", "0875") is no time either, as in the app (they rolled over to 1 AM next day / 9:15)
+  const badMapKey = doseLinks({ timesAdded: { "1000": { at: ts(z(9)), from: ts(z(6)), fromKey: "0600" } },
+    timesRemoved: { "0600": { at: ts(z(9)) }, "2460": { at: ts(z(9, 30)), fromKey: "0700" }, "0875": { at: ts(z(9, 30)) } } } as never, tz);
+  check("fl64 i-2 a map key 0875 is no time in between (not 9:15)", !badMapKey(z(10)).some((d) => d.getTime() === z(9, 15).getTime()));
+  check("fl64 i-2 a map key 2460 is no removed time (not 1 AM next day)", badMapKey.gone(z(12)).every((g: { time: Date }) => g.time.getTime() < z(24).getTime()));
   // Review fl63 i-4: a put-back time's kept note carries a chain; as a row again it is no time in between
   const putBack = doseLinks({ timesAdded: { "0900": { at: ts(z(7, 45)), from: ts(z(7)), fromKey: "0800" }, "0800": { at: ts(z(7, 50)) } },
     timesRemoved: { "0700": { at: ts(z(7, 30)) }, "0800": { at: ts(z(7, 45)), fromKey: "0700" } } } as never, tz);

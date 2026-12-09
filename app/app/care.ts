@@ -92,6 +92,14 @@ export function frequencyLabel(text: unknown): string {
 }
 /** How many times a day each frequency expects (the app's timesPerDay) */
 export function timesPerDay(f: string): number { return f === "Twice Daily" ? 2 : f === "Three Times Daily" ? 3 : 1; }
+/** The daily frequency that names this many times, when a time is added or removed: the app's
+ *  editor keeps Daily / Twice / Three Times Daily at 1 / 2 / 3 times, and the link page reads the
+ *  frequency ("Three times daily, 10:00 AM" with one time; list 64 O4 finding 1). A fourth time
+ *  stays Three Times Daily (the app numbers it); other frequencies and stored text stay as picked. */
+export function frequencyForTimes(f: string, count: number): string {
+  if (f !== "Daily" && f !== "Twice Daily" && f !== "Three Times Daily") return f;
+  return count <= 1 ? "Daily" : count === 2 ? "Twice Daily" : "Three Times Daily";
+}
 
 /** A new id, the app's style (Swift's UUID().uuidString) */
 export function newId(): string {

@@ -1,6 +1,6 @@
 // Checks for app/app/care.ts (editing feeding times and medications on petbindr.com/app).
 // Run: node scripts/care-test.mts
-import { frequencyOf, frequencyLabel, feedingChanges, mealMoves, mealRemovals, mealsOnClock, medicationChanges, newMedication, timeAt, timeInput, timeKey, dayKey, ChangedElsewhere, same, type Schedule } from "../app/app/care.ts";
+import { frequencyOf, frequencyLabel, frequencyForTimes, feedingChanges, mealMoves, mealRemovals, mealsOnClock, medicationChanges, newMedication, timeAt, timeInput, timeKey, dayKey, ChangedElsewhere, same, type Schedule } from "../app/app/care.ts";
 
 let ok = 0, bad = 0;
 const check = (label: string, cond: boolean) => { cond ? ok++ : bad++; console.log(cond ? "ok   " : "WRONG", label); };
@@ -446,6 +446,15 @@ check("already moved there elsewhere: no move", Object.keys(mealMoves(base, [mov
     check("O5 review ii-1 a save that doesn't change the frequency keeps the other phone's", out.frequency === undefined && out.notes === "with food");
   } catch { threw = true; }
   check("O5 review ii-1 ... and is not refused as changed elsewhere", !threw);
+}
+
+// List 64 O5 (O4 finding 1): the daily frequencies follow the number of times, as the app's editor keeps them
+{
+  check("O5 fl64 Three Times Daily with two times left reads Twice Daily", frequencyForTimes("Three Times Daily", 2) === "Twice Daily");
+  check("O5 fl64 ... with one time left reads Daily", frequencyForTimes("Three Times Daily", 1) === "Daily" && frequencyForTimes("Twice Daily", 1) === "Daily");
+  check("O5 fl64 a time added to Twice Daily reads Three Times Daily; a fourth stays Three Times Daily", frequencyForTimes("Twice Daily", 3) === "Three Times Daily" && frequencyForTimes("Three Times Daily", 4) === "Three Times Daily");
+  check("O5 fl64 a time added to Daily reads Twice Daily", frequencyForTimes("Daily", 2) === "Twice Daily");
+  check("O5 fl64 other frequencies and stored text stay as picked", frequencyForTimes("Weekly", 2) === "Weekly" && frequencyForTimes("Every Other Day", 3) === "Every Other Day" && frequencyForTimes("Once Daily", 2) === "Once Daily");
 }
 
 console.log(`\n${ok} ok, ${bad} wrong`);

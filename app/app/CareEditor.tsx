@@ -9,7 +9,7 @@ import { deleteField, doc, getDoc, setDoc, updateDoc } from "firebase/firestore"
 import { firebase } from "./firebase";
 import { feedingLogId, mealServedOn, repeatSummary, toDate, type MealRepeat } from "./today";
 import {
-  ChangedElsewhere, FREQUENCIES, dayKey, frequencyOf, feedingChanges, instantIn, listZone, mealMoves, mealsOnClock, medicationChanges, newId, newMedication, timeAt, timeInput, timesPerDay,
+  ChangedElsewhere, FREQUENCIES, dayKey, frequencyOf, feedingChanges, instantIn, listZone, mealMoves, mealsOnClock, medicationChanges, newId, newMedication, timeAt, timeInput, timesPerDay, frequencyForTimes,
   type FeedingInfo, type Meal, type Medication, type Schedule,
 } from "./care";
 
@@ -309,11 +309,11 @@ export function MedicationEditor({ petId, med, onDone, tz }: { petId: string; me
                 onChange={(e) => set({ times: form.times.map((x, j) => (j === i ? e.target.value : x)) })} />
               {form.times.length > 1 && (
                 <button type="button" className="btn-ghost" style={{ padding: "8px 10px", minHeight: "44px" }} aria-label={`Remove time ${i + 1}`}
-                  onClick={() => set({ times: form.times.filter((_, j) => j !== i) })}>✕</button>
+                  onClick={() => { const times = form.times.filter((_, j) => j !== i); set({ times, frequency: frequencyForTimes(form.frequency, times.length) }); }}>✕</button>
               )}
             </span>
           ))}
-          <button type="button" className="btn-ghost" style={{ padding: "8px 12px", minHeight: "44px" }} onClick={() => set({ times: [...form.times, "12:00"] })}>Add a time</button>
+          <button type="button" className="btn-ghost" style={{ padding: "8px 12px", minHeight: "44px" }} onClick={() => { const times = [...form.times, "12:00"]; set({ times, frequency: frequencyForTimes(form.frequency, times.length) }); }}>Add a time</button>
         </div>
       </fieldset>
       <div className="grid gap-3 sm:grid-cols-2">

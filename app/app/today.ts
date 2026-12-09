@@ -366,7 +366,7 @@ export function doseLinks(med: Pick<MedicationSchedule, "timesAdded" | "timesRem
         ? v as { at?: Stamp; from?: Stamp; fromKey?: unknown } : null;
       const at = o ? toDate(o.at) : null;
       const fromKey = o && typeof o.fromKey === "string" && /^([01]\d|2[0-3])[0-5]\d$/.test(o.fromKey) ? o.fromKey : null;
-      if (at && /^\d{4}$/.test(key)) out[key] = { at, from: toDate(o!.from), fromKey };
+      if (at && /^([01]\d|2[0-3])[0-5]\d$/.test(key)) out[key] = { at, from: toDate(o!.from), fromKey }; // the key too (review fl64 i-2), as the app
     }
     return out;
   };

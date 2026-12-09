@@ -599,15 +599,18 @@ function scan(chars: string[], start: number, st: Scan): [string, number, boolea
       if (digitCount(out) >= 7 && rest >= 7 && !oneNumber) break;
       if (space) groupStart = out.length; else opened = true;
     }
-    if (DASHES.includes(ch) && !hasLetters && (out.length === 1 || out.length === 2) && !out.startsWith("+") && i - firstDigit === out.length
+    if (DASHES.includes(ch) && !hasLetters && (out.length === 1 || out.length === 2) && !out.startsWith("+") && firstDigit + out.length <= i
+    && chars.slice(firstDigit + out.length, i).every((c) => isSpace(c) && !isLineBreak(c))
       && labelBefore(chars, firstDigit, start)) {
       // a range after a word, "Rm 9-11" or "Ward 1-12" (they dialed 911 and 112): no link. Not when more
-      // digits follow ("Dial 9-1-1"); list 64, review fl63 iii-5
-      let j = i + 1;
+      // digits follow ("Dial 9-1-1"); list 64, review fl63 iii-5. Spaces around the dash too ("Rm 9 - 11", review fl64 ii-1)
+      let d = i + 1;
+      while (d < chars.length && isSpace(chars[d]) && !isLineBreak(chars[d])) d++;
+      let j = d;
       while (isDigit(chars[j])) j++;
       let k = j;
       while (k < chars.length && ((isSpace(chars[k]) && !isLineBreak(chars[k])) || DASHES.includes(chars[k]) || chars[k] === ".")) k++;
-      if ((j - i - 1 === 1 || j - i - 1 === 2) && !isDigit(chars[k])) {
+      if ((j - d === 1 || j - d === 2) && !isDigit(chars[k])) {
         if (k === chars.length) st.ranOff = true;
         return nothing;
       }
