@@ -333,6 +333,33 @@ check("already moved there elsewhere: no move", Object.keys(mealMoves(base, [mov
   check("meal: added after its time, removed: owes nothing", !mealRemovals(addedLate!, { ...addedLate, scheduleItems: [dn] }, addedLate!, D(10)).removed.bf.from);
   const heirSched: Schedule = { ...sched, scheduleItems: [dn, neu], mealAdded: { dn: new Date(2026, 10, 1), neu: D(10, 5) }, mealMoves: { neu: { at: D(10, 5), time: "08:00", from: D(8) } } };
   check("meal: the meal that took a miss over, removed, still owes it", same(mealRemovals(heirSched!, { ...heirSched, scheduleItems: [dn] }, heirSched!, D(11)).removed.neu.from, D(8)));
+  // Fresh list 62 O2 (review fl61 #6): the meal that took a miss over keeps it when retimed that day
+  const neu9 = { ...neu, time: t(9) };
+  let mv = mealMoves(heirSched, [dn, neu9], heirSched, undefined, D(10, 30));
+  check("meal: the meal that took a miss over, moved that day: the move keeps the miss and is marked", eq(mv["mealMoves.neu"], { at: D(10, 30), time: "09:00", from: D(8), took: true }));
+  const retimed: Schedule = { ...heirSched, scheduleItems: [dn, neu9], mealMoves: { neu: mv["mealMoves.neu"] } };
+  mv = mealMoves(retimed, [dn, { ...neu, time: t(11) }], retimed, undefined, D(10, 45));
+  check("... moved a second time that day: the same", eq(mv["mealMoves.neu"], { at: D(10, 45), time: "11:00", from: D(8), took: true }));
+  check("... removed after the retime: the miss is noted again", same(mealRemovals(retimed!, { ...retimed, scheduleItems: [dn] }, retimed!, D(11)).removed.neu.from, D(8)));
+  const nextDay = new Date(D(7).getTime() + 86400_000);
+  mv = mealMoves(retimed, [dn, { ...neu, time: t(12) }], retimed, undefined, nextDay);
+  check("... moved the next day: a plain move, no mark", !("took" in mv["mealMoves.neu"]) && same(mv["mealMoves.neu"].from, new Date(D(9).getTime() + 86400_000)));
+  const movedOnly: Schedule = { ...sched, mealMoves: { bf: { at: D(10), time: "08:00", from: D(7) } } };
+  mv = mealMoves(movedOnly, [{ ...bf, time: t(9) }, dn], movedOnly, undefined, D(10, 30));
+  check("meal: one that only moved after a miss gets no mark when moved again", eq(mv["mealMoves.bf"], { at: D(10, 30), time: "09:00", from: D(7) }));
+  // (review fl61 #10): a miss is handed only to a meal served today
+  const wk = { id: "wk", time: t(8), portion: "1" }, sv = { id: "sv", time: t(9), portion: "1" };
+  const servedIf = (r: unknown) => !r;
+  let rm = mealRemovals(sched!, { ...sched, scheduleItems: [dn, wk], mealDays: { wk: { weekdays: [0] } } }, sched!, D(10), undefined, servedIf);
+  check("meal: a new meal not served today takes nothing, the note keeps the miss", eq(rm.inherited, {}) && eq(rm.removed, { bf: { at: D(10), time: "08:00", from: D(8) } }));
+  const waiting: Schedule = { ...sched, scheduleItems: [dn, wk], mealDays: { wk: { weekdays: [0] } }, mealAdded: { ...sched!.mealAdded, wk: D(10) }, mealRemoved: { bf: rm.removed.bf as never } };
+  rm = mealRemovals(waiting!, { ...waiting, scheduleItems: [dn, wk, sv] }, waiting!, D(10, 5), undefined, servedIf);
+  check("... a meal served today added later that day takes it", eq(rm.inherited, { sv: { at: D(10, 5), time: "09:00", from: D(8) } }) && eq(rm.removed, { bf: { at: D(10), time: "08:00" } }));
+  rm = mealRemovals(sched!, { ...sched, scheduleItems: [dn, wk, sv], mealDays: { wk: { weekdays: [0] } } }, sched!, D(10), undefined, servedIf);
+  check("meal: of two new meals, the one served today takes it", eq(Object.keys(rm.inherited), ["sv"]));
+  const earlyWk: Schedule = { ...sched, scheduleItems: [bf, wk], mealDays: { wk: { weekdays: [0] } }, mealAdded: { bf: new Date(2026, 10, 1), wk: D(9) } };
+  rm = mealRemovals(earlyWk!, { ...earlyWk, scheduleItems: [wk] }, earlyWk!, D(10), undefined, servedIf);
+  check("meal: one added earlier today but not served today takes nothing", eq(rm.inherited, {}) && same(rm.removed.bf.from, D(8)));
   // Pruning counts from the removal (fl60 #17a)
   const longAgo = new Date(2026, 10, 1);
   const pr: Schedule = { ...sched, scheduleItems: [dn], mealAdded: { bf: longAgo, dn: longAgo, older: longAgo }, mealMoves: { bf: { at: longAgo, time: "08:00" } },

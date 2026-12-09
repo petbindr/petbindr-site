@@ -23,7 +23,7 @@ export type FeedingInfo = { foodName?: string; defaultPortion?: string; specialB
  *  moment on the day of the move (`from`; the app's LateRule.TimeStamp) */
 export type TimeStamp = { at?: Stamp | Date; from?: Stamp | Date };
 export type Schedule = { feedingInfo?: FeedingInfo; scheduleItems?: Meal[]; mealDays?: Record<string, MealRepeat>;
-  mealMoves?: Record<string, TimeStamp & { time?: string }>; mealAdded?: Record<string, Stamp | Date>;
+  mealMoves?: Record<string, TimeStamp & { time?: string; took?: boolean }>; mealAdded?: Record<string, Stamp | Date>;
   /** The meals taken off the list in the last two days (the app's MealRemoval): when, the
    *  time it had and, if it was owed and that had passed, that moment until a meal added
    *  the same day takes the miss over (review fl60 #11) */
@@ -37,12 +37,12 @@ const PLAIN_ID = /^[A-Za-z0-9_-]+$/;
 const SLACK_MS = 120_000;
 const when = (v: unknown): Date | null => { try { return v instanceof Date ? v : toDate(v as Stamp) ?? null; } catch { return null; } };
 /** A stored `{ at, from? }` read: null when `at` can't be */
-function readStamp(v: unknown): { at: Date; from?: Date; time?: string } | null {
+function readStamp(v: unknown): { at: Date; from?: Date; time?: string; took?: true } | null {
   if (!v || typeof v !== "object" || v instanceof Date) return null;
   const at = when((v as TimeStamp).at);
   if (!at) return null;
   const from = when((v as TimeStamp).from) || undefined, time = (v as { time?: unknown }).time;
-  return { at, ...(from ? { from } : {}), ...(typeof time === "string" ? { time } : {}) };
+  return { at, ...(from ? { from } : {}), ...(typeof time === "string" ? { time } : {}), ...((v as { took?: unknown }).took === true ? { took: true as const } : {}) };
 }
 
 /** The stored stamps (`mealMoves.<id>`, `mealAdded.<id>`) a save of the meal list
@@ -126,8 +126,8 @@ export function instantIn(y: number, m: number, d: number, h: number, mi: number
  * dated `now`. A check-off made after it on a copy that hadn't seen the move still
  * counts (today.ts logIsForMeal). Added and removed meals aren't moves.
  */
-export function mealMoves(opened: Schedule, mine: Meal[], current: Schedule, tz?: string, now = new Date()): Record<string, { at: Date; time: string; from?: Date }> {
-  const out: Record<string, { at: Date; time: string; from?: Date }> = {};
+export function mealMoves(opened: Schedule, mine: Meal[], current: Schedule, tz?: string, now = new Date()): Record<string, { at: Date; time: string; from?: Date; took?: true }> {
+  const out: Record<string, { at: Date; time: string; from?: Date; took?: true }> = {};
   for (const m of mine) {
     const before = opened?.scheduleItems?.find((o) => o.id === m.id);
     const stored = current?.scheduleItems?.find((c) => c.id === m.id);
@@ -143,9 +143,22 @@ export function mealMoves(opened: Schedule, mine: Meal[], current: Schedule, tz?
     const old = timeAt(was, undefined, now, tz);
     if (!old) { out[`mealMoves.${m.id}`] = { at: now, time }; continue; }
     const last = current?.mealMoves?.[m.id];
-    out[`mealMoves.${m.id}`] = { at: now, time, from: movedFrom(old, last?.time === was ? { at: last.at, from: last.from ?? old } : undefined, now, tz) || old };
+    const from = movedFrom(old, last?.time === was ? { at: last.at, from: last.from ?? old } : undefined, now, tz) || old;
+    // A meal that took over a removed meal's miss today keeps it through a retime (review
+    // fl61 #6; the app's MealMove.took): the move is no longer dated as the meal's adding,
+    // so it is marked. The next day it is a plain move. An older app doesn't read the mark.
+    const lastRead = last?.time === was ? readStamp(last) : null;
+    const took = !!lastRead && tookOver(lastRead, when(current?.mealAdded?.[m.id])) && lastRead.from!.getTime() === from.getTime() && dayKey(lastRead.at, tz) === dayKey(now, tz);
+    out[`mealMoves.${m.id}`] = { at: now, time, from, ...(took ? { took: true as const } : {}) };
   }
   return out;
+}
+
+/** A meal's move carries the miss of a removed meal (the app's FeedingScheduleItem.tookOverMiss):
+ *  dated as the meal's adding and naming a time before that, or marked `took` (retimed since). */
+function tookOver(move: { at: Date; from?: Date; took?: true }, added: Date | null): boolean {
+  if (!move.from || !(move.from < move.at)) return false;
+  return move.took === true || (!!added && Math.abs(added.getTime() - move.at.getTime()) < 1000);
 }
 
 /** The `from` of a move made `now` away from a time that was at `old` today (the app's
@@ -262,7 +275,9 @@ type Note = { at: Date; time: string; from?: Date };
  * `from` (`inherited`, for `mealMoves.<id>`), to a meal added by this save or a later
  * one that day (the same clock time first, else in clock order), dated as its adding;
  * else to a meal added earlier that day, after the miss, never moved and not retimed
- * here. Handed on, the note has no `from`: one miss is carried once.
+ * here. Handed on, the note has no `from`: one miss is carried once. Only a meal served
+ * today takes a miss (review fl61 #10: a weekly meal not served today has no row today,
+ * so the miss was gone); with none, the note keeps its `from` for a meal added later.
  */
 export function mealRemovals(opened: NonNullable<Schedule>, mine: NonNullable<Schedule>, current: NonNullable<Schedule>, now: Date, tz?: string,
   servedToday: (r: MealRepeat) => boolean = () => true, fed: ReadonlySet<string> = new Set()): { removed: Record<string, Note>; inherited: Record<string, Note> } {
@@ -291,7 +306,7 @@ export function mealRemovals(opened: NonNullable<Schedule>, mine: NonNullable<Sc
       const last = moveOf(meal.id), added = addedAt(meal.id);
       const from = movedFrom(old, last && last.time === time ? { at: last.at, from: last.from ?? old } : undefined, now, tz) || old;
       // A meal that itself took a miss over (its move dated as its adding) was owed from then
-      const heir = !!last?.from && !!added && Math.abs(added.getTime() - last.at.getTime()) < 1000 && last.from < last.at;
+      const heir = !!last && tookOver(last, added);
       const addedLate = !heir && !!added && added.getTime() <= now.getTime() + SLACK_MS && from < added;
       if (from < now && !addedLate) note.from = from;
     }
@@ -307,7 +322,8 @@ export function mealRemovals(opened: NonNullable<Schedule>, mine: NonNullable<Sc
     owed = owed.filter((m) => m.id !== miss.id);
   };
   // Added by this save
-  let fresh = order(mineItems.filter((m) => !openedIds.has(m.id) && !listed.has(m.id)), text);
+  const serves = (m: Meal) => servedToday(mine.mealDays?.[m.id]);
+  let fresh = order(mineItems.filter((m) => !openedIds.has(m.id) && !listed.has(m.id) && serves(m)), text);
   for (const meal of fresh) {
     const miss = owed.find((m) => m.time === text(meal));
     if (!miss) continue;
@@ -322,7 +338,7 @@ export function mealRemovals(opened: NonNullable<Schedule>, mine: NonNullable<Sc
   for (const miss of owed.filter((m) => m.here)) {
     const heir = order(mineItems, text).find((m) => {
       const kept = stored.find((x) => x.id === m.id), added = addedAt(m.id);
-      return !inherited[m.id] && !!kept && !current.mealMoves?.[m.id] && text(kept) === text(m) && !!added && today(added) && added > miss.from;
+      return !inherited[m.id] && serves(m) && !!kept && !current.mealMoves?.[m.id] && text(kept) === text(m) && !!added && today(added) && added > miss.from;
     });
     if (heir) hand(miss, heir, addedAt(heir.id)!);
   }
