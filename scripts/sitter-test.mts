@@ -153,12 +153,13 @@ dials("tel: a star before a whole number is not a star code", [["*859-555-1234",
 // Fresh list 62 item 13 (review fl61 #19-#21), the same cases as the app's phone-dial-test
 dials("tel: a list label isn't dialed", [["2) 859-555-1234", "8595551234"], ["2. 859-555-1234", "8595551234"], ["1) 555-1234 2) 555-9876", "5551234"],
   ["1. 555-1234 2. 555-9876", "5551234"], ["10) 859-555-1234", "8595551234"], ["1.\n859-555-1234", "8595551234"]]);
-dials("tel: what looks like a list label and isn't", [["(1) 859-555-1234", "18595551234"], ["1.859.555.1234", "18595551234"], ["+1) 859-555-1234", "+18595551234"], ["2) 555", "2555"]]);
+dials("tel: what looks like a list label and isn't", [["(1) 859-555-1234", "18595551234"], ["1.859.555.1234", "18595551234"], ["+1) 859-555-1234", "+18595551234"], ["2) 55", "255"]]);
+check("tel: a bracket label before a short number is dropped too (list 63)", telHref("2) 555") === "tel:555");
 dials("tel: a numbered label before a short number", [["Line 2: 911", "911"], ["Line 2: 911 or 555-1234", "911"], ["Line 2: 55", "2"]]);
 dials("tel: hours after the number aren't dialed", [["859-555-1234 9-5", "8595551234"], ["555-1234 9\u20135", "5551234"], ["859-555-1234 24h", "8595551234"],
   ["859-555-1234 8am-5pm", "8595551234"], ["859-555-1234 24/7", "8595551234"], ["+1 859 555 1234 9-5", "+18595551234"]]);
-dials("tel: a number's short last group isn't hours; two-digit hours are left", [["8 495 123 45-67", "84951234567"], ["030 1234 56/57", "030123456"],
-  ["555 1234 5-67", "5551234567"], ["859-555-1234 10-6", "8595551234106"]]);
+dials("tel: a number's short last group isn't hours; two-digit hours after a whole number are (list 63)", [["8 495 123 45-67", "84951234567"], ["030 1234 56/57", "030123456"],
+  ["555 1234 5-67", "5551234567"], ["859-555-1234 10-6", "8595551234"]]);
 dials("tel: the app and the site read the same characters", [["5\u030155-1234", "5551234"], ["555\u200d1234", "5551234"], ["555-123\ufe0f\u20e34", "5551234"],
   ["555-1234\ufeff555-9876", "5551234"], ["555\ufeff1234", "5551234"], ["555-1234\u216389", "5551234"], ["555-1234\u24b689", "5551234"],
   ["859\u00a0555\u00a01234 x2", "8595551234"]]);
@@ -167,6 +168,48 @@ dials("tel: long text is read up to 200 characters", [["#".repeat(2000), ""], ["
   ["x".repeat(250) + " 859-555-1234", ""], ["x".repeat(190) + " 859-555-1234", ""], ["Mom, " + "x".repeat(185) + " 859-555-1234", ""],
   ["x".repeat(188) + "859-555-12345678", ""], ["x".repeat(187) + " 859-555-1234", "8595551234"]]);
 check("canDial", canDial("555-1234") && !canDial("none") && !canDial("x89") && !canDial(""));
+
+// Fresh list 63 items 11-13 (review fl62 iii-4 to iii-6)
+check("tel: a list label before a short number is dropped", telHref("1) 911") === "tel:911");
+check("tel: ... \"2.\"", telHref("2. 911") === "tel:911");
+check("tel: ... two digits", telHref("10) 911") === "tel:911");
+check("tel: ... in brackets with a \")\" too", telHref("(2) 911") === "tel:911");
+check("tel: a word and a short label before a short number", telHref("Line 2 911") === "tel:911");
+check("tel: ... before a whole number", telHref("Line 2 859-555-1234") === "tel:8595551234");
+check("tel: ... \"Apt 4\"", telHref("Apt 4 555-1234") === "tel:5551234");
+check("tel: ... \"Option 3\"", telHref("Option 3 411") === "tel:411");
+check("tel: ... then a second number", telHref("Line 2 911 or 859-555-1234") === "tel:911");
+check("tel: a 1 after a word before ten digits is still the country code", telHref("Phone 1 859 555 1234") === "tel:18595551234");
+check("tel: ... with no word, as before", telHref("1 859 555 1234") === "tel:18595551234");
+check("tel: a short group after a whole number ends it: \"7 days\"", telHref("859-555-1234 7 days") === "tel:8595551234");
+check("tel: ... \"(24/7)\"", telHref("859-555-1234 (24/7)") === "tel:8595551234");
+check("tel: ... \"9 to 5\"", telHref("859-555-1234 9 to 5") === "tel:8595551234");
+check("tel: ... \"(9am-5pm)\"", telHref("859-555-1234 (9am-5pm)") === "tel:8595551234");
+check("tel: ... \"9-5.\"", telHref("859-555-1234 9-5.") === "tel:8595551234");
+check("tel: ... an em dash", telHref("859-555-1234 9—5") === "tel:8595551234");
+check("tel: ... a minus sign", telHref("859-555-1234 9−5") === "tel:8595551234");
+check("tel: ... a non-breaking hyphen", telHref("859-555-1234 9‑5") === "tel:8595551234");
+check("tel: ... a comma after it", telHref("859-555-1234 7, call") === "tel:8595551234");
+check("tel: ... at the end", telHref("859-555-1234 12") === "tel:8595551234");
+check("tel: ... after +1", telHref("+1 859 555 1234 7 days") === "tel:+18595551234");
+check("tel: ... after a 1", telHref("1-859-555-1234 7 days") === "tel:18595551234");
+check("tel: a number written in two-digit groups isn't cut", telHref("859 555 12 34") === "tel:8595551234");
+check("tel: ... with a 1", telHref("1 859 555 12 34") === "tel:18595551234");
+check("tel: ... nor an international one", telHref("+49 30 1234 56 78") === "tel:+493012345678");
+check("tel: ... nor one in groups without a +", telHref("8 495 123 45-67") === "tel:84951234567");
+check("tel: an extension after a whole number still ends it", telHref("859-555-1234 x123") === "tel:8595551234");
+check("tel: ... \"ext. 45\"", telHref("859-555-1234 ext. 45") === "tel:8595551234");
+check("tel: left: other countries' lengths vary, so a short group after them is still read", telHref("+44 20 7946 0958 7 days") === "tel:+4420794609587");
+check("tel: a bracketed one-digit label is dropped", telHref("(2) 859-555-1234") === "tel:8595551234");
+check("tel: ... after a word", telHref("Vet (2) 859-555-1234") === "tel:8595551234");
+check("tel: \"(1)\" is still a country code", telHref("(1) 859-555-1234") === "tel:18595551234");
+check("tel: a slash after an area code is a separator", telHref("859/555-1234") === "tel:8595551234");
+check("tel: ... after a 1", telHref("1-859/555-1234") === "tel:18595551234");
+check("tel: ... then a short group", telHref("859/555-1234 7 days") === "tel:8595551234");
+check("tel: a slash between two short groups still ends the number", telHref("555/1234") === "tel:555");
+check("tel: ... after 911 it is two numbers", telHref("911/555-1234") === "tel:911");
+check("tel: ... nor with spaces around it", telHref("859 / 555-1234") === "tel:859");
+check("tel: fullwidth digits keep no link (by design)", telHref("１２３-４５６７") === "tel:");
 
 console.log(`\n${ok} ok, ${bad} wrong`);
 process.exit(bad ? 1 : 0);
