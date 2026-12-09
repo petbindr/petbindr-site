@@ -365,7 +365,7 @@ export function doseLinks(med: Pick<MedicationSchedule, "timesAdded" | "timesRem
       const o = v && typeof v === "object" && !(v instanceof Date) && typeof (v as { toDate?: unknown }).toDate !== "function"
         ? v as { at?: Stamp; from?: Stamp; fromKey?: unknown } : null;
       const at = o ? toDate(o.at) : null;
-      const fromKey = o && typeof o.fromKey === "string" && /^\d{4}$/.test(o.fromKey) ? o.fromKey : null;
+      const fromKey = o && typeof o.fromKey === "string" && /^([01]\d|2[0-3])[0-5]\d$/.test(o.fromKey) ? o.fromKey : null;
       if (at && /^\d{4}$/.test(key)) out[key] = { at, from: toDate(o!.from), fromKey };
     }
     return out;

@@ -47,7 +47,7 @@ function readStamp(v: unknown): { at: Date; from?: Date; time?: string; took?: t
   const from = when((v as TimeStamp).from) || undefined, time = (v as { time?: unknown }).time;
   const fromKey = (v as TimeStamp).fromKey;
   return { at, ...(from ? { from } : {}), ...(typeof time === "string" ? { time } : {}), ...((v as { took?: unknown }).took === true ? { took: true as const } : {}),
-    ...(typeof fromKey === "string" && /^\d{4}$/.test(fromKey) ? { fromKey } : {}) };
+    ...(typeof fromKey === "string" && /^([01]\d|2[0-3])[0-5]\d$/.test(fromKey) ? { fromKey } : {}) };
 }
 
 /** The stored stamps (`mealMoves.<id>`, `mealAdded.<id>`) a save of the meal list

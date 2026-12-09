@@ -148,6 +148,9 @@ check("Given After All: time given moves to now", giveFields.actualTime?.getTime
   const chain = doseLinks({ timesAdded: {}, timesRemoved: { "0800": { at: ts(z(9)) }, "0930": { at: ts(z(9, 15)), fromKey: "0800" },
     "1000": { at: ts(z(9, 20)), from: ts(z(8)), fromKey: "0930" } } } as never, tz);
   check("fl63 #5 moved twice, then removed: the 8 AM log stays with that dose, 11 AM not given", logsForSlot(z(11), [z(11)], given8, tz, chain).length === 0);
+  // Review fl63 i-5: a malformed old key ("0999" would roll over to 10:39) is no old time: the 10:39 log is 10 AM's own
+  const badKey = doseLinks({ timesAdded: { "1000": { at: ts(z(9)), fromKey: "0999" } }, timesRemoved: {} } as never, tz);
+  check("fl64 i-5 a fromKey 0999 gives the 10 AM dose no old time (not 10:39)", badKey(z(10)).length === 0);
   const kept = doseLinks({ timesAdded: { "1000": { at: ts(z(9, 45)), from: ts(z(8)), fromKey: "0930" } },
     timesRemoved: { "0800": { at: ts(z(9)) }, "0930": { at: ts(z(9, 45)), fromKey: "0800" } } } as never, tz);
   const given930 = [{ id: "g", scheduleId: "m", scheduledTime: ts(z(9, 30)), wasGiven: true }] as never;

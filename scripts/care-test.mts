@@ -316,6 +316,10 @@ check("already moved there elsewhere: no move", Object.keys(mealMoves(base, [mov
   const moved = { ...sevenTen, scheduledTimes: [t(8), t(10, 30)], timesAdded: c1.timesAdded as Map, timesRemoved: c1.timesRemoved as Map };
   c2 = medicationChanges(moved, { ...moved, scheduledTimes: [t(10, 30)] }, moved, del, D(7, 45));
   check("fl63 #5 ... removing 8:00 keeps the key it was moved from", eq((c2.timesRemoved as Record<string, unknown>)["0800"], { at: D(7, 45), from: D(7), fromKey: "0700" }));
+  // Review fl63 i-5: a malformed stored old key ("2599") is not carried to the removal note
+  const badK = { ...sevenTen, scheduledTimes: [t(8), t(10)], timesAdded: { "0800": { at: D(7, 30), from: D(7), fromKey: "2599" } } as Map };
+  c2 = medicationChanges(badK, { ...badK, scheduledTimes: [t(10)] }, badK, del, D(7, 45));
+  check("fl64 i-5 a stored fromKey 2599 is dropped, not carried to the removal note", !JSON.stringify(c2.timesRemoved ?? {}).includes("2599"));
   const added9 = { ...med1, scheduledTimes: [t(8), t(9)], timesAdded: { "0900": { at: D(10) } } };
   c1 = medicationChanges(added9, { ...added9, scheduledTimes: [t(9)] }, added9, del, D(10, 1));
   check("fl63 #5 a time added after the miss that takes it over names the removed key", eq(c1.timesAdded, { "0900": { at: D(10), from: D(8), fromKey: "0800" } }));
