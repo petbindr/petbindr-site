@@ -151,9 +151,18 @@ export function mealMoves(opened: Schedule, mine: Meal[], current: Schedule, tz?
 /** The `from` of a move made `now` away from a time that was at `old` today (the app's
  *  LateRule.movedFrom). `stored`: the stamp that old time had. Moved again the same day,
  *  the first answer stands: "moved away and back" stays missed, and a time put there
- *  after it had passed (added: no `from`; or moved in advance) stays excused. */
-export function movedFrom(old: Date, stored: TimeStamp | undefined, now: Date, tz?: string): Date | undefined {
+ *  after it had passed (added: no `from`; or moved in advance) stays excused.
+ *
+ *  `to`: the time it is moved to. A time put on the medication yesterday after its time
+ *  (10:00 PM added at 11:00 PM) and nudged today while the old and the new time are both
+ *  still ahead keeps no old time (review fl61 #5, as the app): on yesterday's row the old
+ *  time read "owed at 10:00 PM", Overdue for a dose that was never owed. */
+export function movedFrom(old: Date, stored: TimeStamp | undefined, now: Date, tz?: string, to?: Date | null): Date | undefined {
   const at = toDate(stored?.at as Stamp), first = toDate(stored?.from as Stamp) || undefined;
+  if (at && !first && to && old >= now && to >= now && at.getTime() <= now.getTime() + 120_000) {
+    const n = wallIn(now, tz), a = wallIn(at, tz), o = wallIn(old, tz);
+    if (dayKey(at, tz) === dayKey(instantIn(n.y, n.m, n.d - 1, 12, 0, tz), tz) && instantIn(a.y, a.m, a.d, o.h, o.mi, tz) < at) return undefined;
+  }
   if (!at || dayKey(at, tz) !== dayKey(now, tz) || at.getTime() > now.getTime() + 120_000) return old;
   if (first && first < at) return first;
   return old < at ? first : old;
@@ -474,9 +483,9 @@ export function medicationChanges(opened: Medication, mine: Medication, current:
     const storedGone = current.timesRemoved && typeof current.timesRemoved === "object" && !Array.isArray(current.timesRemoved) ? current.timesRemoved : {};
     const today = (d: Date) => d.getTime() <= now.getTime() + SLACK_MS && dayKey(d, zone) === dayKey(now, zone);
     const momentOf = (k: string) => timeAt(`${k.slice(0, 2)}:${k.slice(2)}`, undefined, now, zone);
-    const fromOf = (k: string, old: Date) => {
+    const fromOf = (k: string, old: Date, to?: Date | null) => {
       const was = storedMap[k];
-      return movedFrom(old, was && typeof was === "object" && "at" in was ? was : undefined, now, zone);
+      return movedFrom(old, was && typeof was === "object" && "at" in was ? was : undefined, now, zone, to);
     };
     type Out = { at: Date | Stamp; from?: Date | Stamp };
     const out: Record<string, unknown> = Object.fromEntries(Object.entries(storedMap).filter(([k]) => mineKeys.includes(k)));
@@ -497,7 +506,7 @@ export function medicationChanges(opened: Medication, mine: Medication, current:
         // new time as added, on purpose, as the app (LateRule.timeEdit): read as late,
         // a dose given at the old time would be Overdue with no old time to find its log by
         if (!old) return;
-        const from = fromOf(taken[i], old);
+        const from = fromOf(taken[i], old, momentOf(k));
         out[k] = from ? { at: now, from } : { at: now };
       });
       // Added only: takes over a miss noted at a removal earlier today

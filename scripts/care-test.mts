@@ -124,6 +124,20 @@ check("a dose moved: the new time stamped, the old stamp dropped, the other kept
   check("... the next day a move starts over", stampIs(medicationChanges(there, { ...there, scheduledTimes: [t9] }, there, del, next).timesAdded, "0900", next, new Date(2026, 11, 9, 14)));
   const addedLate = { ...med, timesAdded: { "0800": { at: at10 } } };
   check("a time added after its time, then moved: reads as added", stampIs(medicationChanges(addedLate, { ...addedLate, scheduledTimes: [t9] }, addedLate, del, at1005).timesAdded, "0900", at1005));
+  {
+    // review fl61 #5 (list 62 O1): 10:00 PM added at 11:00 PM on the 7th, nudged to 10:30 PM on the 8th at 7:00 AM
+    const t22 = new Date(2026, 0, 1, 22), t2230 = new Date(2026, 0, 1, 22, 30), t6 = new Date(2026, 0, 1, 6), at7 = new Date(2026, 11, 8, 7), d22 = new Date(2026, 11, 8, 22);
+    const night = (at: Date, from?: Date) => ({ ...med, scheduledTimes: [t22], timesAdded: { "2200": from ? { at, from } : { at } } });
+    const nudge = (m: ReturnType<typeof night>, to: Date, now = at7) => medicationChanges(m, { ...m, scheduledTimes: [to] }, m, del, now).timesAdded;
+    const lateAdd = night(new Date(2026, 11, 7, 23));
+    check("a time put on last night after its time, nudged while still ahead: saved with no old time", stampIs(nudge(lateAdd, t2230), "2230", at7));
+    check("... put on last night before its time: keeps the old time", stampIs(nudge(night(new Date(2026, 11, 7, 21)), t2230), "2230", at7, d22));
+    check("... moved last night after it was missed: keeps the old time", stampIs(nudge(night(new Date(2026, 11, 7, 23), new Date(2026, 11, 7, 20)), t2230), "2230", at7, d22));
+    check("... moved to a time already past: keeps the old time", stampIs(nudge(lateAdd, t6), "0600", at7, d22));
+    check("... put on two days ago: keeps the old time", stampIs(nudge(night(new Date(2026, 11, 6, 23)), t2230), "2230", at7, d22));
+    const at23 = new Date(2026, 11, 8, 23);
+    check("... moved once the old time has passed today: missed today, as before", stampIs(nudge(lateAdd, new Date(2026, 0, 1, 23, 30), at23), "2330", at23, d22));
+  }
   const bare = { ...med, timesAdded: { "0800": ts(at10) } };
   check("a bare stamp (list 59's shape) says nothing: the move keeps the time it had", stampIs(medicationChanges(bare, { ...bare, scheduledTimes: [t9] }, bare, del, at1005).timesAdded, "0900", at1005, d8));
   const twoMoved = medicationChanges(two, { ...two, scheduledTimes: [t9, new Date(2026, 0, 1, 21)] }, two, del, at10).timesAdded;
