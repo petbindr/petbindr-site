@@ -346,47 +346,73 @@ function doseShownBy(log: MedicationLog, names: Record<string, string>): string 
  *  save (a save's new and removed times share its `at` and pair in clock order),
  *  and, for a dose moved after it was missed, the times taken off that day after
  *  the miss. A log at one of them is that dose's (`logsForSlot`). A stamp saved as
- *  a bare time isn't read. Returns (slot) => Date[]. */
-export function doseLinks(med: Pick<MedicationSchedule, "timesAdded" | "timesRemoved">, tz?: string): (slot: Date) => Date[] {
-  type Note = { at: Date; from: Date | null };
+ *  a bare time isn't read. A move saved since 2026-12-09 names its old key (`fromKey`), and
+ *  a removal note the key its time had been moved from that day: the times a dose had are
+ *  followed back through them (list 63 O1, review fl62 #i-3). A time moved there and then
+ *  taken off keeps its times too (`.gone(day)`): a log at one of them is that dose's, so
+ *  no listed time's (7 AM given, moved to 8 AM, 8 AM removed: the 7 AM log no longer
+ *  marks a 10:30 dose given). Returns (slot) => Date[], with `.gone(on)`. */
+export type DoseLinks = ((slot: Date) => Date[]) & { gone?: (on: Date) => { time: Date; links: Date[] }[] };
+const NO_LINKS: DoseLinks = Object.assign(() => [], { gone: () => [] });
+export function doseLinks(med: Pick<MedicationSchedule, "timesAdded" | "timesRemoved">, tz?: string): DoseLinks {
+  type Note = { at: Date; from: Date | null; fromKey: string | null };
   const read = (map: unknown) => {
     const out: Record<string, Note> = {};
     if (!map || typeof map !== "object" || Array.isArray(map)) return out;
     for (const [key, v] of Object.entries(map as Record<string, unknown>)) {
       const o = v && typeof v === "object" && !(v instanceof Date) && typeof (v as { toDate?: unknown }).toDate !== "function"
-        ? v as { at?: Stamp; from?: Stamp } : null;
+        ? v as { at?: Stamp; from?: Stamp; fromKey?: unknown } : null;
       const at = o ? toDate(o.at) : null;
-      if (at && /^\d{4}$/.test(key)) out[key] = { at, from: toDate(o!.from) };
+      const fromKey = o && typeof o.fromKey === "string" && /^\d{4}$/.test(o.fromKey) ? o.fromKey : null;
+      if (at && /^\d{4}$/.test(key)) out[key] = { at, from: toDate(o!.from), fromKey };
     }
     return out;
   };
   const added = read(med.timesAdded);
-  if (!Object.keys(added).length) return () => [];
   const removed = read(med.timesRemoved);
+  if (!Object.keys(added).length && !Object.keys(removed).length) return NO_LINKS;
   const minute = (d: Date) => Math.floor(d.getTime() / 60000);
   const pad = (n: number) => String(n).padStart(2, "0");
   const moment = (key: string, on: Date) => {
     const p = partsIn(on, tz);
     return dateIn(p.y, p.m, p.d, Number(key.slice(0, 2)), Number(key.slice(2)), tz);
   };
-  // A time's own old time: the move's `from`, else (a move that kept none) the time
-  // taken off in the same save (review fl62 #i-3)
+  // The times a dose had that day, from the key it was moved from back through the removal notes
+  const chain = (start: string | null, on: Date): Date[] => {
+    const times: Date[] = [], seen = new Set<string>();
+    for (let key = start; key && !seen.has(key);) {
+      seen.add(key);
+      times.push(moment(key, on));
+      const note: Note | undefined = removed[key];
+      key = note && sameDay(note.at, on, tz) ? note.fromKey : null;
+    }
+    return times;
+  };
+  // A time's own old times: the move's `from` and, with its old key, the chain of moves;
+  // else (a stamp with no old key, a move that kept none) the time taken off in the same
+  // save (review fl62 #i-3)
   const direct = (key: string): Date[] => {
     const stamp = added[key];
-    if (stamp.from) return [stamp.from];
+    const own = stamp.from ? [stamp.from] : [];
+    if (stamp.fromKey) return [...own, ...chain(stamp.fromKey, stamp.at).filter((t) => !own.some((o) => minute(o) === minute(t)))];
+    if (stamp.from) return own;
     const news = Object.keys(added).filter((k) => added[k].at.getTime() === stamp.at.getTime()).sort();
     const olds = Object.keys(removed).filter((k) => removed[k].at.getTime() === stamp.at.getTime()).sort();
     const index = news.indexOf(key);
     return index >= 0 && index < olds.length ? [moment(olds[index], stamp.at)] : [];
   };
-  return (slot) => {
+  const gone = (on: Date) => Object.keys(removed)
+    .filter((k) => !added[k] && removed[k].fromKey && sameDay(removed[k].at, on, tz))
+    .map((k) => ({ time: moment(k, on), links: chain(removed[k].fromKey, on) }));
+  const links = (slot: Date) => {
     const p = partsIn(slot, tz);
     const key = `${pad(p.h)}${pad(p.mi)}`;
     const stamp = added[key];
     if (!stamp || !sameDay(stamp.at, slot, tz)) return [];
     const links = direct(key);
     // Another time's old time is that dose's, not one this dose had in between (review fl62 #i-1)
-    const others = Object.keys(added).filter((k) => k !== key && sameDay(added[k].at, slot, tz)).flatMap(direct).map(minute);
+    const others = [...Object.keys(added).filter((k) => k !== key && sameDay(added[k].at, slot, tz)).flatMap(direct),
+      ...gone(slot).flatMap((g) => g.links)].map(minute);
     const from = stamp.from;
     if (from && from < stamp.at) {
       for (const [k, note] of Object.entries(removed)) {
@@ -398,6 +424,7 @@ export function doseLinks(med: Pick<MedicationSchedule, "timesAdded" | "timesRem
     }
     return links.filter((t) => sameDay(t, slot, tz));
   };
+  return Object.assign(links, { gone });
 }
 
 /** The logs that count for one dose time, the same as the app's MedicationLog.forSlot
@@ -407,13 +434,15 @@ export function doseLinks(med: Pick<MedicationSchedule, "timesAdded" | "timesRem
  *  list 62 O5: 8:00 AM missed, moved to 7:00 PM, given, then moved to 11:00 PM read
  *  the 8:00 PM dose given), else to the nearest open time within 4 hours, on the same day. */
 export function logsForSlot(slot: Date, slots: Date[], logs: MedicationLog[], tz?: string,
-  links: (slot: Date) => Date[] = () => []): MedicationLog[] {
+  links: DoseLinks = NO_LINKS): MedicationLog[] {
   const at = (l: MedicationLog) => toDate(l.scheduledTime)!;
   const sameHour = (a: Date, b: Date) => sameDay(a, b, tz) && partsIn(a, tz).h === partsIn(b, tz).h;
   // A log at the minute of a time a dose had earlier today (and of no time listed)
   // is that dose's, even in another time's hour (review fl62 #i-2)
   const minute = (d: Date) => Math.floor(d.getTime() / 60000);
-  const linkMinutes = new Set(slots.flatMap((s) => links(s)).map(minute));
+  // A dose moved and then taken off that day keeps the times it had (`.gone`, list 63 O1)
+  const gone = (links.gone?.(slot) || []).filter((g) => !slots.some((s) => minute(s) === minute(g.time))).map((g) => g.links);
+  const linkMinutes = new Set([...slots.flatMap((s) => links(s)), ...gone.flat()].map(minute));
   const linked = (l: MedicationLog) => linkMinutes.has(minute(at(l))) && !slots.some((s) => minute(s) === minute(at(l)));
   const own = logs.filter((l) => !linked(l));
   const matched = own.filter((l) => sameHour(at(l), slot));
@@ -433,7 +462,8 @@ export function logsForSlot(slot: Date, slots: Date[], logs: MedicationLog[], tz
   const rest: MedicationLog[] = [];
   for (const l of orphans) {
     const own = slots.filter((s) => links(s).some((t) => sameHour(t, at(l))));
-    if (own.length) take(l, open.filter((s) => own.includes(s)));
+    const held = gone.some((ts) => ts.some((t) => sameHour(t, at(l))));
+    if (own.length || held) take(l, open.filter((s) => own.includes(s)));
     else rest.push(l);
   }
   for (const l of rest) take(l, open);

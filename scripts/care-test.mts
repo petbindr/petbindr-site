@@ -272,7 +272,10 @@ check("already moved there elsewhere: no move", Object.keys(mealMoves(base, [mov
   const t = (h: number, m = 0) => new Date(2026, 0, 1, h, m);
   const med1 = { id: "m", petId: "p", medicationName: "Apoquel", dosage: "", frequency: "Daily", scheduledTimes: [t(8)], startDate: t(0), notes: "", isActive: true };
   type Map = Record<string, { at?: Date; from?: Date }>;
-  const eq = (a: unknown, b: unknown) => same(a, b);
+  // Checks written before list 63 compare the stamps without the old key (`fromKey`); the fl63 checks read it
+  const bareKeys = (v: unknown): unknown => Array.isArray(v) ? v.map(bareKeys) : v && typeof v === "object" && !(v instanceof Date)
+    ? Object.fromEntries(Object.entries(v).filter(([k]) => k !== "fromKey").map(([k, x]) => [k, bareKeys(x)])) : v;
+  const eq = (a: unknown, b: unknown) => same(JSON.stringify(b).includes("fromKey") ? a : bareKeys(a), b);
   // (b) remove 8:00 at 10:00, save, add 8:00 back at 10:05
   const both = { ...med1, scheduledTimes: [t(8), t(20)] };
   let c1 = medicationChanges(both, { ...both, scheduledTimes: [t(20)] }, both, del, D(10));
@@ -305,6 +308,17 @@ check("already moved there elsewhere: no move", Object.keys(mealMoves(base, [mov
   check("dose: notes older than two days go, and only the 100 newest stay", kept.length === 100 && kept.includes("2000") && !kept.includes("0700"));
   c1 = medicationChanges(both, { ...both, scheduledTimes: [t(9), t(20)] }, both, del, D(10));
   check("dose: a move in one save still pairs, the old time noted without a miss", eq(c1.timesAdded, { "0900": { at: D(10), from: D(8) } }) && eq(c1.timesRemoved, { "0800": { at: D(10) } }));
+
+  // Fresh list 63 O1 (review fl62 #i-3's rest): a move stores its old key; a removal keeps the key its time was moved from
+  const sevenTen = { ...med1, scheduledTimes: [t(7), t(10)] };
+  c1 = medicationChanges(sevenTen, { ...sevenTen, scheduledTimes: [t(8), t(10, 30)] }, sevenTen, del, D(7, 30));
+  check("fl63 #5 a move stores the old key on its stamp", eq(c1.timesAdded, { "0800": { at: D(7, 30), from: D(7), fromKey: "0700" }, "1030": { at: D(7, 30), from: D(10), fromKey: "1000" } }));
+  const moved = { ...sevenTen, scheduledTimes: [t(8), t(10, 30)], timesAdded: c1.timesAdded as Map, timesRemoved: c1.timesRemoved as Map };
+  c2 = medicationChanges(moved, { ...moved, scheduledTimes: [t(10, 30)] }, moved, del, D(7, 45));
+  check("fl63 #5 ... removing 8:00 keeps the key it was moved from", eq((c2.timesRemoved as Record<string, unknown>)["0800"], { at: D(7, 45), from: D(7), fromKey: "0700" }));
+  const added9 = { ...med1, scheduledTimes: [t(8), t(9)], timesAdded: { "0900": { at: D(10) } } };
+  c1 = medicationChanges(added9, { ...added9, scheduledTimes: [t(9)] }, added9, del, D(10, 1));
+  check("fl63 #5 a time added after the miss that takes it over names the removed key", eq(c1.timesAdded, { "0900": { at: D(10), from: D(8), fromKey: "0800" } }));
 
   // Meals
   const bf = { id: "bf", time: ts(t(8)), portion: "1" }, dn = { id: "dn", time: ts(t(18)), portion: "1" };

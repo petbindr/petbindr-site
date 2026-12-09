@@ -128,6 +128,24 @@ check("Given After All: time given moves to now", giveFields.actualTime?.getTime
   check("#i-1 the 2 PM log is 6 PM's, not the missed 11 AM's", logsForSlot(z(18), [z(11), z(18)], given2, tz, i1).length === 1
     && logsForSlot(z(11), [z(11), z(18)], given2, tz, i1).length === 0);
   check("a bare stamp isn't read", doseLinks({ timesAdded: { "2300": ts(z(19, 30)) } }, tz)(z(23)).length === 0);
+  // Fresh list 63 O1 (review fl62 #i-3's rest): 7 AM given; at 7:30 7 AM and 10 AM moved to 8 AM and 10:30; at 7:45 8 AM removed
+  const given7am = [{ id: "g", scheduleId: "m", scheduledTime: ts(z(7)), wasGiven: true }] as never;
+  const i3 = doseLinks({ timesAdded: { "1030": { at: ts(z(7, 30)), from: ts(z(10)), fromKey: "1000" } },
+    timesRemoved: { "0700": { at: ts(z(7, 30)) }, "1000": { at: ts(z(7, 30)) }, "0800": { at: ts(z(7, 45)), from: ts(z(7)), fromKey: "0700" } } } as never, tz);
+  check("fl63 #5 the 7 AM log is the removed 8 AM dose's: 10:30 not given", logsForSlot(z(10, 30), [z(10, 30)], given7am, tz, i3).length === 0);
+  const i3old = doseLinks({ timesAdded: { "1030": { at: ts(z(7, 30)), from: ts(z(10)) } },
+    timesRemoved: { "0700": { at: ts(z(7, 30)) }, "1000": { at: ts(z(7, 30)) }, "0800": { at: ts(z(7, 45)), from: ts(z(7)) } } }, tz);
+  check("fl63 #5 old stamps (no old key): the nearest open time takes it, as before", logsForSlot(z(10, 30), [z(10, 30)], given7am, tz, i3old).length === 1);
+  // A chain: 8 AM given; at 9 moved to 9:30, at 9:15 to 10, at 9:20 10 AM removed; 11 AM listed
+  const given8 = [{ id: "g", scheduleId: "m", scheduledTime: ts(z(8)), wasGiven: true }] as never;
+  const chain = doseLinks({ timesAdded: {}, timesRemoved: { "0800": { at: ts(z(9)) }, "0930": { at: ts(z(9, 15)), fromKey: "0800" },
+    "1000": { at: ts(z(9, 20)), from: ts(z(8)), fromKey: "0930" } } } as never, tz);
+  check("fl63 #5 moved twice, then removed: the 8 AM log stays with that dose, 11 AM not given", logsForSlot(z(11), [z(11)], given8, tz, chain).length === 0);
+  const kept = doseLinks({ timesAdded: { "1000": { at: ts(z(9, 45)), from: ts(z(8)), fromKey: "0930" } },
+    timesRemoved: { "0800": { at: ts(z(9)) }, "0930": { at: ts(z(9, 45)), fromKey: "0800" } } } as never, tz);
+  const given930 = [{ id: "g", scheduleId: "m", scheduledTime: ts(z(9, 30)), wasGiven: true }] as never;
+  check("fl63 #5 a log at the middle time follows the dose moved twice (10 AM), not 11 AM",
+    logsForSlot(z(10), [z(10), z(11)], given930, tz, kept).length === 1 && logsForSlot(z(11), [z(10), z(11)], given930, tz, kept).length === 0);
 }
 console.log(`\n${ok} ok, ${bad} wrong`);
 process.exit(bad ? 1 : 0);
