@@ -226,14 +226,14 @@ function vanityDigits(out: string): number {
 
 /** North American toll-free prefixes, with or without the leading 1 */
 const TOLL_FREE = ["800", "833", "844", "855", "866", "877", "888"].flatMap((p) => [p, "1" + p]);
-/** Where the 7 vanity letters starting at `start` end: words joined by spaces, "-" or ".",
+/** Where the 7 vanity letters (or `want`) starting at `start` end: words joined by spaces, "-" or ".",
  *  ASCII letters only, stopping at an extension word and at the word that completes the number
- *  ("(800) PET-CARE or 555-1234"). null when the words don't make exactly 7. */
-function vanityEnd(chars: string[], start: number): number | null {
+ *  ("(800) PET-CARE or 555-1234"). null when the words don't make exactly that many. */
+function vanityEnd(chars: string[], start: number, want = 7): number | null {
   let j = start;
   let letters = 0;
   let end = start;
-  while (j < chars.length && letters < 7) {
+  while (j < chars.length && letters < want) {
     let k = j;
     while (k < chars.length && /[A-Za-z]/.test(chars[k])) k++;
     if (k === j) break;
@@ -244,14 +244,17 @@ function vanityEnd(chars: string[], start: number): number | null {
     while (j < chars.length && " -.".includes(chars[j])) j++;
   }
   if (end < chars.length && isLetter(chars[end])) return null; // a non-ASCII letter follows
-  return letters === 7 ? end : null;
+  return letters === want ? end : null;
 }
 /** The most that is read, as the app's `PhoneDial.scanLimit` (review fl61 #21: the scan calls
  *  itself once per "#" or "1," and looks ahead at every gap; 2,000 "#" overflowed the stack).
  *  Longer text is read up to here, and a number that could only be found by reading right up
  *  to the cut isn't dialed: it may go on past it. */
 const SCAN_LIMIT = 200;
-type Scan = { ranOff: boolean };
+/** `memo`: what `digitsFrom` gave from each start, and whether that read ran off the end. It is a function of the start
+ *  alone, and the label rules ask for the same start more than once: without it "Kids 2 ,3 ,3 … 911" took twice as long
+ *  per label (list 67) */
+type Scan = { ranOff: boolean; memo?: Map<number, [string, boolean]> };
 
 export function phoneDigits(typed: string): string {
   // Code points, as the app reads unicode scalars. Not [...typed]: that would walk all of a long text
@@ -275,6 +278,12 @@ const isSpace = (ch: string | undefined): boolean =>
   ch !== undefined && /^[\t-\r \u0085\u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000\ufeff]$/.test(ch);
 /** Unicode's Alphabetic: letters, and what reads as one (a roman numeral, a circled letter) */
 const isLetter = (ch: string | undefined): boolean => ch !== undefined && /^\p{Alphabetic}$/u.test(ch);
+/** Digits after an international prefix ("+" but not "+1", "00", "011"); -1 without one. As the app's PhoneDial */
+function intlDigits(out: string): number {
+  if (out.startsWith("+")) return out.startsWith("+1") ? -1 : out.length - 1;
+  return out.startsWith("011") ? out.length - 3 : out.startsWith("00") ? out.length - 2 : -1;
+}
+const CURRENCY = "$\u00a2\u00a3\u00a5\u20ac\u20b9";
 /** Digits in a result, without its "+" */
 const digitCount = (out: string): number => out.length - (out.startsWith("+") ? 1 : 0);
 
@@ -299,6 +308,21 @@ function typedDigits(chars: string[], start: number): number {
  *    One or two digits before it are a label also before a short number of 3 digits or more
  *    ("Line 2: 911" dialed 2, review fl61 #19). */
 function digitsFrom(chars: string[], start: number, st: Scan): string {
+  st.memo ??= new Map();
+  const hit = st.memo.get(start);
+  if (hit !== undefined) {
+    if (hit[1]) st.ranOff = true;
+    return hit[0];
+  }
+  const outer = st.ranOff;
+  st.ranOff = false;
+  const r = readFrom(chars, start, st);
+  st.memo.set(start, [r, st.ranOff]);
+  st.ranOff = st.ranOff || outer;
+  return r;
+}
+
+function readFrom(chars: string[], start: number, st: Scan): string {
   const [out, end, colon] = scan(chars, start, st);
   const n = digitCount(out);
   if (n === 0) return "";
@@ -325,18 +349,20 @@ function digitsFrom(chars: string[], start: number, st: Scan): string {
     const rest = digitsFrom(chars, end, st);
     if (digitCount(rest) >= 7) return rest;
     // "Kids 2,3 911" dialed 2 while "Kids 2 ,3 911" dialed 911: the groups a "," or "&" joins after a word are one
-    // label, and a short number typed whole after them ("911", not "0 00") is dialed as after one (list 66, review fl65 i-6)
-    if (digitCount(rest) >= 3 && (chars[end] === "&" || chars[end] === ",")) {
-      let g = end + 1;
-      while (g < chars.length && isSpace(chars[g]) && !isLineBreak(chars[g])) g++;
-      let e = g;
-      while (isDigit(chars[e])) e++;
-      let r = e;
-      while (r < chars.length && isSpace(chars[r]) && !isLineBreak(chars[r])) r++;
-      let t = r;
-      while (isDigit(chars[t])) t++;
-      if ((e - g === 1 || e - g === 2) && r > e && t - r === digitCount(rest) && !(t < chars.length && (DASHES + "/").includes(chars[t]))
-        && labelBefore(chars, g, end + 1)) return rest;
+    // label (list 66, review fl65 i-6). After them only a whole number or a short code typed whole is dialed, never
+    // the label: "Kids 2,3 555" dialed 555, "Kids 2,3,4 911" and "Kids 2,3 911 9" 2 (list 67, review fl66 ii-4/ii-5)
+    if (chars[end] === "&" || chars[end] === ",") {
+      const last = joinedLabelsEnd(chars, end);
+      let m = end - 1;
+      while (m >= 0 && isSpace(chars[m]) && !isLineBreak(chars[m])) m--;
+      let d = m;
+      while (d >= 0 && isDigit(chars[d])) d--;
+      if (last !== null && m - d === n && labelBefore(chars, d + 1, 0)) {
+        let r = last;
+        while (r < chars.length && isSpace(chars[r]) && !isLineBreak(chars[r])) r++;
+        if (r > last && isDigit(chars[r])) return shortCodeAt(chars, r) ?? "";
+        if (r === chars.length || isLetter(chars[r]) || isLineBreak(chars[r])) return "";
+      }
     }
   }
   return out;
@@ -380,7 +406,7 @@ const DASHES = "-\u2010\u2011\u2012\u2013\u2014\u2015\u2212\ufe58\ufe63\uff0d";
 /** After a whole number, one or two digits in a gap or bracket that are a note, not more of the
  *  number (review fl62 iii-5): followed by the end, a letter, a bracket, "/", what ends a number, a
  *  dash and a digit ("9-5", any dash), a "." that ends a sentence or a gap and more digits ("859 555 1234 9 11"
- *  dialed 8595551234911, list 66). Not before a ":" (an hour, see above) or digits stuck to it. Where it looked up
+ *  dialed 8595551234911, list 66), a price's sign (list 67). Not before a ":" (an hour, see above) or digits stuck to it. Where it looked up
  *  to, or null. As the app's PhoneDial */
 function shortGroupEnd(chars: string[], start: number): number | null {
   let j = start;
@@ -392,7 +418,7 @@ function shortGroupEnd(chars: string[], start: number): number | null {
   while (k < chars.length && isSpace(chars[k]) && !isLineBreak(chars[k])) k++;
   if (k === chars.length) return k;
   const c = chars[k];
-  if (isLetter(c) || isLineBreak(c) || "()[]/,;#|&".includes(c)) return k;
+  if (isLetter(c) || isLineBreak(c) || ("()[]/,;#|&" + CURRENCY).includes(c)) return k;
   if (k === j && DASHES.includes(c) && isDigit(chars[k + 1])) return k;
   if (c === "." && (k + 1 === chars.length || isSpace(chars[k + 1]))) return k;
   if (k > j && isDigit(c)) return k;
@@ -571,6 +597,63 @@ function joinedBefore(chars: string[], digit: number): boolean {
   return k >= 0 && (chars[k] === "&" || chars[k] === ",");
 }
 
+/** Where the labels a "," or "&" at `sep` joins end: one or two digits after each sign, spaces on the same line around
+ *  it ("Kids 2,3,4 911": after the 4); null when none follows. As the app's PhoneDial */
+function joinedLabelsEnd(chars: string[], sep: number): number | null {
+  let end: number | null = null;
+  let k = sep;
+  while (chars[k] === "&" || chars[k] === ",") {
+    let g = k + 1;
+    while (g < chars.length && isSpace(chars[g]) && !isLineBreak(chars[g])) g++;
+    let e = g;
+    while (isDigit(chars[e])) e++;
+    if (e - g !== 1 && e - g !== 2) break;
+    end = e;
+    k = e;
+    while (k < chars.length && isSpace(chars[k]) && !isLineBreak(chars[k])) k++;
+  }
+  return end;
+}
+
+/** The short code typed whole at the first group from `start` (after spaces on the same line): an N11 code
+ *  (911, 211...), 112, 999 or 000, with no digit, or a dash or "." and a digit, after it ("911", "911/555-1234",
+ *  "911 9"); else null. What may be dialed after joined labels (list 67). As the app's PhoneDial */
+function shortCodeAt(chars: string[], start: number): string | null {
+  let g = start;
+  while (g < chars.length && isSpace(chars[g]) && !isLineBreak(chars[g])) g++;
+  let e = g;
+  while (isDigit(chars[e])) e++;
+  if (e - g !== 3) return null;
+  if ((DASHES + ".").includes(chars[e] ?? "x") && isDigit(chars[e + 1])) return null;
+  const code = chars.slice(g, e).join("");
+  const n11 = code[0] >= "2" && code[1] === "1" && code[2] === "1";
+  return n11 || ["112", "999", "000"].includes(code) ? code : null;
+}
+
+/** Whether a North American number typed as one starts at `start` (after spaces on the same line), with no digit
+ *  after it: ten digits grouped 3-3-4 ("859 555 1234", "(859) 555-1234", a 1 before them too) or seven written
+ *  "555-1234", "555.1234" or "(555) 1234". Not "20 7946 0958". As the app's PhoneDial */
+function typedWholeAt(chars: string[], start: number): boolean {
+  let k = start;
+  while (k < chars.length && isSpace(chars[k]) && !isLineBreak(chars[k])) k++;
+  const text = chars.slice(k, k + 20).join("");
+  const m = /^(1[ .-]?)?(\(\d{3}\) ?|\d{3}[ .-]?)\d{3}[ .-]?\d{4}/.exec(text) ?? /^(\d{3}[-.]|\(\d{3}\) ?)\d{4}/.exec(text);
+  return m !== null && !isDigit(chars[k + m[0].length]);
+}
+
+/** Whether `out` is an area code and an exchange (each from 2-9; a 1 before them aside) whose last 3 digits were typed
+ *  as a group right before `at` ("859 555 PETS", "1 859-555 PETS"). As the app's PhoneDial */
+function areaExchangeBefore(chars: string[], at: number, out: string): boolean {
+  if (vanityDigits(out) !== 6) return false;
+  const d = out.replace(/^\+?1?/, "");
+  if (d.length !== 6 || d[0] < "2" || d[3] < "2") return false;
+  let k = at - 1;
+  while (k >= 0 && isSpace(chars[k]) && !isLineBreak(chars[k])) k--;
+  let g = k;
+  while (g >= 0 && isDigit(chars[g])) g--;
+  return k - g === 3;
+}
+
 /** Whether a letter comes next, after spaces on the same line */
 function letterNext(chars: string[], start: number): boolean {
   let k = start;
@@ -623,6 +706,13 @@ function scan(chars: string[], start: number, st: Scan): [string, number, boolea
     }
     // after a whole number a "+" starts the next one (review fl60 #19)
     if (ch === "+") { if (out === "") out = "+"; else if (digitCount(out) >= 7) break; i++; continue; }
+    // a price is no number: "$45 859 555 1234" dialed 458595551234, "859-555-1234 $45" 859555123445 (list 67, review fl66 ii-6)
+    if (CURRENCY.includes(ch)) {
+      if (hasDigit) break;
+      let j = i + 1;
+      while (isDigit(chars[j]) || ((chars[j] === "." || chars[j] === ",") && isDigit(chars[j + 1]))) j++;
+      out = ""; groupStart = 0; opened = false; i = j; continue;
+    }
     if (isLetter(ch)) {
       let j = i;
       while (j < chars.length && isLetter(chars[j])) j++;
@@ -642,9 +732,20 @@ function scan(chars: string[], start: number, st: Scan): [string, number, boolea
       const joined = /[0-9\-.]/.test(before);
       const count = digitCount(out);
       // one or two digits with a letter stuck to them are a label, not the start of a vanity
-      // number: "24h vet 555-1234" dialed 244, "Apt 12B" (review fl60 #19)
-      if (isDigit(before) && !hasLetters && count <= 2 && !out.startsWith("+") && !EXT_WORDS.includes(word)) {
+      // number: "24h vet 555-1234" dialed 244, "Apt 12B" (review fl60 #19). An "x" with no digit after it too: "3x" is
+      // a dose, not a number and its extension ("2 tabs 3x 555-1234" dialed 2; list 67, review fl66 ii-6)
+      if (isDigit(before) && !hasLetters && count <= 2 && !out.startsWith("+") && (!EXT_WORDS.includes(word) || (word === "x" && !isDigit(chars[j])))) {
         out = ""; hasDigit = false; groupStart = 0; opened = false; i = j; continue;
+      }
+      // an area code and an exchange typed in groups, then a word: four letters complete a vanity number, else no link
+      // ("1 859 555 PETS" dialed 1859555, "859 555 Mom" 859555; list 67, review fl66 ii-7)
+      if (!joined && !hasLetters && !EXT_WORDS.includes(word) && areaExchangeBefore(chars, i, out)) {
+        const end = vanityEnd(chars, i, 4);
+        if (end === null) return nothing;
+        for (const c of chars.slice(i, end).join("").toLowerCase()) if (c >= "a" && c <= "z") { out += KEYPAD[c.charCodeAt(0) - 97]; lettersDialed++; }
+        hasLetters = true;
+        i = end;
+        continue;
       }
       if (!joined && !hasLetters && count < 7 && !EXT_WORDS.includes(word)) {
         // letters after a space or bracket ("(800) PET-CARE"): a vanity number only after a
@@ -804,6 +905,9 @@ function scan(chars: string[], start: number, st: Scan): [string, number, boolea
       // (a dash and one or two digits next are a range, read below: "Unit 4 - 12 859-555-1234" dialed 128595551234)
       if (space && !hasLetters && (out.length === 1 || out.length === 2) && !out.startsWith("+") && i - firstDigit === out.length
         && !dashThenDigit(chars, i, 2) && labelBefore(chars, firstDigit, start)) {
+        // after labels a "," or "&" joins, only a whole number or a short code typed whole: "Kids 2 ,3 555" and "Kids 2,3 1 555"
+        // dialed 555 (list 67, review fl66 ii-4). As the digitsFrom rule for "Kids 2,3 555"
+        const joined = joinedBefore(chars, firstDigit);
         // a second label of one digit ("Box 2 1 911" and "Vet 24 7 859-555-1234" dialed 1911 and
         // 2478595551234); a 1 before ten digits is the country code here too (list 64, review fl63 iii-3/iii-7)
         let g = i;
@@ -811,14 +915,26 @@ function scan(chars: string[], start: number, st: Scan): [string, number, boolea
         if (!out.startsWith("0") && g + 1 < chars.length && isDigit(chars[g]) && chars[g] !== "0" && isSpace(chars[g + 1]) && !isLineBreak(chars[g + 1])) {
           const rest2 = digitsFrom(chars, g + 1, st);
           // not after a country code typed without "+" ("France 33 1 42 68 53 00"), unless a whole number follows
-          if (digitCount(rest2) >= 3 && !(chars[g] === "1" && digitCount(rest2) === 10 && !rest2.startsWith("+"))
+          if (digitCount(rest2) >= (joined ? 7 : 3) && !(chars[g] === "1" && digitCount(rest2) === 10 && !rest2.startsWith("+"))
             && !(out.length === 2 && digitCount(rest2) + 1 >= 8 && !isWhole(rest2))) return [rest2, chars.length, false];
           if ((digitCount(rest2) === 1 || digitCount(rest2) === 2) && digitNext(chars, g + 1)) return nothing;
+        }
+        // ... or of two digits after a one-digit label, before a whole number typed as one ("Open 9 11 555-1234" dialed
+        // 115551234, "Box 2 12 859-555-1234" 128595551234; list 67, review fl66 ii-6)
+        if (out.length === 1 && out !== "0" && isDigit(chars[g]) && chars[g] !== "0" && isDigit(chars[g + 1]) && isSpace(chars[g + 2])
+          && !isLineBreak(chars[g + 2])) {
+          const rest2 = digitsFrom(chars, g + 2, st);
+          if ((isWhole(rest2) || digitCount(rest2) === 7) && typedWholeAt(chars, g + 2)) return [rest2, chars.length, false];
         }
         // Not a group starting with 0 ("UK 0 20 7946 0958", "Sydney 02 9876 5432": a trunk 0), nor two
         // digits before 8 digits or more ("UK 44 20 7946 0958" dialed 2079460958, a Maine number): a
         // country code typed without "+" (list 63 O5, review iii-1/2)
         const rest = digitsFrom(chars, i, st);
+        if (joined && digitCount(rest) < 7) {
+          const code = shortCodeAt(chars, i);
+          if (code !== null) return [code, chars.length, false];
+          if (digitCount(rest) > 0 || digitNext(chars, i)) return nothing;
+        }
         // a lone 1 after a room's word is a label ("Rm 1 4-12 859-555-1234"), and two digits after a "," or "&"
         // ("Kids 22,33 859-555-1234" dialed 338595551234) before a whole number (list 66, review fl65 i-6)
         if (digitCount(rest) >= 3 && !(out === "1" && digitCount(rest) === 10 && !rest.startsWith("+") && !roomWordBefore(chars, firstDigit))
@@ -846,6 +962,17 @@ function scan(chars: string[], start: number, st: Scan): [string, number, boolea
         let g = j;
         while (isDigit(chars[g])) g++;
         if (g - j >= 3) break;
+      }
+      // after another country's number of 11 digits or more, a lone digit in a gap is a note ("+44 20 7946 0958 1 2"
+      // dialed +44207946095812; list 67, review fl66 ii-3)
+      if (intlDigits(out) >= 11) {
+        let j = i;
+        while (j < chars.length && isSpace(chars[j]) && !isLineBreak(chars[j])) j++;
+        const end = isDigit(chars[j]) && !isDigit(chars[j + 1]) ? shortGroupEnd(chars, i) : null;
+        if (end !== null) {
+          if (end === chars.length) st.ranOff = true;
+          break;
+        }
       }
       // a whole number, then a gap or a bracket, then another whole number: two numbers
       // ("555-1234  555-9876", "555-1234 (555-9876)"). A gap inside one number
