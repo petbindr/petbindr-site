@@ -14,7 +14,7 @@ import { createRequire } from "node:module";
 import { initializeApp } from "firebase/app";
 import { getAuth, connectAuthEmulator, createUserWithEmailAndPassword } from "firebase/auth";
 import { getFirestore, connectFirestoreEmulator, doc, getDoc, updateDoc, deleteField, Timestamp } from "firebase/firestore";
-import { medicationChanges, type Medication } from "../app/app/care.ts";
+import { medicationChanges, stampKeyWrites, type Medication } from "../app/app/care.ts";
 
 const fns = process.argv[2];
 const require = createRequire(fns + "/index.js");
@@ -68,7 +68,7 @@ async function save(times: Date[] | null, now: Date, extra: Partial<Medication> 
   const current = { id: "m1", ...(await getDoc(ref)).data() } as Medication;
   const mine = { ...current, ...(times ? { scheduledTimes: times } : {}), ...extra };
   const changes = medicationChanges(current, mine, current, deleteField, now);
-  await updateDoc(ref, changes);
+  await updateDoc(ref, stampKeyWrites(changes, current, deleteField)); // as CareEditor (list 67 #6)
   return { changes, stored: await read() };
 }
 
@@ -108,7 +108,7 @@ const ref3 = doc(db, "pets/rex/medicationSchedules/m3");
 {
   const step = async (times: Date[], now: Date) => {
     const current = { id: "m3", ...(await getDoc(ref3)).data() } as Medication;
-    await updateDoc(ref3, medicationChanges(current, { ...current, scheduledTimes: times }, current, deleteField, now));
+    await updateDoc(ref3, stampKeyWrites(medicationChanges(current, { ...current, scheduledTimes: times }, current, deleteField, now), current, deleteField));
     return (await getDoc(ref3)).data() as Stored;
   };
   let t = await step([clock(20)], at(12));
@@ -132,7 +132,7 @@ check("every stored stamp is { at, from? } with times", wellFormed(s.timesAdded)
 await denied("site: the same save on another family's medication is refused",
   updateDoc(doc(db, "pets/other/medicationSchedules/x1"), medicationChanges({ id: "x1", ...whole }, { id: "x1", ...whole, scheduledTimes: [clock(8)] }, { id: "x1", ...whole }, deleteField, at(12))));
 
-// ---------- Part 2: the app's shapes, copied by hand from MedicationStore.stampTimes ----------
+// ---------- Part 2: the app's shapes before list 67 (maps written whole; older builds still write them) ----------
 // { at: Timestamp, from?: Timestamp } per time key, both maps written whole, beside
 // scheduledTimes and timesZoneRead (save) or isActive and pausedAt (turned back on)
 const T = (d: Date) => Timestamp.fromDate(d);
@@ -163,8 +163,37 @@ m2 = (await getDoc(ref2)).data() as Stored;
 check("... it keeps the app's stamp and removal note and adds its own",
   keys(m2.timesAdded) === "1400" && isAt(m2.timesAdded!["1400"].at, at(12, 30)) && keys(m2.timesRemoved) === "0800,2000" && isAt(m2.timesRemoved!["0800"].at, at(12, 5)));
 
-// The rules on the two maps: a map of at most 200 entries, or absent
 const many = (n: number) => Object.fromEntries(Array.from({ length: n }, (_, i) => [String(i).padStart(4, "0"), { at: T(at(12)) }]));
+// ---------- Part 3 (list 67 #6, review fl66 i-2): saves key by key, from a stale copy ----------
+// Phone A's copy is read, then phone B (the server, here) puts 8:00 back with its miss and notes 6:30's removal;
+// A, still on its old copy (offline), takes 8:00 PM off. Written whole, A's save dropped B's stamp and note.
+const ref4 = doc(db, "pets/rex/medicationSchedules/m4");
+await admin.doc("pets/rex/medicationSchedules/m4").set({ id: "m4", ...whole, scheduledTimes: [clock(8), clock(14), clock(20)],
+  timesAdded: { "1400": { at: at(12) }, "0700": { at: at(7, 30) } }, timesRemoved: { "0600": { at: at(7) } } });
+{
+  const stale = { id: "m4", ...(await getDoc(ref4)).data() } as Medication;
+  await admin.doc("pets/rex/medicationSchedules/m4").update({ "timesAdded.0800": { at: at(12, 45), from: at(8) }, "timesRemoved.0630": { at: at(12, 40), from: at(6, 30) } });
+  const changes = medicationChanges(stale, { ...stale, scheduledTimes: [clock(8), clock(14)] }, stale, deleteField, at(12, 50));
+  const writes = stampKeyWrites(changes, stale, deleteField);
+  check("site, stale copy: only changed keys are written (the stray 0700 deleted, 2000's note set)",
+    Object.keys(writes).filter((k) => k.startsWith("times")).sort().join() === "timesAdded.0700,timesRemoved.2000");
+  await updateDoc(ref4, writes);
+  const m4 = (await getDoc(ref4)).data() as Stored;
+  check("... phone B's stamp (8:00 put back) and removal note stay", isAt(m4.timesAdded!["0800"]?.from, at(8)) && isAt(m4.timesRemoved!["0630"]?.from, at(6, 30)));
+  check("... A's own changes landed", keys(m4.timesAdded) === "0800,1400" && keys(m4.timesRemoved) === "0600,0630,2000" && wellFormed(m4.timesAdded) && wellFormed(m4.timesRemoved));
+}
+// The app's shape (MedicationStore.stampTimes since list 67 #6): `timesAdded.<key>` / `timesRemoved.<key>` paths, a
+// delete for a key gone, beside scheduledTimes and timesZoneRead
+await tryWrite("app shape, key by key: a time moved", { scheduledTimes: [T(clock(9)), T(clock(14))], timesZoneRead: zone,
+  "timesAdded.0900": { at: T(at(12, 45)), from: T(at(8)), fromKey: "0800" }, "timesAdded.2000": deleteField(),
+  "timesRemoved.0800": { at: T(at(12, 45)) } });
+m2 = (await getDoc(ref2)).data() as Stored;
+check("... merged into the stored maps", keys(m2.timesAdded) === "0900,1400" && m2.timesAdded!["0900"].fromKey === "0800"
+  && keys(m2.timesRemoved) === "0800,2000" && wellFormed(m2.timesAdded) && wellFormed(m2.timesRemoved));
+await denied("key by key: a 201st removal note is refused (the rules read the map as merged)",
+  updateDoc(ref2, { timesRemoved: many(200) }).then(() => updateDoc(ref2, { "timesRemoved.9999": { at: T(at(12)) } })));
+
+// The rules on the two maps: a map of at most 200 entries, or absent
 await denied("timesRemoved a list: refused", updateDoc(ref2, { timesRemoved: [{ at: T(at(12)) }] }));
 await denied("timesRemoved a time: refused", updateDoc(ref2, { timesRemoved: T(at(12)) }));
 await denied("timesAdded a string: refused", updateDoc(ref2, { timesAdded: "1400" }));

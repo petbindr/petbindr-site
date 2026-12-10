@@ -1,6 +1,6 @@
 // Checks for app/app/care.ts (editing feeding times and medications on petbindr.com/app).
 // Run: node scripts/care-test.mts
-import { frequencyOf, frequencyLabel, frequencyForTimes, feedingChanges, mealMoves, mealRemovals, mealsOnClock, medicationChanges, newMedication, timeAt, timeInput, timeKey, dayKey, ChangedElsewhere, same, type Schedule } from "../app/app/care.ts";
+import { frequencyOf, frequencyLabel, frequencyForTimes, feedingChanges, mealMoves, mealRemovals, mealsOnClock, medicationChanges, newMedication, stampKeyWrites, timeAt, timeInput, timeKey, dayKey, ChangedElsewhere, same, type Schedule } from "../app/app/care.ts";
 
 let ok = 0, bad = 0;
 const check = (label: string, cond: boolean) => { cond ? ok++ : bad++; console.log(cond ? "ok   " : "WRONG", label); };
@@ -476,6 +476,36 @@ check("already moved there elsewhere: no move", Object.keys(mealMoves(base, [mov
   check("O5 fl64 a time added to Twice Daily reads Three Times Daily; a fourth stays Three Times Daily", frequencyForTimes("Twice Daily", 3) === "Three Times Daily" && frequencyForTimes("Three Times Daily", 4) === "Three Times Daily");
   check("O5 fl64 a time added to Daily reads Twice Daily", frequencyForTimes("Daily", 2) === "Twice Daily");
   check("O5 fl64 other frequencies and stored text stay as picked", frequencyForTimes("Weekly", 2) === "Weekly" && frequencyForTimes("Every Other Day", 3) === "Every Other Day" && frequencyForTimes("Once Daily", 2) === "Once Daily");
+}
+
+// List 67 #6 (review fl66 i-2): the stamps are saved key by key against the copy the save was worked out from, so a
+// stale (cached, offline) copy can't drop a stamp or removal note another phone wrote meanwhile
+{
+  const at = (h: number, m = 0) => new Date(2026, 11, 8, h, m);
+  const eq = same;
+  const mine = { at: at(7), from: at(6), fromKey: "0600" };
+  const copy = { id: "m", scheduledTimes: [], timesAdded: { "1000": mine, "0800": { at: at(7, 20) } }, timesRemoved: { "0600": { at: at(7) } } } as never;
+  const w = stampKeyWrites({ notes: "x", timesAdded: { "1000": mine, "1200": { at: at(9) } }, timesRemoved: { "0600": { at: at(7) }, "1100": { at: at(9) } } }, copy, del);
+  check("fl67 #6 only the keys that changed are written, as field paths; other fields as they were",
+    eq(Object.keys(w).sort(), ["notes", "timesAdded.0800", "timesAdded.1200", "timesRemoved.1100"]) && w.notes === "x");
+  check("fl67 #6 ... a stamp the copy has on a time not saved is deleted by key, a new one set",
+    w["timesAdded.0800"] === DEL && eq(w["timesAdded.1200"], { at: at(9) }) && eq(w["timesRemoved.1100"], { at: at(9) }));
+  // Phone B's 9:00 stamp, only on the server: applied, the writes leave it
+  const server: Record<string, unknown> = { "1000": mine, "0800": { at: at(7, 20) }, "0900": { at: at(8, 45), from: at(8) } };
+  for (const [k, v] of Object.entries(w)) if (k.startsWith("timesAdded.")) { if (v === DEL) delete server[k.slice(11)]; else server[k.slice(11)] = v; }
+  check("fl67 #6 ... a stamp only the server has stays", eq(Object.keys(server).sort(), ["0900", "1000", "1200"]));
+  check("fl67 #6 nothing changed in the maps: no stamp key written",
+    eq(stampKeyWrites({ timesAdded: { "1000": mine, "0800": { at: at(7, 20) } } }, copy, del), {}));
+  check("fl67 #6 a stored map that isn't a map (null) is replaced whole, as before",
+    eq(stampKeyWrites({ timesAdded: { "1200": { at: at(9) } } }, { id: "m", timesAdded: null } as never, del), { timesAdded: { "1200": { at: at(9) } } }));
+  check("fl67 #6 no stored map: keys set one by one", eq(stampKeyWrites({ timesAdded: { "1200": { at: at(9) } } }, { id: "m" } as never, del), { "timesAdded.1200": { at: at(9) } }));
+  check("fl67 #6 a key that isn't HHmm digits is never written as a path",
+    eq(stampKeyWrites({ timesAdded: { "08.00": { at: at(9) } } }, { id: "m", timesAdded: {} } as never, del), {}));
+  // The stray cleanup on any save (list 66 #5) comes out as deletes of those keys
+  const strayMed = { ...newMedication("p", { medicationName: "A", dosage: "1", frequency: "Daily", scheduledTimes: [new Date(2026, 0, 1, 10)], startDate: new Date(2026, 0, 1), notes: "", isActive: true }), timesAdded: { "1000": mine, "0800": { at: at(7, 20) } } };
+  const sc = medicationChanges(strayMed, { ...strayMed, notes: "y" }, strayMed, del, at(9));
+  const sw = stampKeyWrites(sc, strayMed, del);
+  check("fl67 #6 the stray cleanup is a delete of the stray key only", sw["timesAdded.0800"] === DEL && !("timesAdded.1000" in sw) && !("timesAdded" in sw));
 }
 
 console.log(`\n${ok} ok, ${bad} wrong`);

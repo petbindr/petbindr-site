@@ -492,6 +492,30 @@ export function newMedication(petId: string, m: Omit<Medication, "id" | "petId">
   };
 }
 
+/** A save's `timesAdded` / `timesRemoved` (whole maps, as `medicationChanges` builds them) as
+ *  writes of single keys against `current`, the copy they were worked out from: each key whose
+ *  stamp differs becomes `timesAdded.<key>` (deleted when gone). Written whole, a save from a
+ *  stale copy (offline, the cache's) dropped a stamp or a removal note another phone wrote
+ *  meanwhile (review fl66 i-2, list 67 #6; the app's LateRule.keyWrites). A key only the server
+ *  has stays: one on a time not listed is read by no reader and goes with a later save. */
+export function stampKeyWrites(changes: Record<string, unknown>, current: Medication | null, deleteField: () => unknown): Record<string, unknown> {
+  const out: Record<string, unknown> = { ...changes };
+  for (const name of ["timesAdded", "timesRemoved"] as const) {
+    const target = changes[name];
+    if (!target || typeof target !== "object" || Array.isArray(target)) continue;
+    const raw = current?.[name];
+    const stored: Record<string, unknown> = raw && typeof raw === "object" && !Array.isArray(raw) ? raw as Record<string, unknown> : {};
+    delete out[name];
+    // Keys as the writers make them ("0800"): any other can't be a field path segment safely
+    const key = /^\d{4}$/;
+    for (const [k, v] of Object.entries(target as Record<string, unknown>)) if (key.test(k) && !same(v, stored[k])) out[`${name}.${k}`] = v;
+    for (const k of Object.keys(stored)) if (key.test(k) && !(k in (target as Record<string, unknown>))) out[`${name}.${k}`] = deleteField();
+    // A stored value that isn't a map (null, from a hand edit) is replaced whole, as before
+    if (raw !== undefined && stored !== raw) { for (const k of Object.keys(out)) if (k.startsWith(name + ".")) delete out[k]; out[name] = target; }
+  }
+  return out;
+}
+
 /** The fields to write for a medication edited here. Throws ChangedElsewhere.
  *  Stop Giving It also saves when (`pausedAt`), as the app does: its Sit Report lists the
  *  doses up to then; turning it back on clears that (review fl57 #20).

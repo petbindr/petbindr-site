@@ -207,6 +207,17 @@ check("Given After All: time given moves to now", giveFields.actualTime?.getTime
       timesRemoved: { "0700": { at: ts(z(7, 10)) }, "0800": { at: ts(z(7, 40)), fromKey: "0700" } } } as never, tz);
     check("fl66 i-1 a time listed again that its dose moved on from holds no chain: the 7:00 log is 9:00's",
       logsForSlot(z(9), nine, lg(z(7)), tz, onward).length === 1 && logsForSlot(z(8), nine, lg(z(7)), tz, onward).length === 0);
+    // Review fl63 i-3 (list 67 #7, as the app's late-rule-test and the server's dose-days-test): 9:00 put on yesterday
+    // after its time, moved ahead at 7:30 to 10:00; 7:00 missed and removed at 9:30: 10:00 took the miss, kept 0900
+    const heirSlots = [z(8, 30), z(10)];
+    const heir = doseLinks({ scheduledTimes: heirSlots.map(ts), timesAdded: { "1000": { at: ts(z(7, 30)), from: ts(z(7)), fromKey: "0900" } },
+      timesRemoved: { "0900": { at: ts(z(7, 30)) }, "0700": { at: ts(z(9, 30)) } } } as never, tz);
+    check("fl63 i-3 the heir keeps its old key: the 9:00 log is 10:00's",
+      logsForSlot(z(10), heirSlots, lg(z(9)), tz, heir).length === 1 && logsForSlot(z(8, 30), heirSlots, lg(z(9)), tz, heir).length === 0);
+    // ... at 9:45 10:00 taken off: its note keeps 9:00, so the 9:00 log marks no other time (8:30)
+    const heirGone = doseLinks({ scheduledTimes: [ts(z(8, 30))], timesAdded: {},
+      timesRemoved: { "0900": { at: ts(z(7, 30)) }, "0700": { at: ts(z(9, 30)) }, "1000": { at: ts(z(9, 45)), fromKey: "0900" } } } as never, tz);
+    check("fl63 i-3 ... 10:00 taken off: the 9:00 log marks no other time (8:30)", logsForSlot(z(8, 30), [z(8, 30)], lg(z(9)), tz, heirGone).length === 0);
   }
   const kept = doseLinks({ timesAdded: { "1000": { at: ts(z(9, 45)), from: ts(z(8)), fromKey: "0930" } },
     timesRemoved: { "0800": { at: ts(z(9)) }, "0930": { at: ts(z(9, 45)), fromKey: "0800" } } } as never, tz);
