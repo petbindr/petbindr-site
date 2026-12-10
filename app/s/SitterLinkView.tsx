@@ -6,6 +6,7 @@ import { loadQueue, shouldAutoRefresh } from "./loadQueue";
 import { glucoseUnitFor, glucoseText, parseGlucose, unitLabel, type GlucoseUnit } from "./glucose";
 import { telHref, canDial } from "../app/sitter";
 import { CALL_TIMEOUT_MS, callFunctionAt, isPassingError } from "./callFunction";
+import { doseCard } from "./doseCard";
 import {
   addPending, clearOutcomeNotes, flushNotes, flushPending, outcomeKey, pendingKey, queuedCheckOffs, readOutcome, readPending,
   newTapId, recordOutcome, settleRow, storageKey, undoPending, withFlushLock, type LocksLike, type Outcome, type PendingCheckOff,
@@ -32,6 +33,10 @@ type TodayItem = {
   howTo?: string | null; photo?: string | null;
   // Someone takes blood glucose readings with this medication (insulin): offer one with the check-off
   tracksGlucose?: boolean;
+  // A dose: when it is late if not given (null: not late that day) and the time "Overdue since"
+  // names, by the app's late rule on the server (doseCard.ts; Fresh list 67 #4)
+  lateAt?: string | null;
+  lateSince?: string;
 };
 type SitReminder = { id: string; title: string; category: string; notes: string | null; due: string; time: string; done: boolean };
 type Vet = { role: string; name: string; vetName: string | null; phone: string | null; address: string | null };
@@ -736,8 +741,9 @@ function TodayRow({ item, pet, tz, token, onChanged, glucoseUnit, pending, onQue
     return () => clearInterval(t);
   }, [isFeeding, done]);
   const dueAt = Date.parse(item.due);
-  const giveNow = !isFeeding && !done && dueAt - 30 * 60_000 <= now;
-  const overdue = giveNow && dueAt < now - 5 * 60_000;
+  const card = isFeeding ? null : doseCard(item, Boolean(done), now);
+  const giveNow = Boolean(card?.giveNow);
+  const overdue = Boolean(card?.overdue);
 
   useEffect(() => setDone(item.done), [item.done]);
   // Undo for this link's own check-off, for 5 minutes (a tap on the wrong pet or meal)
@@ -874,7 +880,7 @@ function TodayRow({ item, pet, tz, token, onChanged, glucoseUnit, pending, onQue
     >
       {giveNow && (
         <p className="font-inter font-semibold mb-1" style={{ fontSize: "0.875rem", color: overdue ? "var(--error-red)" : "var(--bindr-navy)" }}>
-          {overdue ? `Overdue since ${fmtTime(item.due, tz)}: give it now` : `Time to give ${pet.name} this`}
+          {overdue ? `Overdue since ${fmtTime(new Date(card!.since).toISOString(), tz)}: give it now` : `Time to give ${pet.name} this`}
         </p>
       )}
       {/* Wraps when the phone's text is big: time, then what, then Done, one per line */}
