@@ -163,6 +163,15 @@ check("Stop Giving It writes no time stamp", !("timesAdded" in mc));
   check("fl66 #5 ... and a save that changes the times", Object.keys(mc.timesAdded as object).sort().join() === "0800,1400"
     && (mc.timesRemoved === undefined || (mc.timesRemoved as Record<string, unknown>)["2000"] !== undefined));
 }
+// Review fl66 i-4 (list 67 S1): a medication with stamps and no times list (the app can't read one, so none should
+// exist). Pinned as it is: a save of another field drops every stamp, and leaves the removal notes
+{
+  const noList = { ...med, scheduledTimes: undefined, timesAdded: { "0800": { at: stopAt }, "2000": { at: stopAt } },
+    timesRemoved: { "1900": { at: stopAt } } };
+  mc = medicationChanges(noList, { ...noList, dosage: "6 mg" }, noList, del, stopAt);
+  check("fl66 i-4 no times list: a save drops every stamp, the removal notes stay",
+    same(mc.timesAdded, {}) && !("timesRemoved" in mc) && !("scheduledTimes" in mc) && mc.dosage === "6 mg");
+}
 mc = medicationChanges(med, { ...med, dosage: "5.4 mg" }, med, del);
 check("another edit leaves pausedAt alone", !("pausedAt" in mc));
 mc = medicationChanges(stopped, { ...stopped, isActive: false, notes: "x" }, stopped, del);

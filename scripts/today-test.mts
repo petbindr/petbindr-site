@@ -185,6 +185,14 @@ check("Given After All: time given moves to now", giveFields.actualTime?.getTime
     const c = doseLinks({ scheduledTimes: two.map(ts), timesAdded: stray, timesRemoved: notes } as never, tz);
     check("fl66 #4 put back (stamp and listed): the 7:30 log is 8:00's, 10:00 not given",
       logsForSlot(z(8), two, lg(z(7, 30)), tz, c).length === 1 && logsForSlot(z(10), two, lg(z(7, 30)), tz, c).length === 0);
+    // Review fl66 i-4 (as the app's late-rule-test): the times written for New York (a home-zone move not settled).
+    // "Listed" is read on that clock: a put-back 8:00 is still put back
+    const ny = (h: number) => new Date(Date.UTC(2026, 11, 8, h + 5));
+    const other = doseLinks({ timesZoneRead: "America/New_York", scheduledTimes: [ny(8), ny(10)].map(ts), timesAdded: stray, timesRemoved: notes } as never, tz);
+    check("fl66 i-4 another clock zone: put back is read on the times' clock, so 8:00 is no time 10:00 had in between",
+      !other(z(10)).some((d) => d.getTime() === z(8).getTime()) && other.gone(z(12)).length === 0);
+    check("fl66 i-4 ... the 7:30 log is 8:00's, 10:00 not given",
+      logsForSlot(z(8), two, lg(z(7, 30)), tz, other).length === 1 && logsForSlot(z(10), two, lg(z(7, 30)), tz, other).length === 0);
     // fl66 O3b (3), fl64 i-1's family: a miss handed 1400 -> 2000 -> 1400, both removal notes naming each other
     // (as the app's late-rule-test and the server's dose-days-test)
     const eight2 = [z(8), z(14)];
