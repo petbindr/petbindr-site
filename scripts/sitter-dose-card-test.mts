@@ -5,7 +5,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { doseCard } from "../app/s/doseCard.ts";
+import { doseCard, earlyDose } from "../app/s/doseCard.ts";
 
 let ok = 0, bad = 0;
 const check = (label: string, cond: boolean) => { cond ? ok++ : bad++; console.log(cond ? "ok   " : "WRONG", label); };
@@ -34,6 +34,15 @@ check("8:00 missed, moved to 2 PM: red at 10:00, since 8:00", doseCard(moved, fa
 // A server from before list 67 sends neither field: read as before (late at its time)
 const old = doseCard({ due: iso("08:00") }, false, t("09:00"));
 check("an older server's payload: Overdue at its time, as before", old.giveNow && old.overdue && old.since === t("08:00"));
+
+// List 67 O5, review i-2: Done on a dose Overdue from its old time didn't warn "not now"
+const movedCard = doseCard(moved, false, t("10:10"));
+check("8:00 missed, moved to 2 PM, Done at 10:10: Overdue, no early warning", movedCard.overdue && !earlyDose(moved, movedCard, t("10:10")));
+const ahead = { due: iso("14:00"), lateAt: iso("14:00"), lateSince: iso("14:00") };
+check("2 PM not missed, Done at 10:10: the early warning, as before", earlyDose(ahead, doseCard(ahead, false, t("10:10")), t("10:10")));
+check("... at 12:30 (90 minutes ahead): none", !earlyDose(ahead, doseCard(ahead, false, t("12:30")), t("12:30")));
+const notLate = { due: iso("20:00"), lateAt: null, lateSince: iso("20:00") };
+check("a time added after it passed, 10 hours ahead: the early warning", earlyDose(notLate, doseCard(notLate, false, t("10:00")), t("10:00")));
 
 // The shared cases: what the server is to send for each dose, drawn as the app draws its card
 const here = dirname(fileURLToPath(import.meta.url));

@@ -740,8 +740,10 @@ function scan(chars: string[], start: number, st: Scan): [string, number, boolea
       // an area code and an exchange typed in groups, then a word: four letters complete a vanity number, else no link
       // ("1 859 555 PETS" dialed 1859555, "859 555 Mom" 859555; list 67, review fl66 ii-7)
       if (!joined && !hasLetters && !EXT_WORDS.includes(word) && areaExchangeBefore(chars, i, out)) {
+        // in capitals: "859 555 Home 1234" dialed 8595554663, "Suite 205 555 Main St" 2055556246 (list 67 O5, review
+        // iii-3); else no link, as for "859 555 Mom"
         const end = vanityEnd(chars, i, 4);
-        if (end === null) return nothing;
+        if (end === null || /[a-z]/.test(chars.slice(i, end).join(""))) return nothing;
         for (const c of chars.slice(i, end).join("").toLowerCase()) if (c >= "a" && c <= "z") { out += KEYPAD[c.charCodeAt(0) - 97]; lettersDialed++; }
         hasLetters = true;
         i = end;
@@ -875,7 +877,9 @@ function scan(chars: string[], start: number, st: Scan): [string, number, boolea
       // "(1)" before a group of one or two digits is a label, not a country code: "(1) 12, 555-1234" dialed
       // 112 (list 65, review fl64 ii-7). The whole number after them, or nothing
       if (chars[i + 1] === "1" && digitNext(chars, i + 3)) {
-        const [first] = scan(chars, i + 3, { ranOff: false });
+        // with the memo shared: a fresh one made "(1) 1) " repeated take exponential time (list 67 O5, review iii-1).
+        // What digitsFrom gives from a start doesn't depend on the read that asks
+        const [first] = scan(chars, i + 3, { ranOff: false, memo: (st.memo ??= new Map()) });
         // a range there too ("(1) 9-11 555-1234" dialed 19115551234; review fl65 i-4)
         let g = i + 3;
         while (g < chars.length && isSpace(chars[g]) && !isLineBreak(chars[g])) g++;

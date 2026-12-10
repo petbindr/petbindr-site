@@ -498,7 +498,7 @@ export function newMedication(petId: string, m: Omit<Medication, "id" | "petId">
  *  stale copy (offline, the cache's) dropped a stamp or a removal note another phone wrote
  *  meanwhile (review fl66 i-2, list 67 #6; the app's LateRule.keyWrites). A key only the server
  *  has stays: one on a time not listed is read by no reader and goes with a later save. */
-export function stampKeyWrites(changes: Record<string, unknown>, current: Medication | null, deleteField: () => unknown): Record<string, unknown> {
+export function stampKeyWrites(changes: Record<string, unknown>, current: Medication | null, deleteField: () => unknown, now: Date = new Date()): Record<string, unknown> {
   const out: Record<string, unknown> = { ...changes };
   for (const name of ["timesAdded", "timesRemoved"] as const) {
     const target = changes[name];
@@ -509,7 +509,15 @@ export function stampKeyWrites(changes: Record<string, unknown>, current: Medica
     // Keys as the writers make them ("0800"): any other can't be a field path segment safely
     const key = /^\d{4}$/;
     for (const [k, v] of Object.entries(target as Record<string, unknown>)) if (key.test(k) && !same(v, stored[k])) out[`${name}.${k}`] = v;
-    for (const k of Object.keys(stored)) if (key.test(k) && !(k in (target as Record<string, unknown>))) out[`${name}.${k}`] = deleteField();
+    // A removal note dropped only for its age is left, not deleted (list 67 O5, review ii-1): a stale
+    // copy's old note may since have been written anew by another phone (8:00 put back and taken off
+    // again), and the delete lost that miss. Readers read only the day's notes; past 100 notes in the
+    // copy the old ones are deleted, so the map stays under the rules' 200.
+    const expired = (k: string) => {
+      const note = readStamp(stored[k]);
+      return name === "timesRemoved" && Object.keys(stored).length <= 100 && !!note && now.getTime() - note.at.getTime() > STAMP_KEEP_MS;
+    };
+    for (const k of Object.keys(stored)) if (key.test(k) && !(k in (target as Record<string, unknown>)) && !expired(k)) out[`${name}.${k}`] = deleteField();
     // A stored value that isn't a map (null, from a hand edit) is replaced whole, as before
     if (raw !== undefined && stored !== raw) { for (const k of Object.keys(out)) if (k.startsWith(name + ".")) delete out[k]; out[name] = target; }
   }

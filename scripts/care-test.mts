@@ -496,6 +496,24 @@ check("already moved there elsewhere: no move", Object.keys(mealMoves(base, [mov
   check("fl67 #6 ... a stamp only the server has stays", eq(Object.keys(server).sort(), ["0900", "1000", "1200"]));
   check("fl67 #6 nothing changed in the maps: no stamp key written",
     eq(stampKeyWrites({ timesAdded: { "1000": mine, "0800": { at: at(7, 20) } } }, copy, del), {}));
+  // List 67 O5 (review ii-1): phone A's copy has Monday's 8:00 removal note; on Wednesday phone B put 8:00 back and took it
+  // off again (a fresh note, with its miss). A, stale, saves at 10:30 adding 2 PM: its copy's note is past two days and
+  // dropped from the map it means to leave, but deleting the key deleted B's note and the miss
+  {
+    const wed = (h: number, m = 0) => new Date(2026, 11, 9, h, m);
+    const old = { id: "m", scheduledTimes: [], timesRemoved: { "0800": { at: new Date(2026, 11, 7, 9) }, "0900": { at: wed(8) } } } as never;
+    const ow = stampKeyWrites({ timesRemoved: { "0900": { at: wed(8) }, "1400": { at: wed(10, 30) } } }, old, del, wed(10, 30));
+    check("fl67 O5 ii-1 a removal note dropped for its age isn't deleted (another phone may have written it anew)",
+      eq(Object.keys(ow).sort(), ["timesRemoved.1400"]));
+    check("fl67 O5 ii-1 ... one dropped for another reason still is",
+      stampKeyWrites({ timesRemoved: { "1400": { at: wed(10, 30) } } }, old, del, wed(10, 30))["timesRemoved.0900"] === DEL);
+    const many: Record<string, unknown> = {};
+    for (let i = 0; i < 101; i++) many[String(1000 + i).padStart(4, "0")] = { at: new Date(2026, 10, 1) };
+    const mw = stampKeyWrites({ timesRemoved: {} }, { id: "m", scheduledTimes: [], timesRemoved: many } as never, del, wed(10, 30));
+    check("fl67 O5 ii-1 ... past 100 notes in the copy the old ones are deleted (the rules' cap is 200)", Object.keys(mw).length === 101);
+    check("fl67 O5 ii-1 ... timesAdded stamps on times not saved are deleted whatever their age",
+      stampKeyWrites({ timesAdded: {} }, { id: "m", scheduledTimes: [], timesAdded: { "0800": { at: new Date(2026, 11, 1) } } } as never, del, wed(10, 30))["timesAdded.0800"] === DEL);
+  }
   check("fl67 #6 a stored map that isn't a map (null) is replaced whole, as before",
     eq(stampKeyWrites({ timesAdded: { "1200": { at: at(9) } } }, { id: "m", timesAdded: null } as never, del), { timesAdded: { "1200": { at: at(9) } } }));
   check("fl67 #6 no stored map: keys set one by one", eq(stampKeyWrites({ timesAdded: { "1200": { at: at(9) } } }, { id: "m" } as never, del), { "timesAdded.1200": { at: at(9) } }));

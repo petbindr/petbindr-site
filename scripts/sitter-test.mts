@@ -475,5 +475,13 @@ check("tel: ... \"Phone no. 859/555-1234\" (list 67)", telHref("Phone no. 859/55
 check("tel: the site's rule after a dashed 7-digit number, now in the app too: \"555-1234 205\" (the app dialed 5551234205) (list 67)", telHref("555-1234 205") === "tel:5551234");
 check("tel: ... \"Phone 1 555-1234 205\" (the app dialed 15551234205) (list 67)", telHref("Phone 1 555-1234 205") === "tel:5551234");
 check("tel: long label chains read in time: \"Kids 2 ,3 ,3 … 911\" (40 labels) (list 67)", telHref("Kids 2 ,3 ,3 ,3 ,3 ,3 ,3 ,3 ,3 ,3 ,3 ,3 ,3 ,3 ,3 ,3 ,3 ,3 ,3 ,3 ,3 ,3 ,3 ,3 ,3 ,3 ,3 ,3 ,3 ,3 ,3 ,3 ,3 ,3 ,3 ,3 ,3 ,3 ,3 ,3 ,3 911") === "tel:911");
+check("tel: review iii-1 (list 67 O5): \"(1) 1) \" 28 times is read in time (it hung; the memo wasn't shared)", telHref("(1) 1) (1) 1) (1) 1) (1) 1) (1) 1) (1) 1) (1) 1) (1) 1) (1) 1) (1) 1) (1) 1) (1) 1) (1) 1) (1) 1) (1) 1) (1) 1) (1) 1) (1) 1) (1) 1) (1) 1) (1) 1) (1) 1) (1) 1) (1) 1) (1) 1) (1) 1) (1) 1) (1) 1) ") === "tel:1111111");
+check("tel: ... \"1) (1) \" 28 times", telHref("1) (1) 1) (1) 1) (1) 1) (1) 1) (1) 1) (1) 1) (1) 1) (1) 1) (1) 1) (1) 1) (1) 1) (1) 1) (1) 1) (1) 1) (1) 1) (1) 1) (1) 1) (1) 1) (1) 1) (1) 1) (1) 1) (1) 1) (1) 1) (1) 1) (1) 1) (1) 1) (1) 1) (1) ") === "tel:1111111");
+check("tel: review iii-3 (list 67 O5): the 4-letter vanity word after an area code and exchange is in capitals: \"859 555 Home 1234\" (dialed 8595554663)", telHref("859 555 Home 1234") === "tel:");
+check("tel: ... \"859 555 Cell\" (dialed 8595552355)", telHref("859 555 Cell") === "tel:");
+check("tel: ... \"Suite 205 555 Main St\" (dialed 2055556246)", telHref("Suite 205 555 Main St") === "tel:");
+check("tel: ... \"Address: 1 800 555 Main St\" (dialed 18005556246)", telHref("Address: 1 800 555 Main St") === "tel:");
+check("tel: ... \"Call 859 555 PETS now\" still dials", telHref("Call 859 555 PETS now") === "tel:8595557387");
+check("tel: review iii-2 (list 67 O5): keycap digits read as the site does: \"Open 9 11 5⃣5⃣5⃣-1⃣2⃣3⃣4⃣\" (the app's regexes took a digit with a mark for a digit)", telHref("Open 9 11 5⃣5⃣5⃣-1⃣2⃣3⃣4⃣") === "tel:115551234");
 console.log(`\n${ok} ok, ${bad} wrong`);
 process.exit(bad ? 1 : 0);

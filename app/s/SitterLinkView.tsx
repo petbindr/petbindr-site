@@ -6,7 +6,7 @@ import { loadQueue, shouldAutoRefresh } from "./loadQueue";
 import { glucoseUnitFor, glucoseText, parseGlucose, unitLabel, type GlucoseUnit } from "./glucose";
 import { telHref, canDial } from "../app/sitter";
 import { CALL_TIMEOUT_MS, callFunctionAt, isPassingError } from "./callFunction";
-import { doseCard } from "./doseCard";
+import { doseCard, earlyDose } from "./doseCard";
 import {
   addPending, clearOutcomeNotes, flushNotes, flushPending, outcomeKey, pendingKey, queuedCheckOffs, readOutcome, readPending,
   newTapId, recordOutcome, settleRow, storageKey, undoPending, withFlushLock, type LocksLike, type Outcome, type PendingCheckOff,
@@ -703,9 +703,6 @@ function SendUpdateCard({ data, token, owner }: { data: Extract<LinkData, { stat
 
 const AMOUNT_TEXT: Record<"all" | "some" | "none", string> = { all: "Ate it all", some: "Ate some", none: "Didn't eat" };
 
-/** A dose tapped more than this long before it's due asks "Give it now?" first */
-const EARLY_DOSE_MS = 2 * 60 * 60_000;
-
 function TodayRow({ item, pet, tz, token, onChanged, glucoseUnit, pending, onQueued, onOutcome }: {
   item: TodayItem; pet: Pet; tz: string; token: string; onChanged: () => void; glucoseUnit: GlucoseUnit; onOutcome: (o: Outcome) => void;
   pending: PendingCheckOff[]; onQueued: (list: PendingCheckOff[], sendNow?: boolean) => void;
@@ -724,7 +721,7 @@ function TodayRow({ item, pet, tz, token, onChanged, glucoseUnit, pending, onQue
   const [glucoseInput, setGlucoseInput] = useState("");
   const reading = item.tracksGlucose ? parseGlucose(glucoseInput, glucoseUnit) : ({ kind: "empty" } as const);
   const [confirming, setConfirming] = useState(false);
-  // The dose being confirmed is more than EARLY_DOSE_MS away (2026-11-17, review:
+  // The dose being confirmed is more than EARLY_DOSE_MS away, with no card (doseCard.ts earlyDose; 2026-11-17, review:
   // any of today's doses could be marked given in the morning, and the evening
   // sitter then saw "Done" and skipped tonight's)
   const [early, setEarly] = useState(false);
@@ -740,7 +737,6 @@ function TodayRow({ item, pet, tz, token, onChanged, glucoseUnit, pending, onQue
     const t = setInterval(() => setNow(Date.now()), 60_000);
     return () => clearInterval(t);
   }, [isFeeding, done]);
-  const dueAt = Date.parse(item.due);
   const card = isFeeding ? null : doseCard(item, Boolean(done), now);
   const giveNow = Boolean(card?.giveNow);
   const overdue = Boolean(card?.overdue);
@@ -856,7 +852,7 @@ function TodayRow({ item, pet, tz, token, onChanged, glucoseUnit, pending, onQue
   function markDone() {
     // A medication is easy to tap by accident and matters more: ask once more
     if (item.kind === "medication" && !confirming) {
-      setEarly(dueAt - Date.now() > EARLY_DOSE_MS);
+      setEarly(earlyDose(item, card, Date.now()));
       setConfirming(true);
       return;
     }

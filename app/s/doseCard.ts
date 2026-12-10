@@ -31,3 +31,14 @@ export function doseCard(item: DoseLate, done: boolean, now: number): DoseCard {
   const overdue = giveNow && lateAt !== null && lateAt < now - OVERDUE_RED_AFTER_MS;
   return { giveNow, overdue, since };
 }
+
+/** A dose tapped more than this long before it's due asks "Give it now?" first */
+export const EARLY_DOSE_MS = 2 * 60 * 60_000;
+
+/** The early-dose warning when the sitter taps Done ("This dose is for 2:00 PM, not now"): a dose
+ *  more than EARLY_DOSE_MS ahead, unless its "Give it now" card shows (list 67 O5, review i-2: a
+ *  dose moved after it was missed is Overdue from its old time, and the warning then told the
+ *  sitter it was early). The app has no such warning: its card is the only cue. */
+export function earlyDose(item: DoseLate, card: DoseCard | null, now: number): boolean {
+  return !card?.giveNow && Date.parse(item.due) - now > EARLY_DOSE_MS;
+}
