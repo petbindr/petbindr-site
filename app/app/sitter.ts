@@ -1168,6 +1168,11 @@ function scan(chars: string[], start: number, st: Scan): [string, number, boolea
       // shorter number no link ("Room 205 911" dialed 205911). List 70, review fl67 iii-6
       if (space && !hasLetters && out.length >= 3 && out.length <= 6 && !out.startsWith("+") && i - firstDigit === out.length
         && codeWordBefore(chars, firstDigit) && digitNext(chars, i)) {
+        // three digits, then seven written "123 4567": a 3-3-4 number too ("Gate 555 123 4567", "Lockbox
+        // 859 555 1234" dialed 1234567, 5551234) or a room and a number ("Room 205 555 1234"); either
+        // read may dial a stranger, so no link (list 70 #15, review fl70 O2-1). As the app's PhoneDial.swift
+        if (out.length === 3 && typedWholeAt(chars, i, true) && !typedWholeAt(chars, i)
+            && noDigitBefore(chars, firstDigit)) return nothing;
         if (typedWholeAt(chars, i, true)) return [digitsFrom(chars, i, st), chars.length, false];
         const rest = digitsFrom(chars, i, st);
         // (only with no digit before it in the text: after a short label an empty read let the label be dialed ("12 Rm 911 20" dialed 12))

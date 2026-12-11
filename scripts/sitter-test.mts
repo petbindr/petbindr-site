@@ -564,7 +564,12 @@ check("tel: a price before a number is no part of it: $45 859 555 1234 (list 70)
 check("tel: a code before a dashed 7-digit number: Code 1234 555-1234 (list 70)".replace(/"/g, "\""), telHref("Code 1234 555-1234") === "tel:5551234");
 check("tel: a gate code before a spaced 7-digit number: Gate code 1234 555 1234 (list 70)".replace(/"/g, "\""), telHref("Gate code 1234 555 1234") === "tel:5551234");
 check("tel: a code with # before a 7-digit number: Code #1234 555 1234 (list 70)".replace(/"/g, "\""), telHref("Code #1234 555 1234") === "tel:5551234");
-check("tel: a room before a spaced 7-digit number: Room 205 555 1234 (list 70)".replace(/"/g, "\""), telHref("Room 205 555 1234") === "tel:5551234");
+check("tel: fl70 #15 a room before a spaced 7-digit number: no link (it may be 205 555-1234)", telHref("Room 205 555 1234") === "tel:");
+check("tel: fl70 #15 a code word before a 3-3-4 number: no link, not 1234567 (review fl70 O2-1)", telHref("Gate 555 123 4567") === "tel:");
+check("tel: fl70 #15 ... lockbox", telHref("Lockbox 859 555 1234") === "tel:");
+check("tel: fl70 #15 ... suite", telHref("Suite 859 555 1234") === "tel:");
+check("tel: fl70 #15 a room before a 7-digit number typed with a dash still links it", telHref("Room 205 555-1234") === "tel:5551234");
+check("tel: fl70 #15 a 4-digit code before a spaced 7-digit number still links it", telHref("Gate 1234 555 1234") === "tel:5551234");
 check("tel: a lot before a dashed 7-digit number: Lot 250 555-1234 (list 70)".replace(/"/g, "\""), telHref("Lot 250 555-1234") === "tel:5551234");
 check("tel: a room before a short code: no link: Room 205 911 (list 70)".replace(/"/g, "\""), telHref("Room 205 911") === "tel:");
 check("tel: a code before a short code: no link: Code 1234 911 (list 70)".replace(/"/g, "\""), telHref("Code 1234 911") === "tel:");
