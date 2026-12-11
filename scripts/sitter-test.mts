@@ -219,7 +219,8 @@ check("tel: ... then a short group", telHref("859/555-1234 7 days") === "tel:859
 check("tel: a slash between two short groups still ends the number", telHref("555/1234") === "tel:555");
 check("tel: ... after 911 it is two numbers", telHref("911/555-1234") === "tel:911");
 check("tel: ... nor with spaces around it", telHref("859 / 555-1234") === "tel:859");
-check("tel: fullwidth digits keep no link (by design)", telHref("１２３-４５６７") === "tel:");
+check("tel: fullwidth digits link as ASCII (list 68; were no link by design)", telHref("１２３-４５６７") === "tel:1234567");
+check("tel: fractions and other scripts' digits don't count: \"½ ߅߅߅\" (N'Ko) (list 68)", telHref("½ ߅߅߅") === "tel:");
 
 // Fresh list 64 items 7-9 (review fl63 iii-3 to iii-7, fl61 #18)
 check("tel: a list label before one or two digits gives no link (\"1) 12\" dialed 112)", telHref("1) 12") === "tel:");
@@ -515,5 +516,17 @@ check("tel: iii-6: an area code before 7 digits is still one number (list 68)", 
 check("tel: iii-6: a street address alone: no link (dialed 911) (list 68)", telHref("911 Main St") === "tel:");
 check("tel: iii-6: \"911 or\" is still the code (list 68)", telHref("911 or 555-1234") === "tel:911");
 check("tel: iii-6: an international prefix before a number stays (list 68)", telHref("Dial 011 1 859-555-1234") === "tel:01118595551234");
+check("tel: iii-6: a number in Arabic-Indic digits links (no link) (list 68)", telHref("٨٥٩-٥٥٥-١٢٣٤") === "tel:8595551234");
+check("tel: ... in Persian digits (no link) (list 68)", telHref("۸۵۹-۵۵۵-۱۲۳۴") === "tel:8595551234");
+check("tel: ... in full-width digits (no link) (list 68)", telHref("８５９-５５５-１２３４") === "tel:8595551234");
+check("tel: ... after a word, in groups (no link) (list 68)", telHref("Vet ٨٥٩ ٥٥٥ ١٢٣٤") === "tel:8595551234");
+check("tel: ... in brackets (no link) (list 68)", telHref("(٨٥٩) ٥٥٥-١٢٣٤") === "tel:8595551234");
+check("tel: ... another country's number (no link) (list 68)", telHref("+٤٤ ٢٠ ٧٩٤٦ ٠٩٥٨") === "tel:+442079460958");
+check("tel: ... a code in Arabic-Indic digits before a number is the code, as in ASCII (dialed 5551234) (list 68)", telHref("٩١١ or 555-1234") === "tel:911");
+check("tel: ... an extension in those digits isn't dialed (no link) (list 68)", telHref("٥٥٥-١٢٣٤ x٨٩") === "tel:5551234");
+check("tel: ... a label in those digits is a label, as in ASCII (list 68)", telHref("Kids ٢,٣ 911") === "tel:911");
+check("tel: iii-8: a lone digit after a group of three is the number's last (dialed +62211234567) (list 68)", telHref("+62 21 1234 567 8") === "tel:+622112345678");
+check("tel: ... after a group of four it is still a note (list 68)", telHref("+62 21 123 4567 8") === "tel:+62211234567");
+check("tel: ... nor past 15 digits (list 68)", telHref("+44 0958 859-555-1234 911 9") === "tel:+4409588595551234911");
 console.log(`\n${ok} ok, ${bad} wrong`);
 process.exit(bad ? 1 : 0);

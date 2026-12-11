@@ -256,13 +256,22 @@ const SCAN_LIMIT = 200;
  *  per label (list 67) */
 type Scan = { ranOff: boolean; memo?: Map<number, [string, boolean]> };
 
+/** An Arabic-Indic (U+0660-0669), Persian (U+06F0-06F9) or full-width (U+FF10-FF19) digit as its ASCII digit; any other
+ *  character as it is. As the app's `PhoneDial.asciiDigit` */
+export function asciiDigit(ch: string): string {
+  const c = ch.codePointAt(0) ?? 0;
+  for (const zero of [0x0660, 0x06f0, 0xff10]) if (c >= zero && c <= zero + 9) return String.fromCharCode(48 + c - zero);
+  return ch;
+}
+
 export function phoneDigits(typed: string): string {
   // Code points, as the app reads unicode scalars. Not [...typed]: that would walk all of a long text
   const chars: string[] = [];
   let cut = false;
   for (const ch of typed) {
     if (chars.length === SCAN_LIMIT) { cut = true; break; }
-    chars.push(ch);
+    // Arabic-Indic, Persian and full-width digits are read as 0-9 first (list 68, review fl67 iii-6), as the app
+    chars.push(asciiDigit(ch));
   }
   const st: Scan = { ranOff: false };
   const out = digitsFrom(chars, 0, st);
@@ -1103,7 +1112,11 @@ function scan(chars: string[], start: number, st: Scan): [string, number, boolea
       }
       // after another country's number of 11 digits or more, a lone digit in a gap is a note ("+44 20 7946 0958 1 2"
       // dialed +44207946095812; list 67, review fl66 ii-3)
-      if (intlDigits(out) >= 11) {
+      // Not after a group of three ("+62 21 1234 567 8" dropped its last digit; list 68, review fl67 iii-8): the lone
+      // digit ends a group of four typed apart, while the number stays within 15 digits
+      let before = i;
+      while (before > 0 && isDigit(chars[before - 1])) before--;
+      if (intlDigits(out) >= 11 && (i - before !== 3 || intlDigits(out) >= 15)) {
         let j = i;
         while (j < chars.length && isSpace(chars[j]) && !isLineBreak(chars[j])) j++;
         const end = isDigit(chars[j]) && !isDigit(chars[j + 1]) ? shortGroupEnd(chars, i) : null;
