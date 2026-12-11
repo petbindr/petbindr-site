@@ -318,6 +318,40 @@ const CURRENCY = "$\u00a2\u00a3\u00a5\u20ac\u20b9";
 /** Digits in a result, without its "+" */
 const digitCount = (out: string): number => out.length - (out.startsWith("+") ? 1 : 0);
 
+/** Where a date ends when the first digit from `start` begins one typed with dashes or dots: month and day (either
+ *  order, 1 or 2 digits each) and a year of 2 or 4 digits, the same mark twice ("12-25-2026", "25.12.26"), no digit,
+ *  "+", "/" or mark joined before it, and no digit, "/" or mark and digit after it ("01-42-68-53-00" is a number).
+ *  No phone number is grouped so. As the app's PhoneDial (list 70) */
+function dateEnd(chars: string[], start: number): number | null {
+  let d = start;
+  while (d < chars.length && !isDigit(chars[d])) d++;
+  if (d >= chars.length || (d > 0 && ("+/." + DASHES).includes(chars[d - 1])) || !noDigitBefore(chars, d)) return null;
+  const run = (p: number): number => { let e = p; while (isDigit(chars[e])) e++; return e - p; };
+  const value = (p: number, n: number): number => Number(chars.slice(p, p + n).join(""));
+  const marks = "." + DASHES;
+  const a = run(d);
+  if (a < 1 || a > 2 || d + a >= chars.length || !marks.includes(chars[d + a])) return null;
+  const mark = chars[d + a];
+  const b = run(d + a + 1);
+  const y0 = d + a + 1 + b;
+  if (b < 1 || b > 2 || y0 >= chars.length || chars[y0] !== mark) return null;
+  const y = run(y0 + 1);
+  const end = y0 + 1 + y;
+  if (y !== 2 && y !== 4) return null;
+  if (end < chars.length && (chars[end] === "/" || (end + 1 < chars.length && marks.includes(chars[end]) && isDigit(chars[end + 1])))) {
+    return null;
+  }
+  const m = value(d, a), n = value(d + a + 1, b);
+  if (!((m >= 1 && m <= 12 && n >= 1 && n <= 31) || (m >= 1 && m <= 31 && n >= 1 && n <= 12))) return null;
+  return end;
+}
+
+/** Whether no digit comes before `at` in the text (list 70) */
+function noDigitBefore(chars: string[], at: number): boolean {
+  for (let k = 0; k < at; k++) if (isDigit(chars[k])) return false;
+  return true;
+}
+
 /** How many digits follow before anything but a digit, a space, "-", "." or a bracket */
 function typedDigits(chars: string[], start: number): number {
   let n = 0;
@@ -354,6 +388,14 @@ function digitsFrom(chars: string[], start: number, st: Scan): string {
 }
 
 function readFrom(chars: string[], start: number, st: Scan): string {
+  // a date typed with dashes or dots ("Vet 12-25-2026 859 555 1234" dialed 12252026): the whole number after it, else
+  // no link, as a date with "/" (list 70, review fl67 iii-6)
+  // (only with no digit before it in the text: after a short label an empty read let the label be dialed ("12 Rm 911 20" dialed 12))
+  const dEnd = dateEnd(chars, start);
+  if (dEnd !== null) {
+    const rest = digitsFrom(chars, dEnd, st);
+    return digitCount(rest) >= 7 ? rest : "";
+  }
   const [out, end, colon] = scan(chars, start, st);
   const n = digitCount(out);
   if (n === 0) return "";
@@ -385,6 +427,12 @@ function readFrom(chars: string[], start: number, st: Scan): string {
         }
         const rest = digitsFrom(chars, j, st);
         if (digitCount(rest) >= 7) return rest;
+        // a fraction or a pair before a shorter number is a label too, never dialed: "Kids 2/3 911" and "2/3 555"
+        // dialed 2 (list 70, review fl66 ii-5)
+        // (only with no digit before it in the text: after a short label an empty read let the label be dialed ("12 Rm 911 20" dialed 12))
+        let f = end;
+        while (f > 0 && isDigit(chars[f - 1])) f--;
+        if ((digitCount(rest) > 0 || digitNext(chars, j)) && noDigitBefore(chars, f)) return "";
       }
     }
     const rest = digitsFrom(chars, end, st);
@@ -538,6 +586,31 @@ function roomWordBefore(chars: string[], digit: number): boolean {
   let w = k;
   while (w >= 0 && isLetter(chars[w])) w--;
   return w < k && ROOM_WORDS.includes(chars.slice(w + 1, k + 1).join("").toLowerCase());
+}
+/** Whether a word naming a code or a room comes right before `digit` (after spaces, a "." or a "#"): "Gate code 1234",
+ *  "Room #205". Not words a phone's name may end in ("Office", "Kennel", "No."). As the app's PhoneDial (list 70) */
+function codeWordBefore(chars: string[], digit: number): boolean {
+  let k = digit - 1;
+  if (k >= 0 && chars[k] === "#") k--;
+  while (k >= 0 && isSpace(chars[k]) && !isLineBreak(chars[k])) k--;
+  if (k >= 0 && ".#".includes(chars[k])) k--;
+  let w = k;
+  while (w >= 0 && isLetter(chars[w])) w--;
+  return w < k && CODE_WORDS.includes(chars.slice(w + 1, k + 1).join("").toLowerCase());
+}
+const CODE_WORDS = ["code", "codes", "pin", "passcode", "combo", "combination", "lockbox", "gate",
+  "rm", "room", "apt", "apartment", "unit", "suite", "ste", "lot", "bldg", "building", "locker", "cabin"];
+const MONTH_WORDS = ["jan", "january", "feb", "february", "mar", "march", "apr", "april", "may",
+  "jun", "june", "jul", "july", "aug", "august", "sep", "sept", "september", "oct", "october", "nov", "november",
+  "dec", "december"];
+/** Whether a month's name comes right before `digit` (after spaces or a "."): "Dec 25 859 555 1234" (list 70) */
+function monthBefore(chars: string[], digit: number): boolean {
+  let k = digit - 1;
+  while (k >= 0 && isSpace(chars[k]) && !isLineBreak(chars[k])) k--;
+  if (k >= 0 && chars[k] === ".") k--;
+  let w = k;
+  while (w >= 0 && isLetter(chars[w])) w--;
+  return w < k && MONTH_WORDS.includes(chars.slice(w + 1, k + 1).join("").toLowerCase());
 }
 const ROOM_WORDS = ["rm", "room", "apt", "apartment", "unit", "suite", "ste", "flat", "box", "ward",
   "kennel", "cage", "pen", "run", "stall", "bay", "bldg", "building", "floor", "fl", "lot", "space", "office", "door", "gate",
@@ -1035,6 +1108,12 @@ function scan(chars: string[], start: number, st: Scan): [string, number, boolea
       const rest = digitsFrom(chars, i + 4, st);
       return digitCount(rest) >= 7 ? [rest, chars.length, false] : nothing;
     }
+    if ((ch === "(" || ch === "[") && out === "" && i + 3 < chars.length && "123456789".includes(chars[i + 1])
+      && isDigit(chars[i + 2]) && chars[i + 3] === (ch === "(" ? ")" : "]") && typedWholeAt(chars, i + 4, true)) {
+      // a bracketed label of two digits, an age or a count, before a number typed as one: "Sam (12) 555 1234" dialed
+      // 125551234 (list 70, review fl67 iii-6)
+      return [digitsFrom(chars, i + 4, st), chars.length, false];
+    }
     if ((ch === "(" || ch === "[") && out === "" && i + 2 < chars.length && "123456789".includes(chars[i + 1])
       && chars[i + 2] === (ch === "(" ? ")" : "]")) {
       // a bracketed one-digit label: "(2) 859-555-1234" dialed 2859... (review fl62 iii-6).
@@ -1084,6 +1163,16 @@ function scan(chars: string[], start: number, st: Scan): [string, number, boolea
         const rest = digitsFrom(chars, i, st);
         if (digitCount(rest) >= 7) return [rest, chars.length, false];
       }
+      // after a code's or a room's word the digits are that, whatever follows: before a number typed whole, 7 digits
+      // with a space too ("Code 1234 555-1234", "Room 205 555 1234" dialed 12345551234, 2055551234), and before a
+      // shorter number no link ("Room 205 911" dialed 205911). List 70, review fl67 iii-6
+      if (space && !hasLetters && out.length >= 3 && out.length <= 6 && !out.startsWith("+") && i - firstDigit === out.length
+        && codeWordBefore(chars, firstDigit) && digitNext(chars, i)) {
+        if (typedWholeAt(chars, i, true)) return [digitsFrom(chars, i, st), chars.length, false];
+        const rest = digitsFrom(chars, i, st);
+        // (only with no digit before it in the text: after a short label an empty read let the label be dialed ("12 Rm 911 20" dialed 12))
+        if (digitCount(rest) < 7 && noDigitBefore(chars, firstDigit)) return nothing;
+      }
       // A word and one or two digits before a gap are a label ("Line 2 911", "Apt 4 555-1234": they
       // dialed 2911 and 45551234) when a number of 3 digits or more follows; a 1 before ten digits
       // stays the country code ("Phone 1 859 555 1234", review fl62 iii-4)
@@ -1125,7 +1214,8 @@ function scan(chars: string[], start: number, st: Scan): [string, number, boolea
         if (digitCount(rest) >= 3 && !(out === "1" && digitCount(rest) === 10 && !rest.startsWith("+") && !roomWordBefore(chars, firstDigit))
           && !out.startsWith("0")
           && !(out.length === 2 && digitCount(rest) >= 8 && !oneThenWhole(chars, i, rest)
-               && !(isWhole(rest) && joinedBefore(chars, firstDigit)))) return [rest, chars.length, false];
+               && !(isWhole(rest) && (joinedBefore(chars, firstDigit) || monthBefore(chars, firstDigit)
+                                      || codeWordBefore(chars, firstDigit))))) return [rest, chars.length, false];
         // one or two digits after the label: too short for any number, and joined they made 112 or 911
         // ("Apt 1 12", "Rm 9 11"): no link (list 64, review fl63 iii-5)
         // Also digits that give nothing, a range or a decimal ("Rm 1 1-12", "Rm 4 9.11"; review fl65 i-3/i-4)

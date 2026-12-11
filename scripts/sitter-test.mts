@@ -554,9 +554,33 @@ check("tel: ... with the 1 (no link) (list 69)", telHref("1 (888) GO-PETS-NOW") 
 check("tel: ... \"(800) PET-CAREE\" dials as \"800-PET-CAREE\" (no link) (list 69)", telHref("(800) PET-CAREE") === "tel:8007382273");
 check("tel: ... only a word joined by a dash or dot runs past: \"(800) PET CAREE\" no link (list 69)", telHref("(800) PET CAREE") === "tel:");
 check("tel: ... not words after a space: \"800 Gate code\" no link (list 69)", telHref("800 Gate code") === "tel:");
+// Fresh list 70 O2 (items 9-11; review fl66 ii-4..ii-6, fl67 iii-4..iii-6), as the app's phone-dial-test
+check("tel: a fraction before a short code is a label: no link: Kids 2/3 911 (list 70)".replace(/"/g, "\""), telHref("Kids 2/3 911") === "tel:");
+check("tel: a fraction before a short number: no link: 2/3 555 (list 70)".replace(/"/g, "\""), telHref("2/3 555") === "tel:");
+check("tel: a fraction before a word and a code: no link: 1/2 cup 911 (list 70)".replace(/"/g, "\""), telHref("1/2 cup 911") === "tel:");
+check("tel: a fraction before a whole number still gives it: Kids 2/3 555-1234 (list 70)".replace(/"/g, "\""), telHref("Kids 2/3 555-1234") === "tel:5551234");
+check("tel: the listed label forms keep their code: Kids 2,3; 911 (list 70)".replace(/"/g, "\""), telHref("Kids 2,3; 911") === "tel:911");
+check("tel: a price before a number is no part of it: $45 859 555 1234 (list 70)".replace(/"/g, "\""), telHref("$45 859 555 1234") === "tel:8595551234");
+check("tel: a code before a dashed 7-digit number: Code 1234 555-1234 (list 70)".replace(/"/g, "\""), telHref("Code 1234 555-1234") === "tel:5551234");
+check("tel: a gate code before a spaced 7-digit number: Gate code 1234 555 1234 (list 70)".replace(/"/g, "\""), telHref("Gate code 1234 555 1234") === "tel:5551234");
+check("tel: a code with # before a 7-digit number: Code #1234 555 1234 (list 70)".replace(/"/g, "\""), telHref("Code #1234 555 1234") === "tel:5551234");
+check("tel: a room before a spaced 7-digit number: Room 205 555 1234 (list 70)".replace(/"/g, "\""), telHref("Room 205 555 1234") === "tel:5551234");
+check("tel: a lot before a dashed 7-digit number: Lot 250 555-1234 (list 70)".replace(/"/g, "\""), telHref("Lot 250 555-1234") === "tel:5551234");
+check("tel: a room before a short code: no link: Room 205 911 (list 70)".replace(/"/g, "\""), telHref("Room 205 911") === "tel:");
+check("tel: a code before a short code: no link: Code 1234 911 (list 70)".replace(/"/g, "\""), telHref("Code 1234 911") === "tel:");
+check("tel: a phone word before 3 digits still makes one number: Vet 205 555 1234 (list 70)".replace(/"/g, "\""), telHref("Vet 205 555 1234") === "tel:2055551234");
+check("tel: an office's number stays whole: Office 859 555 1234 (list 70)".replace(/"/g, "\""), telHref("Office 859 555 1234") === "tel:8595551234");
+check("tel: a dashed date before a number: Vet 12-25-2026 859 555 1234 (list 70)".replace(/"/g, "\""), telHref("Vet 12-25-2026 859 555 1234") === "tel:8595551234");
+check("tel: a dotted date before a number: 25.12.26 555-1234 (list 70)".replace(/"/g, "\""), telHref("25.12.26 555-1234") === "tel:5551234");
+check("tel: a dashed date alone: no link: 12-25-2026 (list 70)".replace(/"/g, "\""), telHref("12-25-2026") === "tel:");
+check("tel: a French number is no date: 01-42-68-53-00 (list 70)".replace(/"/g, "\""), telHref("01-42-68-53-00") === "tel:0142685300");
+check("tel: a month and day before a number: Dec 25 859 555 1234 (list 70)".replace(/"/g, "\""), telHref("Dec 25 859 555 1234") === "tel:8595551234");
+check("tel: two digits after a country's name stay a country code: UK 44 20 7946 0958 (list 70)".replace(/"/g, "\""), telHref("UK 44 20 7946 0958") === "tel:442079460958");
+check("tel: a bracketed age before a spaced 7-digit number: Sam (12) 555 1234 (list 70)".replace(/"/g, "\""), telHref("Sam (12) 555 1234") === "tel:5551234");
+check("tel: the listed forms still dial the number: Lot 250 350 Farm Rd 859-555-1234 (list 70)".replace(/"/g, "\""), telHref("Lot 250 350 Farm Rd 859-555-1234") === "tel:8595551234");
 { // label chains with the list 69 forms stay quick (the app's check: under 20 ms)
   let worst = 0;
-  for (const unit of ["1 . ) ", "1 ] ", "Call 911 Main St ", "(800) GO-PETS-"]) for (let n = 10; n <= 60; n += 10) {
+  for (const unit of ["1 . ) ", "1 ] ", "Call 911 Main St ", "(800) GO-PETS-", "Code 1234 ", "Kids 2/3 ", "12-25-26 ", "Dec 25 "]) for (let n = 10; n <= 60; n += 10) {
     const t = performance.now(); telHref(unit.repeat(n) + "911"); worst = Math.max(worst, performance.now() - t);
   }
   check(`tel: list 69 label chains read in under 20 ms (slowest ${worst.toFixed(1)} ms)`, worst < 20);
