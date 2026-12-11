@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { track } from "@vercel/analytics";
-import { loadQueue, shouldAutoRefresh } from "./loadQueue";
+import { lateRecheckDelay, loadQueue, shouldAutoRefresh } from "./loadQueue";
 import { glucoseUnitFor, glucoseText, parseGlucose, unitLabel, type GlucoseUnit } from "./glucose";
 import { telHref, canDial } from "../app/sitter";
 import { CALL_TIMEOUT_MS, callFunctionAt, isPassingError } from "./callFunction";
@@ -67,6 +67,9 @@ type Pet = {
   reminders?: SitReminder[];
   // Medication photos, once per medication (not copied onto every dose)
   medicationPhotos?: Record<string, string>;
+  // In how many ms (from when the server answered) a dose stamp it skipped as ahead of its
+  // clock starts to count: the page loads again then (review fl67 i-3). Missing: none.
+  lateRecheckInMs?: number;
 };
 type LinkData =
   | {
@@ -271,6 +274,17 @@ export default function SitterLinkView() {
       clearInterval(timer);
     };
   }, [load, showOutcome]);
+
+  // A dose stamp the server skipped as ahead of its clock (a fast phone's) counts from then, and may
+  // change when a dose reads Overdue: load again at that moment, not at the next 5-minute refresh
+  // (review fl67 i-3). Hidden, nothing: coming back loads at once.
+  useEffect(() => {
+    if (!token || !data || data.state !== "active") return;
+    const wait = lateRecheckDelay(data.pets);
+    if (wait === null) return;
+    const t = setTimeout(() => { if (shouldAutoRefresh(document.visibilityState)) void load(token, true); }, wait);
+    return () => clearTimeout(t);
+  }, [data, token, load]);
 
   if (!data) {
     return loadError ? (

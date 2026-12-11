@@ -516,6 +516,17 @@ check("already moved there elsewhere: no move", Object.keys(mealMoves(base, [mov
   }
   check("fl67 #6 a stored map that isn't a map (null) is replaced whole, as before",
     eq(stampKeyWrites({ timesAdded: { "1200": { at: at(9) } } }, { id: "m", timesAdded: null } as never, del), { timesAdded: { "1200": { at: at(9) } } }));
+  // Review fl67 ii-2: a save that adds no stamp left a stored null in place, and the rules refused the save
+  {
+    const nul = { id: "m", scheduledTimes: [], timesAdded: null, timesRemoved: null } as never;
+    check("fl68 O1 ii-2 a stored null is deleted by a save that adds no stamp (a dose edit), both maps",
+      eq(stampKeyWrites({ dosage: "2 mg" }, nul, del), { dosage: "2 mg", timesAdded: DEL, timesRemoved: DEL }));
+    check("fl68 O1 ii-2 ... a string or a list too; a stored map or none is left alone",
+      eq(stampKeyWrites({ dosage: "2 mg" }, { id: "m", timesAdded: "x", timesRemoved: [1] } as never, del), { dosage: "2 mg", timesAdded: DEL, timesRemoved: DEL })
+        && eq(stampKeyWrites({ dosage: "2 mg" }, { id: "m", timesAdded: { "0800": { at: at(7) } } } as never, del), { dosage: "2 mg" }));
+    check("fl68 O1 ii-2 ... an empty map to write deletes it too (the rules allow no null)",
+      eq(stampKeyWrites({ timesAdded: {} }, nul, del), { timesAdded: DEL, timesRemoved: DEL }));
+  }
   check("fl67 #6 no stored map: keys set one by one", eq(stampKeyWrites({ timesAdded: { "1200": { at: at(9) } } }, { id: "m" } as never, del), { "timesAdded.1200": { at: at(9) } }));
   check("fl67 #6 a key that isn't HHmm digits is never written as a path",
     eq(stampKeyWrites({ timesAdded: { "08.00": { at: at(9) } } }, { id: "m", timesAdded: {} } as never, del), {}));

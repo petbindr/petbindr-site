@@ -27,3 +27,17 @@ export function loadQueue(run: (isOpen: boolean) => Promise<void>) {
 export function shouldAutoRefresh(visibilityState: string) {
   return visibilityState === "visible";
 }
+
+/** When to load again because a dose stamp the server skipped as ahead of its clock (a phone whose clock
+ *  runs fast stamped it) starts to count and may change a late moment (review fl67 i-3: the page kept the
+ *  answer worked out without it until its 5-minute refresh). Each pet's `lateRecheckInMs` is counted by
+ *  the server from its own clock when it answered, so the phone's clock doesn't matter. The soonest, a
+ *  second after; null: none, or nothing within a day (older servers send none). */
+export function lateRecheckDelay(pets: { lateRecheckInMs?: unknown }[] | null | undefined): number | null {
+  let soonest: number | null = null;
+  for (const p of pets || []) {
+    const ms = p?.lateRecheckInMs;
+    if (typeof ms === "number" && Number.isFinite(ms) && ms > 0 && ms <= 24 * 3600_000 && (soonest === null || ms < soonest)) soonest = ms;
+  }
+  return soonest === null ? null : soonest + 1000;
+}

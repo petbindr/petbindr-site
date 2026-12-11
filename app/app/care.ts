@@ -502,9 +502,18 @@ export function stampKeyWrites(changes: Record<string, unknown>, current: Medica
   const out: Record<string, unknown> = { ...changes };
   for (const name of ["timesAdded", "timesRemoved"] as const) {
     const target = changes[name];
-    if (!target || typeof target !== "object" || Array.isArray(target)) continue;
+    const isMap = (v: unknown) => !!v && typeof v === "object" && !Array.isArray(v) && !(v instanceof Date) && !("toDate" in (v as object));
     const raw = current?.[name];
-    const stored: Record<string, unknown> = raw && typeof raw === "object" && !Array.isArray(raw) ? raw as Record<string, unknown> : {};
+    // A stored value that isn't a map (null, from a hand edit) is replaced whole by any save, or deleted
+    // when nothing is left: the rules refuse every save that leaves it, and a save that adds no stamp
+    // wrote no key for it (review fl67 ii-2, as the app's LateRule.fieldWrite)
+    if (raw !== undefined && !isMap(raw)) {
+      for (const k of Object.keys(out)) if (k.startsWith(name + ".")) delete out[k];
+      out[name] = isMap(target) && Object.keys(target as object).length ? target : deleteField();
+      continue;
+    }
+    if (!isMap(target)) continue;
+    const stored: Record<string, unknown> = isMap(raw) ? raw as Record<string, unknown> : {};
     delete out[name];
     // Keys as the writers make them ("0800"): any other can't be a field path segment safely
     const key = /^\d{4}$/;
@@ -518,8 +527,6 @@ export function stampKeyWrites(changes: Record<string, unknown>, current: Medica
       return name === "timesRemoved" && Object.keys(stored).length <= 100 && !!note && now.getTime() - note.at.getTime() > STAMP_KEEP_MS;
     };
     for (const k of Object.keys(stored)) if (key.test(k) && !(k in (target as Record<string, unknown>)) && !expired(k)) out[`${name}.${k}`] = deleteField();
-    // A stored value that isn't a map (null, from a hand edit) is replaced whole, as before
-    if (raw !== undefined && stored !== raw) { for (const k of Object.keys(out)) if (k.startsWith(name + ".")) delete out[k]; out[name] = target; }
   }
   return out;
 }
@@ -567,7 +574,7 @@ export function medicationChanges(opened: Medication, mine: Medication, current:
     const mineKeys = keys(mine), known = new Set([...keys(opened), ...keys(current)]);
     const added = mineKeys.filter((k) => !known.has(k)).sort();
     const taken = [...new Set(keys(opened).filter((k) => !mineKeys.includes(k)))].sort();
-    const storedMap = current.timesAdded || {};
+    const storedMap = current.timesAdded && typeof current.timesAdded === "object" && !Array.isArray(current.timesAdded) ? current.timesAdded : {};
     const storedGone = current.timesRemoved && typeof current.timesRemoved === "object" && !Array.isArray(current.timesRemoved) ? current.timesRemoved : {};
     const today = (d: Date) => d.getTime() <= now.getTime() + SLACK_MS && dayKey(d, zone) === dayKey(now, zone);
     const momentOf = (k: string) => timeAt(`${k.slice(0, 2)}:${k.slice(2)}`, undefined, now, zone);
@@ -643,7 +650,7 @@ export function medicationChanges(opened: Medication, mine: Medication, current:
     const goneOut = Object.fromEntries(newest);
     if (!same(out, storedMap)) changes.timesAdded = out;
     if (!same(goneOut, storedGone)) changes.timesRemoved = goneOut;
-  } else if (Object.keys(changes).length && current.timesAdded && typeof current.timesAdded === "object") {
+  } else if (Object.keys(changes).length && current.timesAdded && typeof current.timesAdded === "object" && !Array.isArray(current.timesAdded)) {
     // A stamp left on a time that isn't listed (an offline phone's save from a stale copy,
     // review fl65 ii-2) goes with the next save too; the removal notes stay (list 66 #5)
     const listed = (current.scheduledTimes || []).map((t) => timeKey(t, zone)).filter(Boolean);
