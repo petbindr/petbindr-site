@@ -590,14 +590,16 @@ function roomWordBefore(chars: string[], digit: number): boolean {
 /** Whether a word naming a code or a room comes right before `digit` (after spaces and a label's ".", "#", ":" or
  *  "=", in any order): "Gate code 1234", "Room #205", "Code: 1234", "Room #: 205" (":" and "=" list 71, review fl70 #2). Not words a phone's name
  *  may end in ("Office", "Kennel", "No."). As the app's PhoneDial (list 70) */
-function codeWordBefore(chars: string[], digit: number): boolean {
+function codeWordBefore(chars: string[], digit: number, words: string[] = CODE_WORDS): boolean {
   let k = digit - 1;
   if (k >= 0 && chars[k] === "#") k--;
   while (k >= 0 && (isSpace(chars[k]) && !isLineBreak(chars[k]) || ".#:=".includes(chars[k]))) k--;
   let w = k;
   while (w >= 0 && isLetter(chars[w])) w--;
-  return w < k && CODE_WORDS.includes(chars.slice(w + 1, k + 1).join("").toLowerCase());
+  return w < k && words.includes(chars.slice(w + 1, k + 1).join("").toLowerCase());
 }
+/** Code words that may also name a place with its own phone ("Front gate 555 1234", "Cabin 555 1234"; list 71) */
+const PLACE_WORDS = ["gate", "cabin"];
 const CODE_WORDS = ["code", "codes", "pin", "passcode", "combo", "combination", "lockbox", "gate",
   "rm", "room", "apt", "apartment", "unit", "suite", "ste", "lot", "bldg", "building", "locker", "cabin"];
 const MONTH_WORDS = ["jan", "january", "feb", "february", "mar", "march", "apr", "april", "may",
@@ -611,6 +613,17 @@ function monthBefore(chars: string[], digit: number): boolean {
   let w = k;
   while (w >= 0 && isLetter(chars[w])) w--;
   return w < k && MONTH_WORDS.includes(chars.slice(w + 1, k + 1).join("").toLowerCase());
+}
+/** Whether a month's name comes before the year at `digit`, right before it or before a day of one or two digits
+ *  ("Jun 2026", "Jun 12 2026"; list 71) */
+function monthYearBefore(chars: string[], digit: number): boolean {
+  if (monthBefore(chars, digit)) return true;
+  let k = digit - 1;
+  while (k >= 0 && isSpace(chars[k]) && !isLineBreak(chars[k])) k--;
+  if (k >= digit - 1) return false;
+  let d = k;
+  while (d >= 0 && isDigit(chars[d])) d--;
+  return (k - d === 1 || k - d === 2) && monthBefore(chars, d + 1);
 }
 const ROOM_WORDS = ["rm", "room", "apt", "apartment", "unit", "suite", "ste", "flat", "box", "ward",
   "kennel", "cage", "pen", "run", "stall", "bay", "bldg", "building", "floor", "fl", "lot", "space", "office", "door", "gate",
@@ -883,6 +896,22 @@ function sevenRunAt(chars: string[], start: number): boolean {
   return !(e + 1 < chars.length && "-./".includes(chars[e]) && isDigit(chars[e + 1]));
 }
 
+/** Whether a "0" comes next, after spaces on the same line (list 71) */
+function zeroNext(chars: string[], start: number): boolean {
+  let k = start;
+  while (k < chars.length && isSpace(chars[k]) && !isLineBreak(chars[k])) k++;
+  return chars[k] === "0";
+}
+
+/** The word that comes next, after spaces on the same line, lowercased; "" when no letter does (list 71) */
+function wordNext(chars: string[], start: number): string {
+  let k = start;
+  while (k < chars.length && isSpace(chars[k]) && !isLineBreak(chars[k])) k++;
+  let e = k;
+  while (e < chars.length && isLetter(chars[e])) e++;
+  return chars.slice(k, e).join("").toLowerCase();
+}
+
 /** Whether a digit comes next, after spaces on the same line */
 function digitNext(chars: string[], start: number): boolean {
   let k = start;
@@ -1127,9 +1156,9 @@ function scan(chars: string[], start: number, st: Scan): [string, number, boolea
       return digitCount(rest) >= 7 ? [rest, chars.length, false] : nothing;
     }
     if ((ch === "(" || ch === "[") && out === "" && i + 3 < chars.length && "123456789".includes(chars[i + 1])
-      && isDigit(chars[i + 2]) && chars[i + 3] === (ch === "(" ? ")" : "]") && typedWholeAt(chars, i + 4, true)) {
+      && isDigit(chars[i + 2]) && chars[i + 3] === (ch === "(" ? ")" : "]") && (typedWholeAt(chars, i + 4, true) || sevenRunAt(chars, i + 4))) {
       // a bracketed label of two digits, an age or a count, before a number typed as one: "Sam (12) 555 1234" dialed
-      // 125551234 (list 70, review fl67 iii-6)
+      // 125551234 (list 70, review fl67 iii-6); also seven digits typed as one, "Sam (12) 5551234" (list 71, review fl70 #5)
       return [digitsFrom(chars, i + 4, st), chars.length, false];
     }
     if ((ch === "(" || ch === "[") && out === "" && i + 2 < chars.length && "123456789".includes(chars[i + 1])
@@ -1181,17 +1210,61 @@ function scan(chars: string[], start: number, st: Scan): [string, number, boolea
         const rest = digitsFrom(chars, i, st);
         if (digitCount(rest) >= 7) return [rest, chars.length, false];
       }
+      // a month and a year ("Jun 2026 555 1234", "Jun 12 2026 555 1234" dialed 20265551234, 1220265551234): a date, so
+      // the whole number after it or a short code typed whole, else no link (list 71, review fl70 #6). As the app's PhoneDial.swift
+      if (space && !hasLetters && out.length === 4 && (out.startsWith("19") || out.startsWith("20")) && i - firstDigit === 4
+        && monthYearBefore(chars, firstDigit) && digitNext(chars, i)) {
+        const rest = digitsFrom(chars, i, st);
+        if (digitCount(rest) >= 7) return [rest, chars.length, false];
+        const code = shortCodeAt(chars, i);
+        if (code !== null) return [code, chars.length, false];
+        // (after a day too: the day's label rule then gives no link)
+        if (noDigitBefore(chars, firstDigit) || !monthBefore(chars, firstDigit)) return nothing;
+      }
+      // a word after the code ("Room 205 call 555-1234" dialed 205): the code is a note, and the whole number after the
+      // words is dialed, or a short code typed whole right after a dial word ("Room 205 call 911"); else as before. List 71,
+      // review fl70 #6
+      if (space && !hasLetters && out.length >= 3 && out.length <= 6 && !out.startsWith("+") && i - firstDigit === out.length
+        && codeWordBefore(chars, firstDigit) && letterNext(chars, i)) {
+        // (not when the next digits follow a code's word again: "Gate code 1234 Gate code 1234 911" dialed 1234911)
+        let d = i;
+        while (d < chars.length && !isDigit(chars[d])) d++;
+        if (d === chars.length || !codeWordBefore(chars, d)) {
+          const rest = digitsFrom(chars, i, st);
+          if (digitCount(rest) >= 7) return [rest, chars.length, false];
+        }
+        const next = wordNext(chars, i);
+        if (DIAL_WORDS.includes(next)) {
+          let k = i;
+          while (k < chars.length && !isLetter(chars[k])) k++;
+          const code = shortCodeAt(chars, k + next.length);
+          if (code !== null) return [code, chars.length, false];
+        }
+      }
       // after a code's or a room's word the digits are that, whatever follows: before a number typed whole, 7 digits
       // with a space too ("Code 1234 555-1234", "Room 205 555 1234" dialed 12345551234, 2055551234), and before a
       // shorter number no link ("Room 205 911" dialed 205911). List 70, review fl67 iii-6
       if (space && !hasLetters && out.length >= 3 && out.length <= 6 && !out.startsWith("+") && i - firstDigit === out.length
         && codeWordBefore(chars, firstDigit) && (digitNext(chars, i) || plusNext(chars, i))) {
+        // a gate's or a cabin's phone: three digits, a space and four that end the number ("Front gate 555 1234", "Cabin
+        // 555 1234" dialed 5551234 before list 70). Read as a code, the four left are no number. Not after a code's or a
+        // room's word ("Room 205 1234", "Gate code 555 1234": a room or a code and another code). List 71, review fl70 #8
+        if (out.length === 3 && codeWordBefore(chars, firstDigit, PLACE_WORDS) && typedWholeAt(chars, firstDigit, true)
+          && !typedWholeAt(chars, firstDigit)) {
+          return [out + chars.slice(i + 1, i + 5).join(""), chars.length, false];
+        }
         // a "+" number after the code is that number ("Code 1234 +44 20 7946 0958", "Gate 4567 +1 555 123
         // 4567" dialed 12344420, 45671555); a short one no link (list 71, review fl70 #4)
         if (plusNext(chars, i)) {
           const rest = digitsFrom(chars, i, st);
           if (digitCount(rest) >= 7) return [rest, chars.length, false];
           if (noDigitBefore(chars, firstDigit)) return nothing;
+        }
+        // a number with its trunk 0 ("Room 2051 0800 123 456", "Room 205 07946 095812" dialed the room too): a code is
+        // never part of one, so that number (list 71, review fl70 #6)
+        if (zeroNext(chars, i) && !sevenRunAt(chars, i) && !typedWholeAt(chars, i, true)) {
+          const rest = digitsFrom(chars, i, st);
+          if (digitCount(rest) >= 7) return [rest, chars.length, false];
         }
         // seven digits typed as one, "5551234", are a number typed whole too ("Code 1234 5551234" dialed
         // 12345551234; list 71, review fl70 #3)
@@ -1259,6 +1332,13 @@ function scan(chars: string[], start: number, st: Scan): [string, number, boolea
       if (space && digitCount(out) >= 7 && hoursFollow(chars, i + 1)) break;
       // a short group after a whole number ("859-555-1234 7 days", "(24/7)", "9 to 5") is a note; also after a
       // 7-digit one written with its dash, dot or brackets ("555-1234 9 11" dialed 5551234911; review fl66 ii-2)
+      // ... and after seven digits typed as one ("5551234 9 11" dialed 5551234911; list 71)
+      const sevenTyped = !hasLetters && i - firstDigit === 7 && out.length === 7 && !out.startsWith("+") && !out.startsWith("0") && !out.startsWith("1");
+      if ((isWhole(out) || dashedSeven(chars, firstDigit, i) || sevenTyped) && shortGroupEnd(chars, i) !== null) {
+        const end = shortGroupEnd(chars, i)!;
+        if (end === chars.length) st.ranOff = true; // the group may go on past a cut
+        break;
+      }
       if (isWhole(out) || dashedSeven(chars, firstDigit, i)) {
         const end = shortGroupEnd(chars, i);
         if (end !== null) {
