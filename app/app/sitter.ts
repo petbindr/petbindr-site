@@ -587,13 +587,13 @@ function roomWordBefore(chars: string[], digit: number): boolean {
   while (w >= 0 && isLetter(chars[w])) w--;
   return w < k && ROOM_WORDS.includes(chars.slice(w + 1, k + 1).join("").toLowerCase());
 }
-/** Whether a word naming a code or a room comes right before `digit` (after spaces, a "." or a "#"): "Gate code 1234",
- *  "Room #205". Not words a phone's name may end in ("Office", "Kennel", "No."). As the app's PhoneDial (list 70) */
+/** Whether a word naming a code or a room comes right before `digit` (after spaces and a label's ".", "#", ":" or
+ *  "=", in any order): "Gate code 1234", "Room #205", "Code: 1234", "Room #: 205" (":" and "=" list 71, review fl70 #2). Not words a phone's name
+ *  may end in ("Office", "Kennel", "No."). As the app's PhoneDial (list 70) */
 function codeWordBefore(chars: string[], digit: number): boolean {
   let k = digit - 1;
   if (k >= 0 && chars[k] === "#") k--;
-  while (k >= 0 && isSpace(chars[k]) && !isLineBreak(chars[k])) k--;
-  if (k >= 0 && ".#".includes(chars[k])) k--;
+  while (k >= 0 && (isSpace(chars[k]) && !isLineBreak(chars[k]) || ".#:=".includes(chars[k]))) k--;
   let w = k;
   while (w >= 0 && isLetter(chars[w])) w--;
   return w < k && CODE_WORDS.includes(chars.slice(w + 1, k + 1).join("").toLowerCase());
@@ -863,6 +863,24 @@ function letterNext(chars: string[], start: number): boolean {
   let k = start;
   while (k < chars.length && isSpace(chars[k]) && !isLineBreak(chars[k])) k++;
   return isLetter(chars[k]);
+}
+
+/** Whether a "+" and a digit come next, after spaces on the same line (list 71) */
+function plusNext(chars: string[], start: number): boolean {
+  let k = start;
+  while (k < chars.length && isSpace(chars[k]) && !isLineBreak(chars[k])) k++;
+  return k + 1 < chars.length && chars[k] === "+" && isDigit(chars[k + 1]);
+}
+
+/** Whether exactly seven digits typed as one come next, after spaces on the same line, with no digit after them,
+ *  nor a "-", "." or "/" and a digit ("5551234", not "5551234-5"; list 71) */
+function sevenRunAt(chars: string[], start: number): boolean {
+  let k = start;
+  while (k < chars.length && isSpace(chars[k]) && !isLineBreak(chars[k])) k++;
+  let e = k;
+  while (e < chars.length && isDigit(chars[e])) e++;
+  if (e - k !== 7) return false;
+  return !(e + 1 < chars.length && "-./".includes(chars[e]) && isDigit(chars[e + 1]));
 }
 
 /** Whether a digit comes next, after spaces on the same line */
@@ -1167,12 +1185,24 @@ function scan(chars: string[], start: number, st: Scan): [string, number, boolea
       // with a space too ("Code 1234 555-1234", "Room 205 555 1234" dialed 12345551234, 2055551234), and before a
       // shorter number no link ("Room 205 911" dialed 205911). List 70, review fl67 iii-6
       if (space && !hasLetters && out.length >= 3 && out.length <= 6 && !out.startsWith("+") && i - firstDigit === out.length
-        && codeWordBefore(chars, firstDigit) && digitNext(chars, i)) {
-        // three digits, then seven written "123 4567": a 3-3-4 number too ("Gate 555 123 4567", "Lockbox
-        // 859 555 1234" dialed 1234567, 5551234) or a room and a number ("Room 205 555 1234"); either
-        // read may dial a stranger, so no link (list 70 #15, review fl70 O2-1). As the app's PhoneDial.swift
-        if (out.length === 3 && typedWholeAt(chars, i, true) && !typedWholeAt(chars, i)
+        && codeWordBefore(chars, firstDigit) && (digitNext(chars, i) || plusNext(chars, i))) {
+        // a "+" number after the code is that number ("Code 1234 +44 20 7946 0958", "Gate 4567 +1 555 123
+        // 4567" dialed 12344420, 45671555); a short one no link (list 71, review fl70 #4)
+        if (plusNext(chars, i)) {
+          const rest = digitsFrom(chars, i, st);
+          if (digitCount(rest) >= 7) return [rest, chars.length, false];
+          if (noDigitBefore(chars, firstDigit)) return nothing;
+        }
+        // seven digits typed as one, "5551234", are a number typed whole too ("Code 1234 5551234" dialed
+        // 12345551234; list 71, review fl70 #3)
+        const seven = sevenRunAt(chars, i);
+        // three digits, then seven written "123 4567" (or "1234567"): a 3-3-4 number too ("Gate 555 123
+        // 4567", "Lockbox 859 555 1234" dialed 1234567, 5551234) or a room and a number ("Room 205 555
+        // 1234"); either read may dial a stranger, so no link (list 70 #15, review fl70 O2-1). As the app's PhoneDial.swift
+        if (out.length === 3 && (seven || typedWholeAt(chars, i, true) && !typedWholeAt(chars, i))
             && noDigitBefore(chars, firstDigit)) return nothing;
+        // (the seven alone: a short group after them is a note, as after "555-1234": "Code 1234 5551234 9 11")
+        if (seven) return [digitsFrom(chars, i, st).slice(0, 7), chars.length, false];
         if (typedWholeAt(chars, i, true)) return [digitsFrom(chars, i, st), chars.length, false];
         const rest = digitsFrom(chars, i, st);
         // (only with no digit before it in the text: after a short label an empty read let the label be dialed ("12 Rm 911 20" dialed 12))
