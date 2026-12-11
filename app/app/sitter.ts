@@ -1216,9 +1216,9 @@ function scan(chars: string[], start: number, st: Scan): [string, number, boolea
         if (digitCount(rest) >= 7) return [rest, chars.length, false];
       }
       // a month and a year ("Jun 2026 555 1234", "Jun 12 2026 555 1234" dialed 20265551234, 1220265551234): a date, so
-      // the whole number after it or a short code typed whole, else no link (list 71, review fl70 #6). As the app's PhoneDial.swift
+      // the whole number after it (a "+" one too, list 71 O4) or a short code typed whole, else no link (list 71, review fl70 #6). As the app's PhoneDial.swift
       if (space && !hasLetters && out.length === 4 && (out.startsWith("19") || out.startsWith("20")) && i - firstDigit === 4
-        && monthYearBefore(chars, firstDigit) && digitNext(chars, i)) {
+        && monthYearBefore(chars, firstDigit) && (digitNext(chars, i) || plusNext(chars, i))) {
         const rest = digitsFrom(chars, i, st);
         if (digitCount(rest) >= 7) return [rest, chars.length, false];
         const code = shortCodeAt(chars, i);
