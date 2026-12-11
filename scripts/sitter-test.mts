@@ -548,6 +548,8 @@ check("tel: ... \"1 . ) 9 11\" (dialed 1911) (list 69)", telHref("1 . ) 9 11") =
 check("tel: ... \"1 ) 12, 555-1234\" (dialed 112) (list 69)", telHref("1 ) 12, 555-1234") === "tel:5551234");
 check("tel: ... before a whole number (dialed 18595551234) (list 69)", telHref("1 ) 859-555-1234") === "tel:8595551234");
 check("tel: fl64 ii-5: a toll-free number's letters past the seventh after a bracket aren't dialed, as after a dash (no link) (list 69)", telHref("(888) GO-PETS-NOW") === "tel:8884673876");
+check("tel: review fl69 #4: a bracketed vanity word past seven letters before another number dials the vanity only, as the dashed form (list 69 O4)", telHref("(800) PET-CARES 555-1234") === "tel:8007382273");
+check("tel: ... \"(888) GO-PETS-NOW, 555-1234\" (list 69 O4)", telHref("(888) GO-PETS-NOW, 555-1234") === "tel:8884673876");
 check("tel: ... with the 1 (no link) (list 69)", telHref("1 (888) GO-PETS-NOW") === "tel:18884673876");
 check("tel: ... \"(800) PET-CAREE\" dials as \"800-PET-CAREE\" (no link) (list 69)", telHref("(800) PET-CAREE") === "tel:8007382273");
 check("tel: ... only a word joined by a dash or dot runs past: \"(800) PET CAREE\" no link (list 69)", telHref("(800) PET CAREE") === "tel:");
