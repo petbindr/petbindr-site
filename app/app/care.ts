@@ -497,8 +497,10 @@ export function newMedication(petId: string, m: Omit<Medication, "id" | "petId">
  *  stamp differs becomes `timesAdded.<key>` (deleted when gone). Written whole, a save from a
  *  stale copy (offline, the cache's) dropped a stamp or a removal note another phone wrote
  *  meanwhile (review fl66 i-2, list 67 #6; the app's LateRule.keyWrites). A key only the server
- *  has stays: one on a time not listed is read by no reader and goes with a later save. */
-export function stampKeyWrites(changes: Record<string, unknown>, current: Medication | null, deleteField: () => unknown, now: Date = new Date()): Record<string, unknown> {
+ *  has stays: one on a time not listed is read by no reader and goes with a later save.
+ *  `dropped`: the keys of the times the save takes off (`timesTaken`). */
+export function stampKeyWrites(changes: Record<string, unknown>, current: Medication | null, deleteField: () => unknown, now: Date = new Date(),
+  dropped: string[] = []): Record<string, unknown> {
   const out: Record<string, unknown> = { ...changes };
   for (const name of ["timesAdded", "timesRemoved"] as const) {
     const target = changes[name];
@@ -506,18 +508,19 @@ export function stampKeyWrites(changes: Record<string, unknown>, current: Medica
     const raw = current?.[name];
     // Keys as the writers make them ("0800"): any other can't be a field path segment safely
     const key = /^\d{4}$/;
-    // A stored value that isn't a map (null, from a hand edit) is replaced by any save: the rules
-    // refuse every save that leaves it (review fl67 ii-2, as the app's LateRule.fieldWrite). Stamps
-    // to add go key by key: a key write turns a stored null into a map of that key, and keeps a map
-    // another phone wrote since this copy was read (offline, the cache's). Written whole, those
-    // stamps were dropped (review fl68 L-2, list 69 #8). With none to add it is deleted (a key delete
-    // leaves a null); the copy is the server's here unless offline.
+    // A stored value that isn't a map (null, from a hand edit) may be a stale copy's (offline, the
+    // cache's): another phone may have written a map there since. So it is never written whole (that
+    // dropped such a map: review fl68 L-2, fl69 L-3): stamps to add go key by key (a key write turns a
+    // stored null into a map of that key, and keeps a map that is there now), the keys of the times
+    // this save takes off (`dropped`, timesAdded only) are deleted key by key (review fl69 L-2; on a
+    // null the delete leaves the null), and nothing else: the rules let an untouched null stay
+    // (list 70 #6-8, as the app's LateRule.fieldWrite).
     if (raw !== undefined && !isMap(raw)) {
       for (const k of Object.keys(out)) if (k.startsWith(name + ".")) delete out[k];
       delete out[name];
       const adds = isMap(target) ? Object.entries(target as Record<string, unknown>).filter(([k]) => key.test(k)) : [];
-      if (adds.length) for (const [k, v] of adds) out[`${name}.${k}`] = v;
-      else out[name] = deleteField();
+      for (const [k, v] of adds) out[`${name}.${k}`] = v;
+      if (name === "timesAdded") for (const k of dropped) if (key.test(k) && !(`${name}.${k}` in out)) out[`${name}.${k}`] = deleteField();
       continue;
     }
     if (!isMap(target)) continue;
@@ -535,6 +538,13 @@ export function stampKeyWrites(changes: Record<string, unknown>, current: Medica
     for (const k of Object.keys(stored)) if (key.test(k) && !(k in (target as Record<string, unknown>)) && !expired(k)) out[`${name}.${k}`] = deleteField();
   }
   return out;
+}
+
+/** The keys of the times an edit takes off: on the opened copy, not on the saved one */
+export function timesTaken(opened: Medication, mine: Medication, zone?: string): string[] {
+  const keys = (m: Medication) => (m.scheduledTimes || []).map((t) => timeKey(t, zone)).filter(Boolean);
+  const mineKeys = keys(mine);
+  return [...new Set(keys(opened).filter((k) => !mineKeys.includes(k)))].sort();
 }
 
 /** The fields to write for a medication edited here. Throws ChangedElsewhere.
@@ -579,7 +589,7 @@ export function medicationChanges(opened: Medication, mine: Medication, current:
     const keys = (m: Medication) => (m.scheduledTimes || []).map((t) => timeKey(t, zone)).filter(Boolean);
     const mineKeys = keys(mine), known = new Set([...keys(opened), ...keys(current)]);
     const added = mineKeys.filter((k) => !known.has(k)).sort();
-    const taken = [...new Set(keys(opened).filter((k) => !mineKeys.includes(k)))].sort();
+    const taken = timesTaken(opened, mine, zone);
     const storedMap = current.timesAdded && typeof current.timesAdded === "object" && !Array.isArray(current.timesAdded) ? current.timesAdded : {};
     const storedGone = current.timesRemoved && typeof current.timesRemoved === "object" && !Array.isArray(current.timesRemoved) ? current.timesRemoved : {};
     const today = (d: Date) => d.getTime() <= now.getTime() + SLACK_MS && dayKey(d, zone) === dayKey(now, zone);

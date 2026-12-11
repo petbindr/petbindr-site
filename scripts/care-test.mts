@@ -1,6 +1,6 @@
 // Checks for app/app/care.ts (editing feeding times and medications on petbindr.com/app).
 // Run: node scripts/care-test.mts
-import { frequencyOf, frequencyLabel, frequencyForTimes, feedingChanges, mealMoves, mealRemovals, mealsOnClock, medicationChanges, newMedication, stampKeyWrites, timeAt, timeInput, timeKey, dayKey, ChangedElsewhere, same, type Schedule } from "../app/app/care.ts";
+import { frequencyOf, frequencyLabel, frequencyForTimes, feedingChanges, mealMoves, mealRemovals, mealsOnClock, medicationChanges, newMedication, stampKeyWrites, timesTaken, timeAt, timeInput, timeKey, dayKey, ChangedElsewhere, same, type Schedule } from "../app/app/care.ts";
 
 let ok = 0, bad = 0;
 const check = (label: string, cond: boolean) => { cond ? ok++ : bad++; console.log(cond ? "ok   " : "WRONG", label); };
@@ -518,19 +518,29 @@ check("already moved there elsewhere: no move", Object.keys(mealMoves(base, [mov
   // written as a map; a key write replaces a stored null just the same (emulator: web-stamps-rules-test)
   check("fl69 #8 a stored null with stamps to add: written key by key, not whole",
     eq(stampKeyWrites({ timesAdded: { "1200": { at: at(9) } } }, { id: "m", timesAdded: null } as never, del), { "timesAdded.1200": { at: at(9) } }));
-  check("fl69 #8 ... a removal note too, beside a dose change; a key that isn't HHmm is no add (deleted)",
+  check("fl69 #8 ... a removal note too, beside a dose change; a key that isn't HHmm is no add (nothing written)",
     eq(stampKeyWrites({ dosage: "2 mg", timesRemoved: { "0800": { at: at(9) } }, timesAdded: { "8:00": { at: at(9) } } },
-      { id: "m", timesAdded: null, timesRemoved: "x" } as never, del), { dosage: "2 mg", "timesRemoved.0800": { at: at(9) }, timesAdded: DEL }));
-  // Review fl67 ii-2: a save that adds no stamp left a stored null in place, and the rules refused the save
+      { id: "m", timesAdded: null, timesRemoved: "x" } as never, del), { dosage: "2 mg", "timesRemoved.0800": { at: at(9) } }));
+  // Review fl69 L-3 (list 70 #8, as the app's #6): a save that adds no stamp deleted a stored null whole, and
+  // from a stale (offline-cache) copy that dropped the map another phone had written since. Now nothing is
+  // written there; the rules let the untouched null stay (stampMapOrUntouched).
   {
     const nul = { id: "m", scheduledTimes: [], timesAdded: null, timesRemoved: null } as never;
-    check("fl68 O1 ii-2 a stored null is deleted by a save that adds no stamp (a dose edit), both maps",
-      eq(stampKeyWrites({ dosage: "2 mg" }, nul, del), { dosage: "2 mg", timesAdded: DEL, timesRemoved: DEL }));
-    check("fl68 O1 ii-2 ... a string or a list too; a stored map or none is left alone",
-      eq(stampKeyWrites({ dosage: "2 mg" }, { id: "m", timesAdded: "x", timesRemoved: [1] } as never, del), { dosage: "2 mg", timesAdded: DEL, timesRemoved: DEL })
+    check("fl70 #8 a stored null and nothing to add (a dose edit): the field isn't written, never deleted whole",
+      eq(stampKeyWrites({ dosage: "2 mg" }, nul, del), { dosage: "2 mg" }));
+    check("fl70 #8 ... a string or a list too; a stored map or none is left alone",
+      eq(stampKeyWrites({ dosage: "2 mg" }, { id: "m", timesAdded: "x", timesRemoved: [1] } as never, del), { dosage: "2 mg" })
         && eq(stampKeyWrites({ dosage: "2 mg" }, { id: "m", timesAdded: { "0800": { at: at(7) } } } as never, del), { dosage: "2 mg" }));
-    check("fl68 O1 ii-2 ... an empty map to write deletes it too (the rules allow no null)",
-      eq(stampKeyWrites({ timesAdded: {} }, nul, del), { timesAdded: DEL, timesRemoved: DEL }));
+    check("fl70 #8 ... an empty map to write: nothing written either",
+      eq(stampKeyWrites({ timesAdded: {} }, nul, del), {}));
+    // Review fl69 L-2 (list 70 #7): the stamps of the times taken off are deleted key by key on a stored null
+    check("fl70 #7 a stored null: the taken-off times' timesAdded keys are deleted key by key, beside an add; odd keys skipped",
+      eq(stampKeyWrites({ timesAdded: { "1200": { at: at(9) } } }, nul, del, new Date(), ["0800", "08.00"]),
+        { "timesAdded.1200": { at: at(9) }, "timesAdded.0800": DEL }));
+    check("fl70 #7 ... on a stored map the deletes come from the copy as before (dropped adds nothing)",
+      eq(stampKeyWrites({ timesAdded: { "1200": { at: at(9) } } }, { id: "m", timesAdded: { "1200": { at: at(9) } } } as never, del, new Date(), ["0800"]), {}));
+    check("fl70 #7 timesTaken: the opened copy's times not on the saved one",
+      eq(timesTaken({ id: "m", scheduledTimes: [at(8), at(20)] } as never, { id: "m", scheduledTimes: [at(20), at(12)] } as never), [timeKey(at(8))]));
   }
   check("fl67 #6 no stored map: keys set one by one", eq(stampKeyWrites({ timesAdded: { "1200": { at: at(9) } } }, { id: "m" } as never, del), { "timesAdded.1200": { at: at(9) } }));
   check("fl67 #6 a key that isn't HHmm digits is never written as a path",

@@ -9,7 +9,7 @@ import { deleteField, doc, getDoc, setDoc, updateDoc } from "firebase/firestore"
 import { firebase } from "./firebase";
 import { feedingLogId, mealServedOn, repeatSummary, toDate, type MealRepeat } from "./today";
 import {
-  ChangedElsewhere, FREQUENCIES, dayKey, frequencyOf, feedingChanges, instantIn, listZone, mealMoves, mealsOnClock, medicationChanges, newId, stampKeyWrites, newMedication, timeAt, timeInput, timesPerDay, frequencyForTimes,
+  ChangedElsewhere, FREQUENCIES, dayKey, frequencyOf, feedingChanges, instantIn, listZone, mealMoves, mealsOnClock, medicationChanges, newId, stampKeyWrites, newMedication, timesTaken, timeAt, timeInput, timesPerDay, frequencyForTimes,
   type FeedingInfo, type Meal, type Medication, type Schedule,
 } from "./care";
 
@@ -272,7 +272,9 @@ export function MedicationEditor({ petId, med, onDone, tz }: { petId: string; me
         const changes = medicationChanges(opened, { ...mine, id: opened.id }, current, deleteField, new Date(), zone);
         if ("scheduledTimes" in changes) changes.timesZoneRead = zone;
         // The stamps key by key: a stale cached copy can't drop another phone's (list 67 #6)
-        if (Object.keys(changes).length) await updateDoc(ref!, stampKeyWrites(changes, current, deleteField));
+        // and the stamps of the times taken off key by key too where the copy's field isn't a map (list 70 #7)
+        const dropped = "scheduledTimes" in changes ? timesTaken(opened, { ...mine, id: opened.id }, zone) : [];
+        if (Object.keys(changes).length) await updateDoc(ref!, stampKeyWrites(changes, current, deleteField, new Date(), dropped));
         onDone(stop ? `${mine.medicationName} stopped.` : `${mine.medicationName} saved.`);
       }
     } catch (e) {
