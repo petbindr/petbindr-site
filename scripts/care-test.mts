@@ -514,8 +514,13 @@ check("already moved there elsewhere: no move", Object.keys(mealMoves(base, [mov
     check("fl67 O5 ii-1 ... timesAdded stamps on times not saved are deleted whatever their age",
       stampKeyWrites({ timesAdded: {} }, { id: "m", scheduledTimes: [], timesAdded: { "0800": { at: new Date(2026, 11, 1) } } } as never, del, wed(10, 30))["timesAdded.0800"] === DEL);
   }
-  check("fl67 #6 a stored map that isn't a map (null) is replaced whole, as before",
-    eq(stampKeyWrites({ timesAdded: { "1200": { at: at(9) } } }, { id: "m", timesAdded: null } as never, del), { timesAdded: { "1200": { at: at(9) } } }));
+  // Review fl68 L-2 (list 69 #8): written whole, a stale copy's null dropped the stamps another phone had since
+  // written as a map; a key write replaces a stored null just the same (emulator: web-stamps-rules-test)
+  check("fl69 #8 a stored null with stamps to add: written key by key, not whole",
+    eq(stampKeyWrites({ timesAdded: { "1200": { at: at(9) } } }, { id: "m", timesAdded: null } as never, del), { "timesAdded.1200": { at: at(9) } }));
+  check("fl69 #8 ... a removal note too, beside a dose change; a key that isn't HHmm is no add (deleted)",
+    eq(stampKeyWrites({ dosage: "2 mg", timesRemoved: { "0800": { at: at(9) } }, timesAdded: { "8:00": { at: at(9) } } },
+      { id: "m", timesAdded: null, timesRemoved: "x" } as never, del), { dosage: "2 mg", "timesRemoved.0800": { at: at(9) }, timesAdded: DEL }));
   // Review fl67 ii-2: a save that adds no stamp left a stored null in place, and the rules refused the save
   {
     const nul = { id: "m", scheduledTimes: [], timesAdded: null, timesRemoved: null } as never;

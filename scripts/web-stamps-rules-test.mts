@@ -19,7 +19,7 @@ import { medicationChanges, stampKeyWrites, type Medication } from "../app/app/c
 const fns = process.argv[2];
 const require = createRequire(fns + "/index.js");
 const { initializeApp: adminInit } = require("firebase-admin/app");
-const { getFirestore: adminDb } = require("firebase-admin/firestore");
+const { getFirestore: adminDb, FieldValue: AdminFieldValue } = require("firebase-admin/firestore");
 
 process.env.FIRESTORE_EMULATOR_HOST ||= "127.0.0.1:8080";
 const PROJECT = "demo-petbindr";
@@ -192,6 +192,43 @@ check("... merged into the stored maps", keys(m2.timesAdded) === "0900,1400" && 
   && keys(m2.timesRemoved) === "0800,2000" && wellFormed(m2.timesAdded) && wellFormed(m2.timesRemoved));
 await denied("key by key: a 201st removal note is refused (the rules read the map as merged)",
   updateDoc(ref2, { timesRemoved: many(200) }).then(() => updateDoc(ref2, { "timesRemoved.9999": { at: T(at(12)) } })));
+
+// ---------- Part 4 (list 69): a stamp map stored as null (a hand edit) ----------
+// #7, review fl68 L-1: the dose photo's write (PendingPhotoUploads.setIfUnchanged) set only photoPath, which the
+// rules refuse while a map is null; it now deletes the null field with it (LateRule.stampFieldsToDelete)
+{
+  const ref5 = doc(db, "pets/rex/medicationSchedules/m5");
+  await admin.doc("pets/rex/medicationSchedules/m5").set({ id: "m5", ...whole, timesAdded: null, timesRemoved: null });
+  await denied("#7 old photo write (photoPath alone) while timesAdded is null: refused", updateDoc(ref5, { photoPath: "pets/rex/medicationSchedules/m5/a.jpg" }));
+  await updateDoc(ref5, { photoPath: "pets/rex/medicationSchedules/m5/a.jpg", timesAdded: deleteField(), timesRemoved: deleteField() })
+    .then(() => check("#7 photo write deleting the null maps: allowed", true), () => check("#7 photo write deleting the null maps: allowed", false));
+  const m5 = (await admin.doc("pets/rex/medicationSchedules/m5").get()).data();
+  check("... the photo is set and both fields are gone", m5.photoPath === "pets/rex/medicationSchedules/m5/a.jpg" && !("timesAdded" in m5) && !("timesRemoved" in m5));
+}
+// #8, review fl68 L-2: a copy read while timesAdded was null, then another phone writes a map there; the save from
+// the old copy wrote the field whole and dropped that phone's stamp. Its stamps now go key by key, and a key
+// write turns a stored null into a map (so the app and the site need no whole write when they add a stamp)
+{
+  const ref6 = doc(db, "pets/rex/medicationSchedules/m6");
+  await admin.doc("pets/rex/medicationSchedules/m6").set({ id: "m6", ...whole, timesAdded: null });
+  const stale = { id: "m6", ...(await getDoc(ref6)).data() } as Medication;
+  await admin.doc("pets/rex/medicationSchedules/m6").update({ timesAdded: { "0800": { at: at(12, 45), from: at(7) } } });
+  const changes = medicationChanges(stale, { ...stale, scheduledTimes: [clock(8), clock(14), clock(20)] }, stale, deleteField, at(12, 50));
+  const writes = stampKeyWrites(changes, stale, deleteField);
+  check("#8 site, stale null copy adding 2 PM: written key by key", "timesAdded.1400" in writes && !("timesAdded" in writes));
+  await updateDoc(ref6, writes).then(() => check("#8 ... allowed", true), () => check("#8 ... allowed", false));
+  const m6 = (await getDoc(ref6)).data() as Stored;
+  check("#8 ... the other phone's 8:00 stamp stays beside the new 2 PM one", keys(m6.timesAdded) === "0800,1400" && isAt(m6.timesAdded!["0800"].from, at(7)) && wellFormed(m6.timesAdded));
+  // The app's shape on a null still there: a key write is allowed and leaves a map
+  await admin.doc("pets/rex/medicationSchedules/m6").update({ timesAdded: null });
+  await updateDoc(ref6, { scheduledTimes: [T(clock(8)), T(clock(14))], timesZoneRead: zone, "timesAdded.1400": { at: T(at(12, 55)) } })
+    .then(() => check("#8 app shape: a key write on a stored null is allowed", true), () => check("#8 app shape: a key write on a stored null is allowed", false));
+  check("... and stores a map of that key", keys(((await getDoc(ref6)).data() as Stored).timesAdded) === "1400");
+  // Nothing to add: a key delete leaves the null (so that case still deletes the field whole)
+  await admin.doc("pets/rex/medicationSchedules/m6").update({ timesAdded: null });
+  await admin.doc("pets/rex/medicationSchedules/m6").update({ "timesAdded.1400": AdminFieldValue.delete() });
+  check("... a key delete leaves a null in place (why a save adding nothing deletes the field)", ((await admin.doc("pets/rex/medicationSchedules/m6").get()).data()).timesAdded === null);
+}
 
 // The rules on the two maps: a map of at most 200 entries, or absent
 await denied("timesRemoved a list: refused", updateDoc(ref2, { timesRemoved: [{ at: T(at(12)) }] }));

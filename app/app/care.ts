@@ -504,19 +504,25 @@ export function stampKeyWrites(changes: Record<string, unknown>, current: Medica
     const target = changes[name];
     const isMap = (v: unknown) => !!v && typeof v === "object" && !Array.isArray(v) && !(v instanceof Date) && !("toDate" in (v as object));
     const raw = current?.[name];
-    // A stored value that isn't a map (null, from a hand edit) is replaced whole by any save, or deleted
-    // when nothing is left: the rules refuse every save that leaves it, and a save that adds no stamp
-    // wrote no key for it (review fl67 ii-2, as the app's LateRule.fieldWrite)
+    // Keys as the writers make them ("0800"): any other can't be a field path segment safely
+    const key = /^\d{4}$/;
+    // A stored value that isn't a map (null, from a hand edit) is replaced by any save: the rules
+    // refuse every save that leaves it (review fl67 ii-2, as the app's LateRule.fieldWrite). Stamps
+    // to add go key by key: a key write turns a stored null into a map of that key, and keeps a map
+    // another phone wrote since this copy was read (offline, the cache's). Written whole, those
+    // stamps were dropped (review fl68 L-2, list 69 #8). With none to add it is deleted (a key delete
+    // leaves a null); the copy is the server's here unless offline.
     if (raw !== undefined && !isMap(raw)) {
       for (const k of Object.keys(out)) if (k.startsWith(name + ".")) delete out[k];
-      out[name] = isMap(target) && Object.keys(target as object).length ? target : deleteField();
+      delete out[name];
+      const adds = isMap(target) ? Object.entries(target as Record<string, unknown>).filter(([k]) => key.test(k)) : [];
+      if (adds.length) for (const [k, v] of adds) out[`${name}.${k}`] = v;
+      else out[name] = deleteField();
       continue;
     }
     if (!isMap(target)) continue;
     const stored: Record<string, unknown> = isMap(raw) ? raw as Record<string, unknown> : {};
     delete out[name];
-    // Keys as the writers make them ("0800"): any other can't be a field path segment safely
-    const key = /^\d{4}$/;
     for (const [k, v] of Object.entries(target as Record<string, unknown>)) if (key.test(k) && !same(v, stored[k])) out[`${name}.${k}`] = v;
     // A removal note dropped only for its age is left, not deleted (list 67 O5, review ii-1): a stale
     // copy's old note may since have been written anew by another phone (8:00 put back and taken off
