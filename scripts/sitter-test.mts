@@ -578,6 +578,12 @@ check("tel: a month and day before a number: Dec 25 859 555 1234 (list 70)".repl
 check("tel: two digits after a country's name stay a country code: UK 44 20 7946 0958 (list 70)".replace(/"/g, "\""), telHref("UK 44 20 7946 0958") === "tel:442079460958");
 check("tel: a bracketed age before a spaced 7-digit number: Sam (12) 555 1234 (list 70)".replace(/"/g, "\""), telHref("Sam (12) 555 1234") === "tel:5551234");
 check("tel: the listed forms still dial the number: Lot 250 350 Farm Rd 859-555-1234 (list 70)".replace(/"/g, "\""), telHref("Lot 250 350 Farm Rd 859-555-1234") === "tel:8595551234");
+check("tel: fl66 ii-3 an international number then two lone digits: they're a note: +44 20 7946 0958 1 2 (list 70 O3)", telHref("+44 20 7946 0958 1 2") === "tel:+442079460958");
+check("tel: ... a lone digit after a short last group: +62 21 1234 567 8 (list 70 O3)", telHref("+62 21 1234 567 8") === "tel:+622112345678");
+check("tel: ... more lone digits: +62 21 1234 567 8 9 (list 70 O3)", telHref("+62 21 1234 567 8 9") === "tel:+622112345678");
+check("tel: fl66 ii-7 a spaced vanity number dials whole (was 1859555): 1 859 555 PETS (list 70 O3)", telHref("1 859 555 PETS") === "tel:18595557387");
+check("tel: ... with brackets: 1 (859) 555 PETS (list 70 O3)", telHref("1 (859) 555 PETS") === "tel:18595557387");
+check("tel: ... with a word after it: 1 859 555 PETS now (list 70 O3)", telHref("1 859 555 PETS now") === "tel:18595557387");
 { // label chains with the list 69 forms stay quick (the app's check: under 20 ms)
   let worst = 0;
   for (const unit of ["1 . ) ", "1 ] ", "Call 911 Main St ", "(800) GO-PETS-", "Code 1234 ", "Kids 2/3 ", "12-25-26 ", "Dec 25 "]) for (let n = 10; n <= 60; n += 10) {
