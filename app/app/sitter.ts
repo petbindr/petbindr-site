@@ -752,6 +752,10 @@ function joinedLabelsEnd(chars: string[], sep: number): number | null {
   return end;
 }
 
+/** Whether `s` is a short code dialed alone: an N11 code (911, 211...), 112, 999 or 000 (list 71). As the app's PhoneDial */
+function isShortCode(s: string): boolean {
+  return s.length === 3 && ((s[0] >= "2" && s[1] === "1" && s[2] === "1") || ["112", "999", "000"].includes(s));
+}
 /** The short code typed whole at the first group from `start` (after spaces on the same line): an N11 code
  *  (911, 211...), 112, 999 or 000, with no digit, or a dash or "." and a digit, after it ("911", "911/555-1234",
  *  "911 9"); else null. What may be dialed after joined labels (list 67). As the app's PhoneDial */
@@ -942,6 +946,7 @@ function scan(chars: string[], start: number, st: Scan): [string, number, boolea
   let opened = false; // a "(" or "[" before or inside the number's digits
   let groupStart = 0; // out's length at the last space: the digits after it are one group
   let firstDigit = start; // where the number's digits began
+  let priced = false; // a price with no digit before it came before the number's digits ("Paid $9 11 555")
   let i = start;
   while (i < chars.length) {
     const ch = chars[i];
@@ -966,7 +971,7 @@ function scan(chars: string[], start: number, st: Scan): [string, number, boolea
         // only its own digits: "911 45$" is 911 and a price
         const [from, n] = priceStart(chars, i);
         if (n < out.length) return [out.slice(0, out.length - n), from, false];
-        out = ""; hasDigit = false; groupStart = 0; opened = false; i++; continue;
+        out = ""; hasDigit = false; groupStart = 0; opened = false; priced = noDigitBefore(chars, from); i++; continue;
       }
       let j = i + 1;
       // a space after the sign ("$ 45 859-555-1234" dialed 458595551234), unless it is the sign of the digits before it
@@ -975,7 +980,7 @@ function scan(chars: string[], start: number, st: Scan): [string, number, boolea
         while (j < chars.length && isSpace(chars[j]) && !isLineBreak(chars[j])) j++;
       }
       while (isDigit(chars[j]) || ((chars[j] === "." || chars[j] === ",") && isDigit(chars[j + 1]))) j++;
-      out = ""; groupStart = 0; opened = false; i = j; continue;
+      out = ""; groupStart = 0; opened = false; priced = noDigitBefore(chars, i) && isDigit(chars[j - 1]); i = j; continue;
     }
     if (isLetter(ch)) {
       let j = i;
@@ -1410,6 +1415,47 @@ function scan(chars: string[], start: number, st: Scan): [string, number, boolea
   }
   if (i >= chars.length) st.ranOff = true;
   if (!hasDigit) return nothing;
+  // A note's own digits with no number of theirs after them (list 71, review fl70 #7): a code's or a room's number
+  // after its word ("Room 205", "Gate 1234", "Room 205, call 555-1234" dialed 205, 1234, 205), a month's year ("Jun
+  // 2026" dialed 2026) and a short number after a price ("Paid $9 11 555" dialed 11555). The whole number after it is
+  // dialed, or a short code typed whole that no code's word labels ("Room 205, call 911"); else no link. Only with no
+  // digit before it in the text (after a short label an empty read let the label be dialed). As the app's PhoneDial.swift
+  if (!hasLetters && !out.startsWith("+") && digitCount(out) < 7) {
+    let end = firstDigit + out.length;
+    // (not a date's or a range's first part: "Gate code 12/25/2026 - 350" dialed 202635012 in a draft)
+    const typedAsOne = chars.slice(firstDigit, end).every((c) => isDigit(c)) && !isDigit(chars[end])
+      && !(("/." + DASHES).includes(chars[end] ?? "x") && isDigit(chars[end + 1]));
+    const code = typedAsOne && noDigitBefore(chars, firstDigit) && codeWordBefore(chars, firstDigit);
+    const isYear = (y: string): boolean => y.length === 4 && (y.startsWith("19") || y.startsWith("20"));
+    const year = typedAsOne && isYear(out)
+      && monthYearBefore(chars, firstDigit) && (noDigitBefore(chars, firstDigit) || !monthBefore(chars, firstDigit));
+    // (a month's day and its year read as one, "Dec 12 2026, 123 4567" dialed 122026 once the year alone read empty)
+    let y = firstDigit;
+    while (isDigit(chars[y])) y++;
+    let ys = y;
+    while (ys < chars.length && isSpace(chars[ys]) && !isLineBreak(chars[ys])) ys++;
+    const day = y - firstDigit;
+    const dayYear = (day === 1 || day === 2) && ys > y && out.length === day + 4 && isYear(out.slice(day))
+      && chars.slice(ys, ys + 4).join("") === out.slice(day) && !isDigit(chars[ys + 4])
+      && monthBefore(chars, firstDigit) && noDigitBefore(chars, firstDigit);
+    if (dayYear) end = ys + 4;
+    if (code || year || dayYear) {
+      // (not through another code's word: "Gate code 1234 Gate code 1234 911")
+      let d = end;
+      while (d < chars.length && !isDigit(chars[d])) d++;
+      if (d < chars.length && codeWordBefore(chars, d)) return nothing;
+      const rest = digitsFrom(chars, end, st);
+      if (digitCount(rest) >= 7) return [rest, chars.length, false];
+      // (a short code typed whole, not a floor's or a room's: "Room 205, 9 11", "Lot 12345 floor 911")
+      if (isShortCode(rest) && shortCodeAt(chars, d) === rest && !roomWordBefore(chars, d)) return [rest, chars.length, false];
+      return nothing;
+    }
+    // (a whole number after it is still dialed: "Paid $24/7, +44 20 7946 0958")
+    if (priced && !isShortCode(out) && !(("/." + DASHES).includes(chars[i] ?? "x") && isDigit(chars[i + 1]))) {
+      const rest = digitsFrom(chars, i, st);
+      return digitCount(rest) >= 7 ? [rest, chars.length, false] : nothing;
+    }
+  }
   // a toll-free vanity number comes to ten digits (eleven with the 1): "800-PETS-4-U" is one
   // short, and which digit is missing can't be known (review fl60 #19)
   if (hasLetters) {
