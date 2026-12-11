@@ -1,7 +1,7 @@
 // The sitter link's "Give it now" card (app/s/doseCard.ts; Fresh list 67 #4-#5): shown and red by the
 // late moment the server sends (its port of the app's LateRule), never by the dose time alone.
 // Also reads the cases the app and the server run (PetBindr tests/late-rule-cases.json): what each
-// expects the server to send, drawn here. Run: node scripts/sitter-dose-card-test.mts
+// expects the server to send, drawn here and held to the card written out below for it. Run: node scripts/sitter-dose-card-test.mts
 import { existsSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -44,7 +44,7 @@ check("... at 12:30 (90 minutes ahead): none", !earlyDose(ahead, doseCard(ahead,
 const notLate = { due: iso("20:00"), lateAt: null, lateSince: iso("20:00") };
 check("a time added after it passed, 10 hours ahead: the early warning", earlyDose(notLate, doseCard(notLate, false, t("10:00")), t("10:00")));
 
-// The shared cases: what the server is to send for each dose, drawn as the app draws its card
+// The shared cases: what the server is to send for each dose, and the card drawn from it
 const here = dirname(fileURLToPath(import.meta.url));
 const file = [process.env.LATE_RULE_CASES, join(process.cwd(), "tests/late-rule-cases.json"),
   join(here, "../../PetBindr/tests/late-rule-cases.json"), join(here, "../../../../PetBindr/tests/late-rule-cases.json")]
@@ -62,16 +62,58 @@ if (!file) {
     const shown = Date.UTC(+p.year, +p.month - 1, +p.day, +p.hour, +p.minute);
     return guess - (shown - guess);
   };
+  // What the card shows for each dose of each case at the case's `now`, written out by hand (Fresh list 68
+  // #3, review fl67 i-5: worked out with doseCard's own formula it couldn't catch a drift). "-": no card;
+  // "card HH:mm": shown, not red; "red HH:mm": Overdue; the time is the one the card names. A new
+  // shared case needs its line here.
+  const shows: Record<string, Record<string, string>> = {
+    "no stamps, nothing stored about when it was added: late at its time": { "0800": "red 08:00", "2000": "-" },
+    "medication added at 10 AM: 8:00 not late that day, 8 PM late at its time": { "0800": "-", "2000": "-" },
+    "medication added last night: late today": { "0800": "red 08:00" },
+    "a 1 PM time added at 2 PM: not late that day; the other time is (review fl66 O3b-1)": { "0800": "red 08:00", "1300": "-" },
+    "a time added at 7 AM for 8 AM: late at 8": { "0800": "red 08:00" },
+    "a time added last night after its time: late today at its time": { "0800": "red 08:00" },
+    "a stamp 10 minutes ahead of this clock says nothing: late": { "0800": "red 08:00" },
+    "a stamp a minute ahead (another phone's clock) counts: not late": { "0800": "-" },
+    "a bare stamp (list 59's shape) is no stamp: late": { "0800": "red 08:00" },
+    "8:00 missed, moved at 10:00 to 2 PM: late from 8:00 (fl59 #20)": { "1400": "red 08:00" },
+    "... with a 60-minute missed window: late 60 minutes after 8:00": { "1400": "red 08:00" },
+    "8:00 missed, moved at 10:00 to 8:30: late from 8:00": { "0830": "red 08:00" },
+    "a missed window shorter than the standard 30 minutes: late at its time": { "0800": "red 08:00" },
+    "a 4-hour missed window: late 4 hours after its time": { "0800": "card 08:00" },
+    "8 PM moved in advance at 10 AM to 9 AM: excused until 8 PM, late from then (fl60 #24)": { "0900": "-" },
+    "8 PM moved in advance at 10 AM to 9 PM: late at 9 PM": { "2100": "-" },
+    "8:00 given, then moved at 10:00 to 9 PM: judged at 9 PM, not a miss (fl60 #1)": { "2100": "-" },
+    "8:00 given, then moved at 10:00 to 9:00: not late that day": { "0900": "-" },
+    "review fl66 O3b-1: 2 PM missed, handed to 8 PM and put back at 2:55: 2 PM not late, 8 PM late from 2 PM": { "1400": "-", "2000": "red 14:00" },
+    "turned back on at 10 PM: every time excused that day": { "0800": "-", "2000": "-" },
+    "fl61 #7: 7:00 missed, moved at 8:30 to 9:00, given at 9:00, moved at 10:00 to 3 PM: judged at 3 PM": { "1500": "-" },
+    "... not given at 9:00: late from 7:00": { "1500": "red 07:00" },
+    "... yesterday's log at 9:00 doesn't count": { "1500": "red 07:00" },
+    "fl63 O5 #1: 1:00 given and moved to 2:00, 2:00 removed, 4:00 moved to 4:30 and on to 8:30: the 1:00 log is no row's, 8:30 late from 4:00": { "0830": "red 04:00" },
+    "... given at 4:30 (a time it had in between): handled, judged at 8:30": { "0830": "-" },
+    "another zone: keys and days on the pet's clock (Tokyo)": { "0800": "red 08:00", "1300": "-" },
+    "medication added at 9, its 8:00 moved at 10 to 8:30: the old time was never owed, not late": { "0830": "-" },
+    "fl61 #8: 8:00 moved at 10:00 to 9 PM, 8:45 listed, a log at 8:30 is 8:45's: 9 PM late from 8:00": { "0845": "red 08:45", "2100": "red 08:00" },
+    "... a log at 8:05 is 8:00's: 9 PM judged at 9 PM": { "0845": "red 08:45", "2100": "-" },
+    "a move stamped by a phone running hours fast still names the missed old time (fl60 #13)": { "1400": "red 08:00" },
+    "a move stamped tomorrow (a clock a day ahead) says nothing: late at its time": { "0800": "red 08:00" },
+    "fl63 i-3 (list 67 #7): 9:00 put on yesterday after its time, moved ahead at 7:30 to 10:00 (no old time); 7:00 missed and removed at 9:30: 10:00 takes the miss and keeps its own old key (0900), so given at 9:00 the miss is handled": { "0830": "red 08:30", "1000": "card 10:00" },
+    "fl63 i-3 (list 67 #7) ... not given: 10:00 is late from 7:00": { "0830": "red 08:30", "1000": "red 07:00" },
+  };
+  const wall = (ms: number, tz: string) => new Intl.DateTimeFormat("en-US", { timeZone: tz, hourCycle: "h23", hour: "2-digit", minute: "2-digit" }).format(ms);
   for (const c of cases) {
     const tz = c.zone || zone, now = at(c.now, tz);
-    const good = Object.entries(c.expect).every(([key, want]) => {
+    const got = Object.fromEntries(Object.entries(c.expect).map(([key, want]) => {
       const due = new Date(at(`${c.now.slice(0, 10)} ${key.slice(0, 2)}:${key.slice(2)}`, tz)).toISOString();
+      // The payload the server is to send for this dose (its own test holds it to the case)
       const card = doseCard({ due, lateAt: want ? new Date(at(want.late, tz)).toISOString() : null, lateSince: new Date(at(want ? want.since : c.now, tz)).toISOString() }, false, now);
-      if (!want) return !card.giveNow && !card.overdue;
-      const late = at(want.late, tz), since = at(want.since, tz);
-      return card.since === since && card.giveNow === (since - 30 * 60_000 <= now) && card.overdue === (card.giveNow && late < now - 5 * 60_000);
-    });
-    check(`shared case: ${c.name}`, good);
+      return [key, card.giveNow ? `${card.overdue ? "red" : "card"} ${wall(card.since, tz)}` : card.overdue ? "red without a card" : "-"];
+    }));
+    const sorted = (o: Record<string, string>) => JSON.stringify(Object.keys(o).sort().map((k) => [k, o[k]]));
+    const want = shows[c.name];
+    check(`shared case: ${c.name}`, !!want && sorted(got) === sorted(want));
+    if (!want || sorted(got) !== sorted(want)) console.log("      got", sorted(got), want ? `want ${sorted(want)}` : "(no line in `shows` for this case)");
   }
   check("shared cases read", cases.length >= 25);
 }
