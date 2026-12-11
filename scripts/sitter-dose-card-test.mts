@@ -101,6 +101,7 @@ if (!file) {
     "fl63 i-3 (list 67 #7): 9:00 put on yesterday after its time, moved ahead at 7:30 to 10:00 (no old time); 7:00 missed and removed at 9:30: 10:00 takes the miss and keeps its own old key (0900), so given at 9:00 the miss is handled": { "0830": "red 08:30", "1000": "card 10:00" },
     "fl63 i-3 (list 67 #7) ... not given: 10:00 is late from 7:00": { "0830": "red 08:30", "1000": "red 07:00" },
     "fl67 i-4: a time stamp whose `at` is stored as a string (a hand edit) is no stamp for any reader: 8:00, stamped 10 AM, is late at its time": { "0800": "red 08:00", "2000": "-" },
+    "fl63 i-5: a removal note's malformed old key (\"0960\", not HHmm) stops the chain as no key does. 7:00 missed, moved to 9:00; another dose given at 10:00, moved at 10:30 to 11:00 and taken off at 10:45; 9:00 moved at 11:00 to 3 PM: 0960 (it rolled over to 10:00) is no time 3 PM had, so the 10:00 log is the other dose's and 3 PM is late from 7:00": { "1500": "red 07:00" },
   };
   const wall = (ms: number, tz: string) => new Intl.DateTimeFormat("en-US", { timeZone: tz, hourCycle: "h23", hour: "2-digit", minute: "2-digit" }).format(ms);
   for (const c of cases) {
