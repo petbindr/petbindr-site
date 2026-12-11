@@ -106,7 +106,7 @@ check("tel: short and three-word vanity numbers", telHref("555-HOME") === "tel:5
 // review fl59 #15 (fl60 item 2): ambiguous text is not dialed; a certain reading still is
 check("tel: a vanity number after a bracket or spaces dials", telHref("(800) PET-CARE") === "tel:8007382273" && telHref("800 PET CARE") === "tel:8007382273"
   && telHref("1 (800) PET-HELP") === "tel:18007384357" && telHref("(800) PET-CARE x5") === "tel:8007382273");
-check("tel: letters that don't make a full number dial nothing", telHref("(800) PET-CAREE") === "tel:" && telHref("(800) PET") === "tel:");
+check("tel: letters that don't make a full number dial nothing", telHref("(800) PETCARE5") === "tel:" && telHref("(800) PET") === "tel:");
 check("tel: an extension or #12 before any number dials nothing", telHref("x555-1234") === "tel:" && telHref("Dr. X 555-1234") === "tel:"
   && telHref("#12") === "tel:" && telHref("x-12") === "tel:");
 check("tel: other words before the number are still skipped", telHref("Dr. Smith 555-1234") === "tel:5551234" && telHref("555-1234 #2") === "tel:5551234"
@@ -273,7 +273,8 @@ check("tel: an over-long toll-free vanity number dials its first 7 letters (\"87
 check("tel: ... with the 1", telHref("1-877-GO-KENNEL") === "tel:18774653663");
 check("tel: ... \"1-800-MATTRESS\"", telHref("1-800-MATTRESS") === "tel:18006288737");
 check("tel: ... a digit after the letters: no link", telHref("877-GO-KENNEL5") === "tel:");
-check("tel: ... after a space the letters must still make exactly 7", telHref("(877) GO-KENNEL") === "tel:");
+check("tel: ... after a space, words joined by a dash run past 7 too (no link before list 69)", telHref("(877) GO-KENNEL") === "tel:8774653663");
+check("tel: ... words joined by spaces must still make exactly 7: they may be a note", telHref("(877) GO KENNEL") === "tel:");
 
 check("tel: fl65 ii-7 a 1-2 digit group after \"(1)\" is a label too (\"(1) 12, 555-1234\" dialed 112)", telHref("(1) 12, 555-1234") === "tel:5551234");
 check("tel: ... with no space", telHref("(1)12, 555-1234") === "tel:5551234");
@@ -528,5 +529,35 @@ check("tel: ... a label in those digits is a label, as in ASCII (list 68)", telH
 check("tel: iii-8: a lone digit after a group of three is the number's last (dialed +62211234567) (list 68)", telHref("+62 21 1234 567 8") === "tel:+622112345678");
 check("tel: ... after a group of four it is still a note (list 68)", telHref("+62 21 123 4567 8") === "tel:+62211234567");
 check("tel: ... nor past 15 digits (list 68)", telHref("+44 0958 859-555-1234 911 9") === "tel:+4409588595551234911");
+check("tel: L-3: an emergency code after a word that dials is the code, a street's name after it (no link) (list 69)", telHref("Call 911 Animal Court") === "tel:911");
+check("tel: ... \"Dial 911 Then Drive\" (no link) (list 69)", telHref("Dial 911 Then Drive") === "tel:911");
+check("tel: ... \"Dial: 112 Oak Ave\" (no link) (list 69)", telHref("Dial: 112 Oak Ave") === "tel:112");
+check("tel: ... a street after a word that doesn't dial stays a street (list 69)", telHref("Vet 911 Main St") === "tel:");
+check("tel: ... whatever follows the street (list 69)", telHref("Call 911 Elm Way, 859-555-1234") === "tel:911");
+check("tel: ... \"Phone 911 Pike Rd\" (no link) (list 69)", telHref("Phone 911 Pike Rd") === "tel:911");
+check("tel: ... without one, \"911 Court St\" stays a street (list 69)", telHref("911 Court St") === "tel:");
+check("tel: ... \"911 Elm Way, 859-555-1234\" never dials 911 (list 69)", telHref("911 Elm Way, 859-555-1234") === "tel:8595551234");
+check("tel: ... only a code typed whole: \"Call 205 Animal Court\" (list 69)", telHref("Call 205 Animal Court") === "tel:");
+check("tel: ... nor \"Call 9 11 Animal Court\" (list 69)", telHref("Call 9 11 Animal Court") === "tel:");
+check("tel: fl63 iii: a list label with a space before its \")\" is a label (\"1 ) 12\" dialed 112) (list 69)", telHref("1 ) 12") === "tel:");
+check("tel: ... \"1 . 12\" (dialed 112) (list 69)", telHref("1 . 12") === "tel:");
+check("tel: ... \"1] 12\" (dialed 112) (list 69)", telHref("1] 12") === "tel:");
+check("tel: ... \"1 ] 12\" (dialed 112) (list 69)", telHref("1 ] 12") === "tel:");
+check("tel: ... \"1 . ) 12\" (dialed 112) (list 69)", telHref("1 . ) 12") === "tel:");
+check("tel: ... \"1 . ) 9 11\" (dialed 1911) (list 69)", telHref("1 . ) 9 11") === "tel:");
+check("tel: ... \"1 ) 12, 555-1234\" (dialed 112) (list 69)", telHref("1 ) 12, 555-1234") === "tel:5551234");
+check("tel: ... before a whole number (dialed 18595551234) (list 69)", telHref("1 ) 859-555-1234") === "tel:8595551234");
+check("tel: fl64 ii-5: a toll-free number's letters past the seventh after a bracket aren't dialed, as after a dash (no link) (list 69)", telHref("(888) GO-PETS-NOW") === "tel:8884673876");
+check("tel: ... with the 1 (no link) (list 69)", telHref("1 (888) GO-PETS-NOW") === "tel:18884673876");
+check("tel: ... \"(800) PET-CAREE\" dials as \"800-PET-CAREE\" (no link) (list 69)", telHref("(800) PET-CAREE") === "tel:8007382273");
+check("tel: ... only a word joined by a dash or dot runs past: \"(800) PET CAREE\" no link (list 69)", telHref("(800) PET CAREE") === "tel:");
+check("tel: ... not words after a space: \"800 Gate code\" no link (list 69)", telHref("800 Gate code") === "tel:");
+{ // label chains with the list 69 forms stay quick (the app's check: under 20 ms)
+  let worst = 0;
+  for (const unit of ["1 . ) ", "1 ] ", "Call 911 Main St ", "(800) GO-PETS-"]) for (let n = 10; n <= 60; n += 10) {
+    const t = performance.now(); telHref(unit.repeat(n) + "911"); worst = Math.max(worst, performance.now() - t);
+  }
+  check(`tel: list 69 label chains read in under 20 ms (slowest ${worst.toFixed(1)} ms)`, worst < 20);
+}
 console.log(`\n${ok} ok, ${bad} wrong`);
 process.exit(bad ? 1 : 0);

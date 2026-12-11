@@ -228,12 +228,34 @@ function vanityDigits(out: string): number {
 const TOLL_FREE = ["800", "833", "844", "855", "866", "877", "888"].flatMap((p) => [p, "1" + p]);
 /** Where the 7 vanity letters (or `want`) starting at `start` end: words joined by spaces, "-" or ".",
  *  ASCII letters only, stopping at an extension word and at the word that completes the number
- *  ("(800) PET-CARE or 555-1234"). null when the words don't make exactly that many. */
-function vanityEnd(chars: string[], start: number, want = 7): number | null {
+ *  ("(800) PET-CARE or 555-1234"). null when the words don't make exactly that many; with `overrun`, the end of
+ *  the word that holds the last letter wanted when it goes on past it after a "-" or "." ("GO-PETS-NOW", not
+ *  "Gate code"; list 69). */
+/** Whether the list label's ")", "]" or ". " at `at` comes after its digits: right after them, after "1." for ")"
+ *  ("1.) 12", "1 . ) 12"), or after spaces on the same line ("1 ) 12", "1 . 12" and "1] 12" dialed 112; list 69, review fl63 iii).
+ *  As the app's PhoneDial */
+function labelMarkAfterDigits(chars: string[], at: number): boolean {
+  if (chars[at] === ".") { // "1 . ) 9 11": the ")" is the mark (the "." took "9 11" for a code)
+    let n = at + 1;
+    while (n < chars.length && isSpace(chars[n]) && !isLineBreak(chars[n])) n++;
+    if (chars[n] === ")") return false;
+  }
+  let b = at - 1;
+  while (b >= 0 && isSpace(chars[b]) && !isLineBreak(chars[b])) b--;
+  if (b < 0) return false;
+  if (isDigit(chars[b])) return true;
+  if (chars[at] !== ")" || chars[b] !== ".") return false;
+  b--;
+  while (b >= 0 && isSpace(chars[b]) && !isLineBreak(chars[b])) b--;
+  return b >= 0 && isDigit(chars[b]);
+}
+function vanityEnd(chars: string[], start: number, want = 7, overrun = false): number | null {
   let j = start;
   let letters = 0;
   let end = start;
+  let joinedWord = false; // the last word came after a "-" or ".", not a space
   while (j < chars.length && letters < want) {
+    joinedWord = j > start && chars[j - 1] !== " ";
     let k = j;
     while (k < chars.length && /[A-Za-z]/.test(chars[k])) k++;
     if (k === j) break;
@@ -244,7 +266,7 @@ function vanityEnd(chars: string[], start: number, want = 7): number | null {
     while (j < chars.length && " -.".includes(chars[j])) j++;
   }
   if (end < chars.length && isLetter(chars[end])) return null; // a non-ASCII letter follows
-  return letters === want ? end : null;
+  return letters === want || (overrun && letters > want && joinedWord) ? end : null;
 }
 /** The most that is read, as the app's `PhoneDial.scanLimit` (review fl61 #21: the scan calls
  *  itself once per "#" or "1," and looks ahead at every gap; 2,000 "#" overflowed the stack).
@@ -700,6 +722,18 @@ function streetEnd(chars: string[], start: number): number | null {
   }
   return null;
 }
+/** Whether the emergency code `out` is typed whole at `digit` after a word that dials ("Call 911", "Dial: 112"):
+ *  the code, though a street's name (and a number) follows ("Call 911 Animal Court", "Dial 911 Then Drive"); "911 Main St" and
+ *  "Vet 911 Main St" stay a street (list 69, review fl68 L-3). As the app's PhoneDial */
+function codeAfterDialWord(chars: string[], digit: number, out: string): boolean {
+  if (shortCodeAt(chars, digit) !== out) return false;
+  let b = digit;
+  while (b > 0 && ((isSpace(chars[b - 1]) && !isLineBreak(chars[b - 1])) || chars[b - 1] === ":")) b--;
+  let a = b;
+  while (a > 0 && isLetter(chars[a - 1])) a--;
+  return DIAL_WORDS.includes(chars.slice(a, b).join("").toLowerCase());
+}
+const DIAL_WORDS = ["call", "dial", "phone", "ring", "text"];
 const STREET_WORDS = ["st", "street", "ave", "av", "avenue", "rd", "road", "ln", "lane", "blvd",
   "boulevard", "drive", "ct", "court", "pl", "place", "way", "hwy", "highway", "pkwy", "parkway", "cir", "circle", "ter",
   "terrace", "trl", "trail", "pike"];
@@ -858,8 +892,10 @@ function scan(chars: string[], start: number, st: Scan): [string, number, boolea
       // a street's number ("123 Oak Ave, 859-555-1234" dialed 123, "Lot 250 350 Farm Rd 859-..." nothing): a note; the
       // whole number after the street, else no link (list 68, review fl67 iii-6)
       if (isSpace(before) && !hasLetters && count < 7 && !out.startsWith("+")) {
+        // An emergency code after a word that dials is the code, whatever follows ("Call 911 Animal Court" gave no
+        // link; list 69, review fl68 L-3)
         const after = streetEnd(chars, i);
-        if (after !== null) {
+        if (after !== null && !codeAfterDialWord(chars, firstDigit, out)) {
           const rest = digitsFrom(chars, after, st);
           return digitCount(rest) >= 7 ? [rest, chars.length, false] : nothing;
         }
@@ -882,9 +918,11 @@ function scan(chars: string[], start: number, st: Scan): [string, number, boolea
         // digits the words are a note and the digits typed are the number: "911 if dying"
         // dialed 9114339464 and "911 emergency" nothing (review fl60 #1)
         if (!TOLL_FREE.includes(out.replace(/^\+/, ""))) break;
-        const end = vanityEnd(chars, i);
+        // letters past the seventh, in the word that holds it, aren't dialed, as after a dash ("(888) GO-PETS-NOW"
+        // had no link while "888-GO-PETS-NOW" dialed; list 69, review fl64 ii-5)
+        const end = vanityEnd(chars, i, 7, true);
         if (end === null) return nothing;
-        for (const c of chars.slice(i, end).join("").toLowerCase()) if (c >= "a" && c <= "z") { out += KEYPAD[c.charCodeAt(0) - 97]; lettersDialed++; }
+        for (const c of chars.slice(i, end).join("").toLowerCase()) if (c >= "a" && c <= "z" && lettersDialed < 7) { out += KEYPAD[c.charCodeAt(0) - 97]; lettersDialed++; }
         hasLetters = true;
         i = end;
         continue;
@@ -971,8 +1009,8 @@ function scan(chars: string[], start: number, st: Scan): [string, number, boolea
       // "+44 (0)20 7946 0958": the trunk 0 is left out after a country code
       i += 3; continue;
     }
-    if ((ch === ")" || (ch === "." && isSpace(chars[i + 1]))) && !hasLetters && !opened && (out.length === 1 || out.length === 2)
-      && !out.startsWith("+") && (isDigit(chars[i - 1]) || (ch === ")" && chars[i - 1] === "." && i >= 2 && isDigit(chars[i - 2])))) {
+    if ((ch === ")" || ch === "]" || (ch === "." && isSpace(chars[i + 1]))) && !hasLetters && !opened && (out.length === 1 || out.length === 2)
+      && !out.startsWith("+") && labelMarkAfterDigits(chars, i)) {
       // a list label: "2) 859-555-1234" and "2. 859-555-1234" dialed the 2 too (review fl61 #19).
       // One or two digits with a ")" or ". " right after them and no bracket opened
       // ("(1) 859-555-1234" is a country code; "1.859.555.1234" has no space), and only when a
