@@ -297,7 +297,7 @@ check("tel: fl65 ii-7 a list number and a label with no number after: no link (\
 check("tel: ... \"1) Apt 4 12\"", telHref("1) Apt 4 12") === "tel:");
 check("tel: ... \"1) call Mom\"", telHref("1) call Mom") === "tel:");
 check("tel: ... \"2. Apt 4\"", telHref("2. Apt 4") === "tel:");
-check("tel: ... a number after them still dials", telHref("1) Apt 412") === "tel:412");
+check("tel: ... an apartment after them is no phone either, as alone (dialed 412 until list 74)", telHref("1) Apt 412") === "tel:");
 check("tel: fl65 ii-7 \"Russia 7 495 ...\" drops the 7: can't be told from \"Apt 7 859 555 1234\"", telHref("Russia 7 495 123 45 67") === "tel:4951234567");
 check("tel: fl65 ii-2 a range and a comma before a whole number: the number (\"Unit 4-12, 859-555-1234\" had no link)", telHref("Unit 4-12, 859-555-1234") === "tel:8595551234");
 check("tel: ... \"Mon-Fri 8-12, 859-555-1234\"", telHref("Mon-Fri 8-12, 859-555-1234") === "tel:8595551234");
@@ -693,9 +693,62 @@ check("tel: ... more lone digits: +62 21 1234 567 8 9 (list 70 O3)", telHref("+6
 check("tel: fl66 ii-7 a spaced vanity number dials whole (was 1859555): 1 859 555 PETS (list 70 O3)", telHref("1 859 555 PETS") === "tel:18595557387");
 check("tel: ... with brackets: 1 (859) 555 PETS (list 70 O3)", telHref("1 (859) 555 PETS") === "tel:18595557387");
 check("tel: ... with a word after it: 1 859 555 PETS now (list 70 O3)", telHref("1 859 555 PETS now") === "tel:18595557387");
+// Fresh list 74 #9: what review fl71 left (#2 to #7), the same cases as the app's scripts/phone-dial-test.swift
+check("tel: fl71 #4 a digit earlier in the text: a code is still never dialed: Apt 3C, Code 1234, Mom 555-1234", telHref("Apt 3C, Code 1234, Mom 555-1234") === "tel:5551234");
+check("tel: fl71 #4 a digit earlier in the text: a code is still never dialed: Room 2B Gate 1234", telHref("Room 2B Gate 1234") === "tel:");
+check("tel: fl71 #4 a digit earlier in the text: a code is still never dialed: 2 dogs. Room 205", telHref("2 dogs. Room 205") === "tel:");
+check("tel: fl71 #4 a digit earlier in the text: a code is still never dialed: 3 dogs, Jun 2026", telHref("3 dogs, Jun 2026") === "tel:");
+check("tel: fl71 #4 a digit earlier in the text: a code is still never dialed: Apt 3C gate code 1234# then 859-555-1234", telHref("Apt 3C gate code 1234# then 859-555-1234") === "tel:8595551234");
+check("tel: fl71 #4 a digit earlier in the text: a code is still never dialed: Bldg 3 Apt 2B Code 4455 Dad (859) 555-1234", telHref("Bldg 3 Apt 2B Code 4455 Dad (859) 555-1234") === "tel:8595551234");
+check("tel: fl71 #4 a digit earlier in the text: a code is still never dialed: 24/7 Apt 12 - Gate 4321", telHref("24/7 Apt 12 - Gate 4321") === "tel:");
+check("tel: fl71 #4 a digit earlier in the text: a code is still never dialed: 12 Rm 911 20", telHref("12 Rm 911 20") === "tel:");
+check("tel: fl71 #4 ... a number of its own before the code is still the one dialed: 911, gate 1234", telHref("911, gate 1234") === "tel:911");
+check("tel: fl71 #4 ... a number of its own before the code is still the one dialed: Mom 555-1234, gate 1234", telHref("Mom 555-1234, gate 1234") === "tel:5551234");
+check("tel: fl71 #4 ... a number of its own before the code is still the one dialed: Line 2: 911, gate 5", telHref("Line 2: 911, gate 5") === "tel:911");
+check("tel: fl71 #4 ... a number of its own before the code is still the one dialed: 2 dogs, Gate 555 1234", telHref("2 dogs, Gate 555 1234") === "tel:5551234");
+check("tel: fl71 #4 ... a number of its own before the code is still the one dialed: 1-800-PET-CARE gate 5", telHref("1-800-PET-CARE gate 5") === "tel:18007382273");
+check("tel: fl71 #4 ... two codes give no link, as before (D-fl71-1, open): Unit 4, Code 1234, Mom 555-1234", telHref("Unit 4, Code 1234, Mom 555-1234") === "tel:");
+check("tel: fl71 #4 ... two codes give no link, as before (D-fl71-1, open): Gate 1234 / Room 205 / Mom 555-1234", telHref("Gate 1234\nRoom 205\nMom 555-1234") === "tel:");
+check("tel: fl71 #3 a \":\" after the code's or the year's number: Gate 1234:", telHref("Gate 1234:") === "tel:");
+check("tel: fl71 #3 a \":\" after the code's or the year's number: Apt 12:", telHref("Apt 12:") === "tel:");
+check("tel: fl71 #3 a \":\" after the code's or the year's number: Room 205: Gate 1234", telHref("Room 205: Gate 1234") === "tel:");
+check("tel: fl71 #3 a \":\" after the code's or the year's number: Room 205: 911", telHref("Room 205: 911") === "tel:911");
+check("tel: fl71 #3 a \":\" after the code's or the year's number: Room 205: 9 11", telHref("Room 205: 9 11") === "tel:");
+check("tel: fl71 #3 a \":\" after the code's or the year's number: Jun 2026: call 911", telHref("Jun 2026: call 911") === "tel:911");
+check("tel: fl71 #3 a \":\" after the code's or the year's number: Room 205: 555 1234", telHref("Room 205: 555 1234") === "tel:5551234");
+check("tel: fl71 #3 a \":\" after the code's or the year's number: Gate 4: 555-1234", telHref("Gate 4: 555-1234") === "tel:5551234");
+check("tel: fl71 #2 one or two digits between a code or a year and the phone: Room 205, 12 555 1234", telHref("Room 205, 12 555 1234") === "tel:");
+check("tel: fl71 #2 one or two digits between a code or a year and the phone: Room 205 11 555 1234", telHref("Room 205 11 555 1234") === "tel:");
+check("tel: fl71 #2 one or two digits between a code or a year and the phone: Jun 2026, 12 555 1234", telHref("Jun 2026, 12 555 1234") === "tel:");
+check("tel: fl71 #2 one or two digits between a code or a year and the phone: Code 1234, 2 859-555-1234", telHref("Code 1234, 2 859-555-1234") === "tel:8595551234");
+check("tel: fl71 #2 one or two digits between a code or a year and the phone: Room 205, 7 859 555 1234", telHref("Room 205, 7 859 555 1234") === "tel:");
+check("tel: fl71 #2 one or two digits between a code or a year and the phone: Room 205, 44 859 555 1234", telHref("Room 205, 44 859 555 1234") === "tel:");
+check("tel: fl71 #2 one or two digits between a code or a year and the phone: Room 205, 44 20 7946 0958", telHref("Room 205, 44 20 7946 0958") === "tel:442079460958");
+check("tel: fl71 #2 one or two digits between a code or a year and the phone: Room 205, 1 859 555 1234", telHref("Room 205, 1 859 555 1234") === "tel:18595551234");
+check("tel: fl71 #5 a month, a day and a year are a date: Dec 12, 2026 911", telHref("Dec 12, 2026 911") === "tel:911");
+check("tel: fl71 #5 a month, a day and a year are a date: Dec 12th, 2026 911", telHref("Dec 12th, 2026 911") === "tel:911");
+check("tel: fl71 #5 a month, a day and a year are a date: Dec 12, 2026", telHref("Dec 12, 2026") === "tel:");
+check("tel: fl71 #5 a month, a day and a year are a date: 12 Dec 2026", telHref("12 Dec 2026") === "tel:");
+check("tel: fl71 #5 a month, a day and a year are a date: Jun 12 2026 12 555 1234", telHref("Jun 12 2026 12 555 1234") === "tel:");
+check("tel: fl71 #5 a month, a day and a year are a date: Dec 12 2026 +44 20 7946 0958", telHref("Dec 12 2026 +44 20 7946 0958") === "tel:+442079460958");
+check("tel: fl71 #5 a month, a day and a year are a date: Dec 12, 2026 555-1234", telHref("Dec 12, 2026 555-1234") === "tel:5551234");
+check("tel: fl71 #6 a sign or a dash after the code or the year: Room 205 → 555 1234", telHref("Room 205 → 555 1234") === "tel:5551234");
+check("tel: fl71 #6 a sign or a dash after the code or the year: Room 205 • 555-1234", telHref("Room 205 • 555-1234") === "tel:5551234");
+check("tel: fl71 #6 a sign or a dash after the code or the year: Room 205 👍 911", telHref("Room 205 👍 911") === "tel:911");
+check("tel: fl71 #6 a sign or a dash after the code or the year: Room 205 * 911", telHref("Room 205 * 911") === "tel:911");
+check("tel: fl71 #6 a sign or a dash after the code or the year: Jun 2026 → 555 1234", telHref("Jun 2026 → 555 1234") === "tel:5551234");
+check("tel: fl71 #6 a sign or a dash after the code or the year: Room 205 - 555-1234", telHref("Room 205 - 555-1234") === "tel:5551234");
+check("tel: fl71 #6 a sign or a dash after the code or the year: Code 1234 - 555-1234", telHref("Code 1234 - 555-1234") === "tel:5551234");
+check("tel: fl71 #6 a sign or a dash after the code or the year: Room 205 - 859-555-1234", telHref("Room 205 - 859-555-1234") === "tel:8595551234");
+check("tel: fl71 #6 a sign or a dash after the code or the year: Room 205 - 555 1234", telHref("Room 205 - 555 1234") === "tel:");
+check("tel: fl71 #6 a sign or a dash after the code or the year: Room 205 - 207 555-1234", telHref("Room 205 - 207 555-1234") === "tel:");
+check("tel: fl71 #6 a sign or a dash after the code or the year: Code 1234 - 5678", telHref("Code 1234 - 5678") === "tel:");
+check("tel: fl71 #6 a sign or a dash after the code or the year: Code 1234 *67 555-1234", telHref("Code 1234 *67 555-1234") === "tel:");
+check("tel: fl71 #7 a short code after a price only typed whole: Paid $9 9 11", telHref("Paid $9 9 11") === "tel:");
+check("tel: fl71 #7 a short code after a price only typed whole: Paid $9 911", telHref("Paid $9 911") === "tel:911");
 { // label chains with the list 69 forms stay quick (the app's check: under 20 ms)
   let worst = 0;
-  for (const unit of ["1 . ) ", "1 ] ", "Call 911 Main St ", "(800) GO-PETS-", "Code 1234 ", "Kids 2/3 ", "12-25-26 ", "Dec 25 "]) for (let n = 10; n <= 60; n += 10) {
+  for (const unit of ["1 . ) ", "1 ] ", "Call 911 Main St ", "(800) GO-PETS-", "Code 1234 ", "Kids 2/3 ", "12-25-26 ", "Dec 25 ", "Dec 12, 2026 ", "1) gate 1 → ", "Code 1234 - "]) for (let n = 10; n <= 60; n += 10) {
     const t = performance.now(); telHref(unit.repeat(n) + "911"); worst = Math.max(worst, performance.now() - t);
   }
   check(`tel: list 69 label chains read in under 20 ms (slowest ${worst.toFixed(1)} ms)`, worst < 20);

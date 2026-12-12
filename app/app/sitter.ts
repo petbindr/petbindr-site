@@ -296,8 +296,140 @@ export function phoneDigits(typed: string): string {
     chars.push(asciiDigit(ch));
   }
   const st: Scan = { ranOff: false };
-  const out = digitsFrom(chars, 0, st);
+  const out = digitsPastNote(chars, st);
   return cut && st.ranOff ? "" : out;
+}
+
+/** A code's or a room's number, or a month's year, typed as one: where its word starts ("Gate 1234", "Dec 12, 2026"),
+ *  its first digit, after its last one; `dated`: a month, a day and a year */
+type Note = { word: number; digits: number; end: number; dated: boolean };
+
+/** The text read around its first note (Fresh list 74 #9, review fl71 #2 to #6), then by the rules below. A note is
+ *  never dialed, and the text is made plain for those rules, which know a note only as the text's first digits,
+ *  before a space, "," or ";":
+ *  - digits before it that are no number of their own ("Apt 3C, Code 1234, Mom 555-1234", "2 dogs. Room 205" dialed
+ *    1234, 2) are left out: it is read from the note's word;
+ *  - a month's day and year ("Dec 12, 2026 911" dialed 2026911) are a date: what follows is read on its own;
+ *  - a ":" or a sign after a note ("Gate 1234:", "Room 205 \u2192 555 1234") reads as a ";", a dash between spaces as a space;
+ *  - one or two digits between a note and a phone ("Room 205, 12 555 1234" dialed 125551234): `pastShortGroup`.
+ *  As the app's PhoneDial */
+function digitsPastNote(typed: string[], ran: { ranOff: boolean }): string {
+  let chars = [...typed];
+  const notes: Note[] = [];
+  for (let i = 0; i < chars.length;) {
+    if (!isDigit(chars[i])) { i++; continue; }
+    const found = noteAt(chars, i);
+    if (found) {
+      notes.push(found);
+      if (!plainAfter(found, chars)) return "";
+      i = found.end;
+    } else {
+      while (isDigit(chars[i])) i++;
+    }
+  }
+  const read = (text: string[]): string => {
+    const st: Scan = { ranOff: false };
+    const out = digitsFrom(text, 0, st);
+    if (st.ranOff) ran.ranOff = true;
+    return out;
+  };
+  let note = notes[0];
+  if (!note) return read(chars);
+  if (!noDigitBefore(chars, note.word)) {
+    const before = digitsFrom(chars.slice(0, note.word), 0, { ranOff: false });
+    // a number of its own comes first ("911, gate 1234", "Mom 555-1234, Apt 4")
+    if (digitCount(before) >= 5 || isShortCode(before)) return read(chars);
+    chars = chars.slice(note.word);
+    note = { word: 0, digits: note.digits - note.word, end: note.end - note.word, dated: note.dated };
+  }
+  if (note.dated) {
+    let d = note.end;
+    while (d < chars.length && !isDigit(chars[d])) d++;
+    const rest = digitsPastNote(chars.slice(note.end), ran);
+    if (digitCount(rest) >= 7) return pastShortGroup(rest, chars, note.end);
+    return isShortCode(rest) && shortCodeAt(chars, d) === rest && !roomWordBefore(chars, d) ? rest : "";
+  }
+  const out = pastShortGroup(read(chars), chars, note.end);
+  // a short number after a note is another note ("24/7 Apt 12 - Gate 4321"), but for a short code typed whole
+  return digitCount(out) >= 7 || (isShortCode(out) && typedAlone(out, chars, note.end)) ? out : "";
+}
+
+/** Whether `code` is a run of digits of its own from `start` ("911", not "9 11"). As the app's PhoneDial */
+function typedAlone(code: string, chars: string[], start: number): boolean {
+  return chars.slice(start).map((ch) => (isDigit(ch) ? ch : " ")).join("").split(" ").includes(code);
+}
+
+/** The note whose first digit is `digit`, the first of its run: one to six digits after a code's or a room's word, or a
+ *  year (19xx, 20xx) after a month or after a month and a day ("Dec 12 2026", "Dec 12, 2026"; from the day). Not with a
+ *  letter stuck on ("Apt 3C"), nor a date's, a range's or a phone's first group ("Gate 555-1234"). As the app's PhoneDial */
+function noteAt(chars: string[], digit: number): Note | null {
+  const run = (p: number): number => { let e = p; while (isDigit(chars[e])) e++; return e; };
+  const alone = (e: number): boolean =>
+    !isLetter(chars[e]) && !(e + 1 < chars.length && (":/." + DASHES).includes(chars[e]) && isDigit(chars[e + 1]));
+  const isYear = (p: number, e: number): boolean => e - p === 4 && ["19", "20"].includes(chars[p] + chars[p + 1]);
+  const e = run(digit);
+  const code = codeWordBefore(chars, digit);
+  if (!code && !monthBefore(chars, digit)) return null;
+  let start = digit - 1; // its word: past what codeWordBefore and monthBefore allow between
+  while (start >= 0 && !isLetter(chars[start])) start--;
+  while (start > 0 && isLetter(chars[start - 1])) start--;
+  if (code) return e - digit <= 6 && alone(e) ? { word: start, digits: digit, end: e, dated: false } : null;
+  if (isYear(digit, e)) return alone(e) ? { word: start, digits: digit, end: e, dated: false } : null;
+  if (e - digit > 2) return null;
+  // "Dec 12th, 2026" too
+  let y = e;
+  if (y + 1 < chars.length && ["st", "nd", "rd", "th"].includes((chars[y] + chars[y + 1]).toLowerCase())) y += 2;
+  if (chars[y] === ",") y++;
+  const gap = y;
+  while (isSpace(chars[y]) && !isLineBreak(chars[y])) y++;
+  if (y === gap && chars[gap - 1] !== ",") return null;
+  const end = run(y);
+  return isYear(y, end) && alone(end) ? { word: start, digits: digit, end, dated: true } : null;
+}
+
+/** Makes what comes between a note and the next digits plain: a ":" or signs (an arrow, a bullet, a star, an emoji) a
+ *  ";", a dash between spaces a space. Signs need a space on one side: not a keycap's marks, nor "*67". False: the note
+ *  and the digits after the dash may be a range ("Room 205 - 207 555-1234"), so nothing can be dialed. As the app's PhoneDial */
+function plainAfter(note: Note, chars: string[]): boolean {
+  let s = note.end;
+  while (isSpace(chars[s]) && !isLineBreak(chars[s])) s++;
+  if (s >= chars.length) return true;
+  if (chars[s] === ":") { chars[s] = ";"; return true; }
+  const isSign = (ch: string): boolean => !isDigit(ch) && !isLetter(ch) && !isSpace(ch) && !(".,;:/|&#()[]+" + CURRENCY + DASHES).includes(ch);
+  let e = s;
+  const dash = DASHES.includes(chars[s]);
+  while (e < chars.length && (dash ? DASHES.includes(chars[e]) : isSign(chars[e]))) e++;
+  const spaceAfter = isSpace(chars[e]);
+  // a star stuck to the digits stays ("Code 1234 *67 555-1234" dialed it all; alone "*67 555-1234" gives none)
+  if (e > s && chars[e - 1] === "*" && !spaceAfter && s > note.end) { chars[note.end] = ";"; return true; }
+  if (e === s || !(dash ? s > note.end && spaceAfter : spaceAfter || s > note.end)) return true;
+  let d = e;
+  while (isSpace(chars[d]) && !isLineBreak(chars[d])) d++;
+  if (d >= chars.length || !(isDigit(chars[d]) || "+(".includes(chars[d]))) return true;
+  if (dash) {
+    let g = d;
+    while (isDigit(chars[g])) g++;
+    if (g - d === note.end - note.digits && isSpace(chars[g]) && digitNext(chars, g)) return false;
+  }
+  for (let k = s; k < e; k++) chars[k] = dash ? " " : ";";
+  return true;
+}
+
+/** `out`, read after a note that ends at `end`, when it begins with one or two digits typed apart from a number typed
+ *  whole: "Code 1234, 2 859-555-1234" is 8595551234, the 2 a label. "12 555 1234" may be one number (Lisbon's are
+ *  written so) or a label and a local one, as may "7 859 555 1234" and "44 859 555 1234": no link. A 1 stays a
+ *  country code, and groups of other lengths are left ("44 20 7946 0958"). As the app's PhoneDial */
+function pastShortGroup(out: string, chars: string[], end: number): string {
+  let g = end;
+  while (g < chars.length && (isSpace(chars[g]) || ",;.".includes(chars[g]))) g++;
+  let e = g;
+  while (isDigit(chars[e])) e++;
+  if (e - g < 1 || e - g > 2 || !isSpace(chars[e]) || !typedWholeAt(chars, e, true)) return out;
+  const group = chars.slice(g, e).join("");
+  const rest = digitsFrom(chars.slice(e), 0, { ranOff: false });
+  if (digitCount(rest) < 7 || !out.endsWith(group + rest)) return out; // (read apart already: "Unit 4, 12, 555-1234")
+  if (group === "1" && digitCount(rest) === 10) return group + rest;
+  return ["2", "3", "4", "5", "6", "9"].includes(group) && digitCount(rest) === 10 ? rest : "";
 }
 
 // What a character is, the very lists of the app's PhoneDial (review fl61 #20: `\s` and Swift's
@@ -1451,7 +1583,8 @@ function scan(chars: string[], start: number, st: Scan): [string, number, boolea
       return nothing;
     }
     // (a whole number after it is still dialed: "Paid $24/7, +44 20 7946 0958")
-    if (priced && !isShortCode(out) && !(("/." + DASHES).includes(chars[i] ?? "x") && isDigit(chars[i + 1]))) {
+    // (a short code only typed whole: "Paid $9 9 11" dialed 911; list 74, review fl71 #7)
+    if (priced && !(isShortCode(out) && shortCodeAt(chars, firstDigit) === out) && !(("/." + DASHES).includes(chars[i] ?? "x") && isDigit(chars[i + 1]))) {
       const rest = digitsFrom(chars, i, st);
       return digitCount(rest) >= 7 ? [rest, chars.length, false] : nothing;
     }
