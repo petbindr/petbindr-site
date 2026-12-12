@@ -26,9 +26,11 @@ jobs:
           fails=0
           for t in scripts/*-test.mts; do
             case "$(basename "$t")" in web-app-rules-test.mts|web-sitter-rules-test.mts|waitlist-test.mts) continue ;; esac
-            out="$(NODE_NO_WARNINGS=1 node "$t" 2>&1)"; code=$?
+            code=0; out="$(NODE_NO_WARNINGS=1 node "$t" 2>&1)" || code=$?
             if [ $code -ne 0 ] || echo "$out" | grep -q '^WRONG'; then
-              echo "FAIL $t"; echo "$out" | grep '^WRONG' | head -10; fails=$((fails+1))
+              echo "FAIL $t (exit $code)"
+              if echo "$out" | grep -q '^WRONG'; then echo "$out" | grep '^WRONG' | head -10; else echo "$out" | tail -15; fi
+              fails=$((fails+1))
             else
               echo "PASS $t $(echo "$out" | grep -E '^[0-9]+ (passed|ok)' | tail -1)"
             fi
