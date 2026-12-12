@@ -5,7 +5,7 @@ import { track } from "@vercel/analytics";
 import { lateRecheckDelay, loadQueue, shouldAutoRefresh } from "./loadQueue";
 import { glucoseUnitFor, glucoseText, parseGlucose, unitLabel, type GlucoseUnit } from "./glucose";
 import { telHref, canDial } from "../app/sitter";
-import { CALL_TIMEOUT_MS, callFunctionAt, isPassingError } from "./callFunction";
+import { CALL_TIMEOUT_MS, callFunctionAt, isLimitedError, isPassingError } from "./callFunction";
 import { doseCard, earlyDose } from "./doseCard";
 import {
   addPending, clearOutcomeNotes, flushNotes, flushPending, outcomeKey, pendingKey, queuedCheckOffs, readOutcome, readPending,
@@ -166,6 +166,8 @@ export default function SitterLinkView() {
   const [token, setToken] = useState<string | null>(null);
   const [data, setData] = useState<LinkData | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
+  // ...because this link was opened too often: the message says until when
+  const [limited, setLimited] = useState(false);
   const [lastLoaded, setLastLoaded] = useState<number | null>(null);
   const havePhotos = useRef(false);
   // Check-offs made with no signal, waiting to be sent (pendingCheckOffs.ts)
@@ -208,6 +210,10 @@ export default function SitterLinkView() {
           flushRef.current(link);
         } catch (e) {
           setLoadError((e as Error).message);
+          setLimited(isLimitedError(e));
+          // The server is in reach and still takes check-offs: send what waited, or it
+          // would wait until the page loads again, tomorrow (Fresh list 73 #3)
+          if (isLimitedError(e)) flushRef.current(link);
         }
       });
       queues.current.set(link, queue);
@@ -358,6 +364,7 @@ export default function SitterLinkView() {
         <p className="font-inter text-center rounded-xl p-2 mb-3" role="status"
           style={{ fontSize: "0.875rem", background: "var(--tone-warn-bg, #FFF4E5)", color: "var(--tone-warn-text, #7A4A00)" }}>
           Couldn&rsquo;t refresh{lastLoaded ? `, showing what was here at ${new Intl.DateTimeFormat("en-US", { hour: "numeric", minute: "2-digit" }).format(lastLoaded)}` : ""}.{" "}
+          {limited && <>{loadError} You can still check things off here.{" "}</>}
           <button className="underline" onClick={() => token && load(token, true)}>Try again</button>
         </p>
       )}

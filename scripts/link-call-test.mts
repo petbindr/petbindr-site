@@ -2,7 +2,7 @@
 // quiet counts as no signal, so a check-off queues instead of sitting on
 // "Saving..." (hand-check 17). Run: node scripts/link-call-test.mts
 import { createServer } from "node:http";
-import { callFunctionAt, isPassingError, OFFLINE_MESSAGE } from "../app/s/callFunction.ts";
+import { callFunctionAt, isLimitedError, isPassingError, OFFLINE_MESSAGE } from "../app/s/callFunction.ts";
 
 let ok = 0, bad = 0;
 const check = (label: string, cond: boolean) => { cond ? ok++ : bad++; console.log(cond ? "ok   " : "WRONG", label); };
@@ -14,6 +14,7 @@ const server = createServer((req, res) => {
   if (req.url === "/empty") { res.writeHead(200, { "Content-Type": "application/json" }); return res.end("{}"); }
   if (req.url === "/crash") { res.writeHead(502); return res.end("Bad gateway"); }
   if (req.url === "/internal") { res.writeHead(500, { "Content-Type": "application/json" }); return res.end(JSON.stringify({ error: { status: "INTERNAL", message: "INTERNAL" } })); }
+  if (req.url === "/limit") { res.writeHead(429, { "Content-Type": "application/json" }); return res.end(JSON.stringify({ error: { status: "RESOURCE_EXHAUSTED", message: "Opened too many times today." } })); }
   if (req.url === "/fail") { res.writeHead(400, { "Content-Type": "application/json" }); return res.end(JSON.stringify({ error: { status: "FAILED_PRECONDITION", message: "This link has ended." } })); }
   res.writeHead(200, { "Content-Type": "application/json" }); res.end(JSON.stringify({ result: { done: true, already: true } }));
 });
@@ -33,6 +34,12 @@ const errOf = (p: Promise<unknown>) => p.then(() => null, (e: Error) => e);
 check("a bare 502 is passing (kept in the queue)", isPassingError(await errOf(callFunctionAt(base, "crash", {}, 500))));
 check("INTERNAL is passing", isPassingError(await errOf(callFunctionAt(base, "internal", {}, 500))));
 check("a refusal isn't (taken off, told)", !isPassingError(await errOf(callFunctionAt(base, "fail", {}, 500))));
+// Too many opens: says why, and what waited is still sent (Fresh list 73 #3)
+const limit = await errOf(callFunctionAt(base, "limit", {}, 500));
+check("too many opens: the server's message", limit?.message === "Opened too many times today.");
+check("too many opens: limited, and passing (kept)", isLimitedError(limit) && isPassingError(limit));
+check("no signal, a crash and a refusal aren't limited", !isLimitedError(new Error(OFFLINE_MESSAGE)) &&
+  !isLimitedError(await errOf(callFunctionAt(base, "crash", {}, 500))) && !isLimitedError(await errOf(callFunctionAt(base, "fail", {}, 500))));
 check("no signal is", isPassingError(new Error(OFFLINE_MESSAGE)));
 // A 200 whose body can't be read isn't a success (it was undefined, and the
 // check-off code's TypeError took the queued item off; review 2026-12-02 #15)

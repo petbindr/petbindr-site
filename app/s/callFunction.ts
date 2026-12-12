@@ -70,3 +70,9 @@ export function isPassingError(e: unknown): boolean {
   if (err.status) return PASSING.includes(err.status);
   return typeof err.httpStatus === "number" && (err.httpStatus >= 500 || err.httpStatus === 429);
 }
+
+/** The server answered, but won't load this page now: opened too often in the last
+ *  minute, or too many times today (Fresh list 73 #3). Check-offs have their own limit. */
+export function isLimitedError(e: unknown): boolean {
+  return (e as CallError | null)?.status === "RESOURCE_EXHAUSTED";
+}
