@@ -9,7 +9,7 @@ import { CALL_TIMEOUT_MS, callFunctionAt, isLimitedError, isPassingError } from 
 import { doseCard, earlyDose } from "./doseCard";
 import {
   addPending, clearOutcomeNotes, flushNotes, flushPending, outcomeKey, pendingKey, queuedCheckOffs, readOutcome, readPending,
-  newTapId, recordOutcome, settleRow, storageKey, undoPending, withFlushLock, type LocksLike, type Outcome, type PendingCheckOff,
+  newTapId, recordOutcome, settleRow, storageKey, undoPending, withFlushLock, withSent, type LocksLike, type Outcome, type PendingCheckOff,
 } from "./pendingCheckOffs";
 
 // Cloud Functions base (override for local testing against the emulator)
@@ -231,6 +231,7 @@ export default function SitterLinkView() {
       await withFlushLock(locks, linkStorage(), link, async () => {
         const result = await flushPending(linkStorage(), link, (p) => sendCheckOff(link, p), isPassingError);
         setPending(result.left);
+        if (result.shows.size) setData((prev) => prev?.state === "active" ? { ...prev, pets: withSent(prev.pets, result.shows) } : prev);
         const notes = flushNotes(result, firstName(ownerRef.current));
         // An Undo sent now takes back one saved in an earlier send (review
         // 2026-12-02 #15). Kept in storage so every tab of the link shows it

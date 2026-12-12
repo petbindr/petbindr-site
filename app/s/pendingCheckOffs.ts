@@ -169,6 +169,8 @@ export type SendAnswer = { already?: boolean; mine?: boolean; undone?: boolean; 
 
 export type FlushResult = {
   sent: number;
+  // What each row shows now, by pendingKey: the server's answer (null: undone)
+  shows: Map<string, SendAnswer["done"]>;
   saved: PendingCheckOff[]; // check-offs saved now (not Undos, not "already", not undone later in the same send)
   undone: PendingCheckOff[]; // Undos sent: rows that are no longer saved (review 2026-12-02 #15)
   // The server said no (link ended, meal no longer on the schedule, too late):
@@ -189,7 +191,7 @@ export async function flushPending(
   store: KeyValueStore | null, link: string,
   send: (entry: PendingCheckOff) => Promise<unknown>, keep: (error: unknown) => boolean, now = Date.now(),
 ): Promise<FlushResult> {
-  const result: FlushResult = { sent: 0, saved: [], undone: [], refused: [], already: [], left: [] };
+  const result: FlushResult = { sent: 0, shows: new Map(), saved: [], undone: [], refused: [], already: [], left: [] };
   const tried = new Set<string>();
   for (;;) {
     // Re-read each time: a tap made meanwhile is sent too, and one that
@@ -200,6 +202,7 @@ export async function flushPending(
     try {
       const answer = ((await send(next)) || {}) as SendAnswer;
       result.sent++;
+      if (next.undo ? answer.undone : answer.done) result.shows.set(pendingKey(next), next.undo ? null : answer.done);
       if (next.undo) {
         // A queued Undo took it back: not "saved for" the owner any more
         result.saved = result.saved.filter((p) => pendingKey(p) !== pendingKey(next));
@@ -221,6 +224,21 @@ export async function flushPending(
   }
   result.left = readPending(store, link, now);
   return result;
+}
+
+/**
+ * The page's pets with the rows just sent as the server answered. Without it a row
+ * went back to a plain "Done" button until the next refresh, and for the rest of the
+ * day when the page was opened too often to refresh: a dose given once looked not
+ * given (Fresh list 73 #3). Rows that weren't sent are the same objects.
+ */
+export function withSent<I extends { kind: string; id: string; due: string; done: unknown }, P extends { id: string; today: I[] }>(
+  pets: P[], shows: FlushResult["shows"],
+): P[] {
+  return pets.map((pet) => ({ ...pet, today: pet.today.map((item) => {
+    const key = pendingKey({ petId: pet.id, kind: item.kind as PendingCheckOff["kind"], itemId: item.id, due: Date.parse(item.due) });
+    return shows.has(key) ? { ...item, done: shows.get(key) ?? null } : item;
+  }) }));
 }
 
 /** Lines telling the sitter what happened to check-offs sent late */

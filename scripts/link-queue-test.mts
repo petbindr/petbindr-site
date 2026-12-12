@@ -1,6 +1,6 @@
 // Checks for app/s/pendingCheckOffs.ts (sitter link check-offs made with no
 // signal, Fresh list 15 O1). Run: node scripts/link-queue-test.mts
-import { addPending, clearOutcomeNotes, outcomeKey, readOutcome, recordOutcome, flushLockKey, flushNotes, flushPending, newTapId, pendingKey, queuedCheckOffs, readPending, removePending, settleRow, STORAGE_LOCK_MS, undoPending, withFlushLock, type LocksLike, type PendingCheckOff } from "../app/s/pendingCheckOffs.ts";
+import { addPending, clearOutcomeNotes, outcomeKey, readOutcome, recordOutcome, flushLockKey, flushNotes, flushPending, newTapId, pendingKey, queuedCheckOffs, readPending, removePending, settleRow, STORAGE_LOCK_MS, undoPending, withFlushLock, withSent, type LocksLike, type PendingCheckOff } from "../app/s/pendingCheckOffs.ts";
 import { isPassingError, OFFLINE_MESSAGE } from "../app/s/callFunction.ts";
 
 let ok = 0, bad = 0;
@@ -221,6 +221,28 @@ removePending(store, LINK, pendingKey(dose));
   addPending(s2, LINK, { ...dinner, tapId: id, amount: "some" });
   const u = undoPending(s2, LINK, readPending(s2, LINK)[0], now);
   check("a queued Undo keeps the tap ID it undoes", u.length === 1 && u[0].undo === true && u[0].tapId === id && !u[0].amount);
+}
+
+// What a row shows once it's sent, with no refresh (Fresh list 73 #3: a dose given once
+// went back to "Done" on a page opened too often to refresh)
+{
+  const s = new Map<string, string>();
+  const st = { getItem: (k: string) => s.get(k) ?? null, setItem: (k: string, v: string) => void s.set(k, v), removeItem: (k: string) => void s.delete(k) };
+  addPending(st, LINK, dinner); addPending(st, LINK, dose);
+  const answers = await flushPending(st, LINK, async (p) => p.kind === "medication"
+    ? { already: true, mine: false, done: { by: "Jordan" } } : { done: { by: "Jess" } }, isPassingError);
+  const row = (p: typeof dose, id = p.itemId) => ({ kind: p.kind, id, due: new Date(p.due).toISOString(), done: null as unknown });
+  const other = row(dose, "other");
+  const pets = [{ id: dose.petId, today: [row(dose), row(dinner), other] }];
+  const after = withSent(pets, answers.shows)[0].today;
+  check("sent rows show who did them", (after[0].done as { by: string })?.by === "Jordan" && (after[1].done as { by: string })?.by === "Jess");
+  check("a row that wasn't sent is the same object", after[2] === other);
+  undoPending(st, LINK, dinner);
+  const undone = await flushPending(st, LINK, async () => ({ undone: true }), isPassingError);
+  check("a sent Undo shows not done", withSent([{ id: dinner.petId, today: after }], undone.shows)[0].today[1].done === null);
+  addPending(st, LINK, dose);
+  const kept = await flushPending(st, LINK, async () => { throw new Error(OFFLINE); }, isPassingError);
+  check("not sent: nothing changes", kept.shows.size === 0);
 }
 
 // Resending one that did arrive answers "already" on the server: functions
