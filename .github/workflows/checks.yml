@@ -1,7 +1,7 @@
 # Type-check and the logic tests in scripts/ on each push and pull request.
-# The three tests that need the Firebase emulators and the app's rules
-# (web-app-rules, web-sitter-rules, waitlist) run in the app repo's CI, which
-# clones this site next to it.
+# The tests that need the Firebase emulators and the app's rules (web-*-rules,
+# waitlist) or the app's shared cases (sitter-dose-card, tests/late-rule-cases.json)
+# run in the app repo's CI (tests/run-all.sh), which clones this site next to it.
 name: Checks
 
 on:
@@ -25,7 +25,7 @@ jobs:
         run: |
           fails=0
           for t in scripts/*-test.mts; do
-            case "$(basename "$t")" in web-app-rules-test.mts|web-sitter-rules-test.mts|waitlist-test.mts) continue ;; esac
+            case "$(basename "$t")" in web-app-rules-test.mts|web-sitter-rules-test.mts|web-uploads-rules-test.mts|web-stamps-rules-test.mts|web-feeding-rules-test.mts|waitlist-test.mts|sitter-dose-card-test.mts) continue ;; esac
             code=0; out="$(NODE_NO_WARNINGS=1 node "$t" 2>&1)" || code=$?
             if [ $code -ne 0 ] || echo "$out" | grep -q '^WRONG'; then
               echo "FAIL $t (exit $code)"

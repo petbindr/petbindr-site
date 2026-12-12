@@ -93,7 +93,9 @@ check("8 AM on the November change day (PST)", dateIn(2026, 10, 1, 8, 0, LA).toI
 // The "<city> time" label
 check("label while away", awayLabel([LA], now, "Asia/Tokyo") === "Los Angeles time");
 check("no label at home", awayLabel([LA], now, LA) === null);
-check("no label in a zone with the same clock (Vancouver)", awayLabel([LA], now, "America/Vancouver") === null);
+// Tijuana keeps US clock changes by law. (Vancouver was used before, but newer tz data
+// keeps British Columbia on UTC-7 from November 2026, so Node versions disagreed.)
+check("no label in a zone with the same clock (Tijuana)", awayLabel([LA], now, "America/Tijuana") === null);
 check("no label without a home zone", awayLabel([undefined], now, "Asia/Tokyo") === null);
 
 // Today's away label per pet (review 2026-12-01 #15)
