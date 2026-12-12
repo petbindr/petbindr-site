@@ -60,7 +60,7 @@ const topics: { id: string; title: string; body: React.ReactNode }[] = [
     body: (
       <>
         <p>
-          Open your pet, tap <strong>Share</strong>, and choose what the sitter can see. If your sitter doesn&rsquo;t
+          Open your pet, tap the <strong>Share</strong> button at the top (a person with a plus sign), and choose what the sitter can see. If your sitter doesn&rsquo;t
           want an app or an account, make a <strong>sitter link</strong> they can open in any browser.
         </p>
         <p>

@@ -69,7 +69,7 @@ const faqs: { id?: string; q: string; a: React.ReactNode }[] = [
     a: (
       <>
         <p>
-          Open your pet, tap <strong>Share</strong>, and choose what the sitter can see (for example feeding and
+          Open your pet, tap the <strong>Share</strong> button at the top (a person with a plus sign), and choose what the sitter can see (for example feeding and
           medications, but not your home access codes). You can set a start and end date. <strong>Preview as sitter</strong>{" "}
           shows you their screen before you send anything.
         </p>
