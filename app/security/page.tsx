@@ -157,12 +157,15 @@ const sections: { title: string; body: React.ReactNode }[] = [
     body: (
       <>
         <p>
-          You can delete your account and everything in it yourself, any time: in the app under{" "}
+          You can delete your account yourself, any time: in the app under{" "}
           <strong>Account &rarr; Delete Account</strong>, or on{" "}
           <Link href="/app" className="text-(--bindr-navy) underline">
             petbindr.com/app
           </Link>{" "}
-          under <strong>Your account</strong>. That also turns off every link and share you made.
+          under <strong>Your account</strong>. That also ends every link and share you made, except
+          on a pet a co-owner takes over: those pass to them, without your home access codes. The{" "}
+          <Link href="/privacy" className="text-(--bindr-navy) underline">Privacy Policy</Link> says
+          what stays with other people.
         </p>
         <p>
           If something doesn&rsquo;t look right, or you&rsquo;d like help with anything, email{" "}

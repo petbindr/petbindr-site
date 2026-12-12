@@ -15,7 +15,8 @@ export const metadata: Metadata = {
 // Keep every answer true of the app as it ships today (same rule as /security).
 // Don't add claims until the feature exists.
 
-const faqs: { q: string; a: React.ReactNode }[] = [
+// id: an address for that answer (/faq#reminders), used by /support
+const faqs: { id?: string; q: string; a: React.ReactNode }[] = [
   {
     q: "What is PetBindr?",
     a: (
@@ -63,6 +64,7 @@ const faqs: { q: string; a: React.ReactNode }[] = [
     ),
   },
   {
+    id: "share-with-sitter",
     q: "How do I share my pet with a sitter?",
     a: (
       <>
@@ -78,6 +80,7 @@ const faqs: { q: string; a: React.ReactNode }[] = [
     ),
   },
   {
+    id: "sitter-link",
     q: "My sitter doesn't want to install anything. What now?",
     a: (
       <p>
@@ -176,6 +179,7 @@ const faqs: { q: string; a: React.ReactNode }[] = [
     ),
   },
   {
+    id: "reminders",
     q: "Will it remind me about feedings and medications?",
     a: (
       <p>
@@ -185,6 +189,7 @@ const faqs: { q: string; a: React.ReactNode }[] = [
     ),
   },
   {
+    id: "missed-dose",
     q: "Can I set when a missed dose counts as missed?",
     a: (
       <p>
@@ -230,6 +235,7 @@ const faqs: { q: string; a: React.ReactNode }[] = [
     a: <p>Yes. You can mark a pet as passed, and their record is kept in a memorial section on your Home screen.</p>,
   },
   {
+    id: "forgot-password",
     q: "I forgot my password.",
     a: (
       <p>
@@ -239,11 +245,12 @@ const faqs: { q: string; a: React.ReactNode }[] = [
     ),
   },
   {
+    id: "delete-account",
     q: "How do I delete my account and data?",
     a: (
       <p>
         In the app, go to your account menu and choose <strong>Delete Account</strong>. It deletes your pets, records,
-        photos and sign-in. If you&rsquo;d rather we do it, email{" "}
+        photos and sign-in. A pet that has a co-owner goes to them instead. If you&rsquo;d rather we do it, email{" "}
         <a href="mailto:hello@petbindr.com" className="underline text-(--bindr-navy)">hello@petbindr.com</a>. More in the{" "}
         <Link href="/privacy" className="underline text-(--bindr-navy)">privacy policy</Link> and{" "}
         <Link href="/security" className="underline text-(--bindr-navy)">how we protect your info</Link>.
@@ -287,13 +294,14 @@ export default function FaqPage() {
           Help and FAQ
         </h1>
         <p className="font-inter text-(--charcoal) leading-relaxed mb-12" style={{ fontSize: "18px" }}>
-          Quick answers, in plain words. Can&rsquo;t find yours? Email{" "}
+          Quick answers, in plain words. Can&rsquo;t find yours? See{" "}
+          <Link href="/support" className="underline text-(--bindr-navy)">Support</Link> or email{" "}
           <a href="mailto:hello@petbindr.com?subject=PetBindr%20help" className="underline text-(--bindr-navy)">hello@petbindr.com</a>.
         </p>
 
         <div className="space-y-10">
           {faqs.map((f) => (
-            <section key={f.q}>
+            <section key={f.q} id={f.id} className="scroll-mt-6">
               <h2 className="font-fraunces font-semibold text-(--bindr-navy) mb-3" style={{ fontSize: "22px" }}>
                 {f.q}
               </h2>

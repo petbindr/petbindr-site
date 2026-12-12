@@ -15,7 +15,7 @@ export const metadata: Metadata = {
 // PetBindr/PetBindr/PrivacyInfo.xcprivacy. Every statement must be true of the
 // app and website as they ship. Not legal advice: have it reviewed before launch.
 
-const LAST_UPDATED = "December 4, 2026";
+const LAST_UPDATED = "December 12, 2026";
 
 const link = "text-(--bindr-navy) underline";
 
@@ -55,8 +55,8 @@ const sections: { title: string; body: React.ReactNode }[] = [
           <strong>What you add about your pets and home.</strong> Pet profiles and photos, feeding
           and medication schedules, health records, vet and groomer details, notes, diary entries,
           routines, and, if you choose to add them, home access details such as alarm and lockbox
-          codes and Wi-Fi. If you add emergency contacts or vet details, that includes other
-          people&rsquo;s names and phone numbers; please only add people who&rsquo;d expect it.
+          codes and Wi-Fi. If you add emergency contacts or vet details, or type in a sitter for a
+          sit, that includes other people&rsquo;s names, phone numbers, and (for a sitter) email; please only add people who&rsquo;d expect it.
         </p>
         <p>
           <strong>Sharing and sits.</strong> Who you&rsquo;ve invited (their email address), what
@@ -70,8 +70,8 @@ const sections: { title: string; body: React.ReactNode }[] = [
           dates, which pets it covers, and your phone number if you choose to show it. When someone
           opens a link, we record when it was opened and the kind of device (for example
           &ldquo;iPhone&rdquo; or &ldquo;Android phone&rdquo;) so you can see it&rsquo;s been used,
-          plus the check-offs made on it, and each time someone views your home access on a link you
-          turned it on for. We don&rsquo;t ask people using a link for an account,
+          plus the check-offs made on it, any note or photos a sitter sends you from it, and each time
+          someone views your home access on a link you turned it on for. We don&rsquo;t ask people using a link for an account,
           name, or email, and we don&rsquo;t store anything else about them. Like any website, our
           hosting providers keep short-lived technical request logs.
         </p>
@@ -84,10 +84,10 @@ const sections: { title: string; body: React.ReactNode }[] = [
         <p>
           <strong>How the app is used.</strong> A small set of events, such as &ldquo;signed
           up&rdquo;, &ldquo;added a pet&rdquo;, &ldquo;sent an invite&rdquo;, or &ldquo;checked off a
-          task&rdquo;, so we can see which features help. These events don&rsquo;t include your
+          task&rdquo;, and the last day you used PetBindr, so we can see which features help. These events don&rsquo;t include your
           pets&rsquo; names, notes, or contact details.
         </p>
-        <p><strong>Crash reports.</strong> If the app crashes, technical details about the crash.</p>
+        <p><strong>Crash and error reports.</strong> If the app crashes, or something in it fails (such as a save), technical details about what went wrong, with your account ID.</p>
         <p>
           <strong>Website and waitlist.</strong> If you join the waitlist, your email address, and
           where your visit came from if we can tell (a campaign tag in the link you followed, or
@@ -98,9 +98,9 @@ const sections: { title: string; body: React.ReactNode }[] = [
           the referring site, the country, and the kind of device and browser.
         </p>
         <p>
-          <strong>What we don&rsquo;t collect.</strong> The &ldquo;find a vet nearby&rdquo; search
-          uses your location on your phone through Apple Maps; we don&rsquo;t receive or store your
-          location. We don&rsquo;t collect payment information.
+          <strong>What we don&rsquo;t collect.</strong> The vet clinic search can use your location, if you
+          allow it, to look near you. Your search and the area it covers go from your phone to Apple
+          Maps; we don&rsquo;t receive or store your location. We don&rsquo;t collect payment information.
         </p>
       </>
     ),
@@ -135,7 +135,7 @@ const sections: { title: string; body: React.ReactNode }[] = [
           <li><strong>Google Firebase</strong> (Google LLC): sign-in, database, photo storage, notifications, analytics, and crash reporting.</li>
           <li><strong>Resend</strong>: sending our emails.</li>
           <li><strong>Vercel</strong>: hosting the petbindr.com website, and counting visits to it.</li>
-          <li><strong>Apple</strong>: delivering notifications to your iPhone.</li>
+          <li><strong>Apple</strong>: delivering notifications to your iPhone, and finding vet clinics in Apple Maps when you search for one.</li>
         </ul>
         <p>
           <strong>Legal reasons.</strong> If required by law, or to protect someone&rsquo;s safety.
@@ -155,8 +155,8 @@ const sections: { title: string; body: React.ReactNode }[] = [
       <p>
         We keep your information while you have an account. When people you shared with lose
         access, because you turned it off or the end date passed, they can no longer see your
-        information. Deleting your account in the app removes your information right away; if you
-        ask us by email instead, we&rsquo;ll delete it within 30 days. Our database is backed up
+        information. Deleting your account yourself removes your information right away, except for
+        what stays with other people (see Your choices below); if you ask us by email instead, we&rsquo;ll delete it within 30 days. Our database is backed up
         daily and each backup is kept for 14 days, so deleted information is fully gone from backups
         within 14 days. We keep something longer only where the law requires it. Waitlist emails are
         kept until you unsubscribe or ask us to remove them. Unsaved &ldquo;Try it first&rdquo;
@@ -173,7 +173,7 @@ const sections: { title: string; body: React.ReactNode }[] = [
       <ul className="list-disc pl-5 space-y-2">
         <li><strong>Sharing:</strong> change or remove anyone&rsquo;s access at any time in Sharing &amp; Sits, and turn home access off for anyone on the pet&rsquo;s Home Access screen.</li>
         <li><strong>Notifications:</strong> turn them off in the app&rsquo;s Notification Settings or in iPhone Settings.</li>
-        <li><strong>Your information:</strong> view and edit it in the app. To get a copy, use Account &rarr; Export My Data in the app, or Download My Data at petbindr.com/app. To delete everything, use Account &rarr; Delete Account in the app, or Delete Account at petbindr.com/app: it deletes your account, pets, records, photos, home information, and reminders, and ends access for everyone you shared with, except on a pet a co-owner takes over: the shares and sitter links you made for it pass to them, so sitters keep access (a sitter link for pets that go to different people ends), but access to your home details ends because those are deleted. Shares on pets nobody else owns end. Check-offs and updates you made on other people&rsquo;s pets stay with those pets. You can also email <a href="mailto:hello@petbindr.com" className={link}>hello@petbindr.com</a> for either.</li>
+        <li><strong>Your information:</strong> view and edit it in the app. To get a copy, use Account &rarr; Export My Data in the app, or Download My Data at petbindr.com/app. To delete everything, use Account &rarr; Delete Account in the app, or Delete Account at petbindr.com/app: it deletes your account, pets, records, photos, home information, and reminders, and ends access for everyone you shared with, except on a pet a co-owner takes over: the shares and sitter links you made for it pass to them, so sitters keep access (a sitter link for pets that go to different people ends), but access to your home details ends because those are deleted. Shares on pets nobody else owns end. Check-offs, updates, and records you added to pets that stay with someone else are kept as part of the pet&rsquo;s history, with &ldquo;Former member&rdquo; in place of your name and your photo removed. If you cared for someone&rsquo;s pet, they also keep what they typed about you for a sit (such as your name, phone number, and email) and their record of when you viewed their home details. You can also email <a href="mailto:hello@petbindr.com" className={link}>hello@petbindr.com</a> for either.</li>
         <li>Depending on where you live, you may have additional rights to access, correct, or delete your information, or to object to how it&rsquo;s used. Email us and we&rsquo;ll help.</li>
       </ul>
     ),

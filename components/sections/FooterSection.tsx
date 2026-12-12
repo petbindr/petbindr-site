@@ -51,6 +51,9 @@ export default function FooterSection() {
           <Link href="/faq" className="font-inter text-(--slate-gray) hover:text-(--bindr-navy) transition-colors" style={{ fontSize: "14px" }}>
             Help
           </Link>
+          <Link href="/support" className="font-inter text-(--slate-gray) hover:text-(--bindr-navy) transition-colors" style={{ fontSize: "14px" }}>
+            Support
+          </Link>
           <Link href="/pet-sitter-instructions-template" className="font-inter text-(--slate-gray) hover:text-(--bindr-navy) transition-colors" style={{ fontSize: "14px" }}>
             Sitter template
           </Link>

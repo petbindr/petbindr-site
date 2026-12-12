@@ -1,5 +1,6 @@
 import Image from "next/image";
 import FadeIn from "@/components/FadeIn";
+import AppStoreLink from "@/components/AppStoreLink";
 import WaitlistForm from "@/components/WaitlistForm";
 
 export default function Hero() {
@@ -46,6 +47,7 @@ export default function Hero() {
           </FadeIn>
 
           <FadeIn delay={0.2}>
+            <AppStoreLink />
             <WaitlistForm variant="light" />
           </FadeIn>
 

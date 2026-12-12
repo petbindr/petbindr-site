@@ -10,6 +10,7 @@ export const metadata: Metadata = {
 const links = [
   { href: "/", label: "PetBindr home" },
   { href: "/faq", label: "Questions and answers" },
+  { href: "/support", label: "Get help" },
   { href: "/pet-sitter-instructions-template", label: "Free pet sitter instructions template" },
   { href: "/app", label: "Open PetBindr in your browser" },
 ];

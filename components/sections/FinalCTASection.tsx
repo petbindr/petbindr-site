@@ -1,4 +1,5 @@
 import FadeIn from "@/components/FadeIn";
+import AppStoreLink from "@/components/AppStoreLink";
 import WaitlistForm from "@/components/WaitlistForm";
 
 export default function FinalCTASection() {
@@ -19,6 +20,7 @@ export default function FinalCTASection() {
         </FadeIn>
 
         <FadeIn delay={0.1}>
+          <AppStoreLink />
           <WaitlistForm variant="dark" />
         </FadeIn>
       </div>

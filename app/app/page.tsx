@@ -35,6 +35,7 @@ export default function AppPage() {
           <Link href="/privacy" className={footerLink}>Privacy</Link>
           <Link href="/terms" className={footerLink}>Terms</Link>
           <Link href="/security" className={footerLink}>Security</Link>
+          <Link href="/support" className={footerLink}>Support</Link>
           <a href="mailto:hello@petbindr.com" className={footerLink}>hello@petbindr.com</a>
         </nav>
         <p className="font-inter text-(--slate-gray)" style={{ fontSize: "13px" }}>© PetBindr LLC 2026</p>
