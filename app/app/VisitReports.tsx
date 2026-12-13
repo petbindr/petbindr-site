@@ -11,7 +11,7 @@ import { collection, limit, onSnapshot, orderBy, query, where, type Timestamp } 
 import { getBlob, ref } from "firebase/storage";
 import { asImage } from "./attachments";
 import { firebase } from "./firebase";
-import { storagePath } from "./PetPage";
+import { storagePath } from "./storagePath";
 
 type Item = { pet: string; title: string; kind: string; time: Date | null; detail: string };
 type Report = {

@@ -2,6 +2,7 @@ import type { Metadata, Viewport } from "next";
 import Image from "next/image";
 import Link from "next/link";
 import HomeApp from "./HomeApp";
+import { SIGNED_IN_HINT } from "./signedInHint";
 
 // petbindr.com/app: PetBindr in the browser for co-owners without an iPhone
 // (Android, or a computer). See HomeApp.tsx. Branded like the rest of the
@@ -24,11 +25,18 @@ export const metadata: Metadata = {
 
 export const viewport: Viewport = { themeColor: "#FBF8F3" };
 
+// Before anything else draws: a browser someone is signed in on shows "Loading…"
+// instead of the sign-in form while Firebase loads (HomeApp.tsx, list 75 #5)
+const hintScript = `try{if(localStorage.getItem(${JSON.stringify(SIGNED_IN_HINT)})==="1")document.documentElement.dataset.pbSignedIn="1"}catch(e){}`;
+const hintStyle = ".pb-when-signed-in{display:none}html[data-pb-signed-in] .pb-when-signed-in{display:block}html[data-pb-signed-in] .pb-when-signed-out{display:none}";
+
 const footerLink = "font-inter text-(--slate-gray) hover:text-(--bindr-navy) transition-colors";
 
 export default function AppPage() {
   return (
     <main style={{ background: "var(--warm-cream)", minHeight: "100vh" }} className="theme-auto px-4 pb-8 flex flex-col">
+      <script dangerouslySetInnerHTML={{ __html: hintScript }} />
+      <style dangerouslySetInnerHTML={{ __html: hintStyle }} />
       <nav className="max-w-xl w-full mx-auto py-5 md:py-6 print:hidden">
         <Link href="/" aria-label="PetBindr home">
           <Image src="/logo.png" alt="PetBindr" width={320} height={103} priority className="w-[120px] md:w-[140px] h-auto" />
