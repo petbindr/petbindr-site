@@ -28,11 +28,21 @@ import { medsWithReadings } from "./glucoseSeen";
 // Loaded when opened: the pet page has the editors (list 75 #5)
 const PetPage = dynamic(() => import("./PetPage"), { loading: () => <p className="font-inter text-(--slate-gray)">Loading…</p> });
 const SitterLinkMaker = dynamic(() => import("./SitterLinkMaker"));
-import VisitReports from "./VisitReports";
+// Cards further down Today, each its own file (list 76 #10)
+const VisitReports = dynamic(() => import("./VisitReports"));
+const AccountCard = dynamic(() => import("./AccountCard"));
+const SitInvites = dynamic(() => import("./SitterMode").then((m) => m.SitInvites));
+const MyClients = dynamic(() => import("./SitterMode").then((m) => m.MyClients));
+// Everything this page and the pet page load on demand, loaded from where each is used (so
+// they're the same files, see PetPage's petPageParts), for the offline copy.
+// scripts/app-screens-test.mts checks that every dynamic import in this file is in it.
+const todayParts = (): Promise<unknown>[] => [
+  import("./PetPage").then((m) => Promise.allSettled(m.petPageParts())),
+  import("./SitterLinkMaker"), import("./VisitReports"), import("./AccountCard"), import("./SitterMode"), import("./signOut"),
+];
 import { IPHONE_APP_NOT_OUT } from "./iphoneApp";
-import AccountCard from "./AccountCard";
 import { pushStateHere, tidyHere, turnOffHere, turnOnHere, type Entry as PushEntry, type PushState } from "./webPush";
-import { SitInvites, MyClients, type PetView } from "./SitterMode";
+import type { PetView } from "./SitterMode";
 import { toSit, isLive, isUpcoming, clientsFrom, sitsByPet, may, doneToday, type Sit, type ShareDoc } from "./sitter";
 import { SPECIES_GROUPS } from "./species";
 import { keepForOffline } from "./offlineFiles";
@@ -115,8 +125,9 @@ function SignedIn({ user }: { user: User }) {
   // A pet's page is "#pet/<id>", so the browser's Back button returns to Today
   const [openPetId, setOpenPetId] = useState<string | null>(null);
   // Offline (list 76 #8): the pet page and its Emergency card open with no signal after one
-  // visit, also when no pet was opened then (its file was never kept: "This page couldn't load")
-  useEffect(() => { void keepForOffline("/app-sw.js", "/app", () => [import("./PetPage")]); }, []);
+  // visit, also when no pet was opened then (its file was never kept: "This page couldn't load").
+  // Every screen loaded on demand (list 76 #10) is loaded and kept the same way.
+  useEffect(() => { void keepForOffline("/app-sw.js", "/app", todayParts); }, []);
   useEffect(() => {
     const read = () => setOpenPetId(/^#pet\/(.+)$/.exec(window.location.hash)?.[1] || null);
     read();

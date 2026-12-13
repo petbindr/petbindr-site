@@ -16,21 +16,36 @@ import { Files } from "./RecordFiles";
 import { petPhotoJpeg, setPetPhoto, requireOnline, uploadErrorMessage } from "./uploads";
 import { firebase } from "./firebase";
 import { toDate, repeatSummary, fmtDayTime, validZone, mealClockTime, type MedicationSchedule, type MealRepeat, type FeedingSchedule } from "./today";
-import AddToRecord from "./AddToRecord";
 import { storagePath } from "./storagePath";
-import CareEditor from "./CareEditor";
 import { IPHONE_APP_NOT_OUT } from "./iphoneApp";
-import { VaccinesEditor, AllergiesEditor, RemindersEditor, type AllergyDoc } from "./HealthEditors";
+import type { AllergyDoc } from "./HealthEditors";
 import dynamic from "next/dynamic";
+const loadingText = () => <p className="font-inter text-(--slate-gray)">Loading…</p>;
+// Loaded on demand (list 76 #10): opened by a tap (the Emergency card, a
+// record's editor) or a card further down the page (the editors), so the page itself
+// draws first. All of them are kept for offline once the service worker is in control.
+const EmergencyCard = dynamic(() => import("./EmergencyCard"), { loading: loadingText });
+const EditRecord = dynamic(() => import("./EditRecord"), { loading: loadingText });
+const CareEditor = dynamic(() => import("./CareEditor"));
+const AddToRecord = dynamic(() => import("./AddToRecord"));
+const VaccinesEditor = dynamic(() => import("./HealthEditors").then((m) => m.VaccinesEditor));
+const AllergiesEditor = dynamic(() => import("./HealthEditors").then((m) => m.AllergiesEditor));
+const RemindersEditor = dynamic(() => import("./HealthEditors").then((m) => m.RemindersEditor));
+// Loading these from here (not from a list elsewhere) gets the same files the page asks for:
+// webpack can split a screen differently for another importer (seen with HealthSummary).
+// SignedIn.tsx calls this for the offline copy; scripts/app-screens-test.mts checks that
+// every dynamic import in this file is in it.
+export const petPageParts = (): Promise<unknown>[] => [
+  import("./EmergencyCard"), import("./EditRecord"), import("./CareEditor"), import("./AddToRecord"),
+  import("./HealthEditors"), import("./History"), import("./HealthSummary"),
+];
 // Loaded when "Health Summary (print)" is tapped (list 75 #5)
 const HealthSummary = dynamic(() => import("./HealthSummary"), { loading: () => <p className="font-inter text-(--slate-gray)">Loading…</p> });
 // Loaded when "Dose and Feeding History" is tapped (list 75 #8)
 const History = dynamic(() => import("./History"), { loading: () => <p className="font-inter text-(--slate-gray)">Loading…</p> });
 import { frequencyLabel, wallIn, type Medication, type Schedule } from "./care";
 import { latestVaccines, weightSummary, weighings, vaccineStatus, licenseLine, newest, fmtDay, fmtWeight, isWeightUnit, type HealthRecord, type License } from "./health";
-import EditRecord from "./EditRecord";
 import { supportsFixedStatus } from "./species";
-import EmergencyCard from "./EmergencyCard";
 
 type Stamp = Parameters<typeof toDate>[0];
 type Vet = { name?: string; veterinarianName?: string; phoneNumber?: string; address?: string; city?: string; state?: string; zipCode?: string };

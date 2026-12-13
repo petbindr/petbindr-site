@@ -13,6 +13,19 @@ import { doc, getDocFromServer, serverTimestamp, writeBatch, type FieldValue, ty
 export const DOSE_KEPT = "dose-kept";
 export const MEAL_KEPT = "meal-kept";
 
+/** Who a log names as its maker: a meal's completedBy, a dose's givenBy or ownerId. The app's
+ *  LogOwner.loggedBy reads a dose's ownerId only: PetBindr tests/undo-rule-cases.json, which
+ *  scripts/rule-cases-test.mts runs, lists that difference (list 76 #11, finding fl76 O2-3). */
+export function loggedBy(data: Record<string, unknown> | null | undefined, isMeal: boolean): unknown {
+  return data ? (isMeal ? data.completedBy : (data.givenBy || data.ownerId)) ?? null : null;
+}
+
+/** A refused Undo or amount change on a log someone else made: theirs stays ("kept") */
+export function keptBySomeoneElse(data: Record<string, unknown> | null | undefined, isMeal: boolean, uid: string): boolean {
+  const by = loggedBy(data, isMeal);
+  return !!by && by !== uid;
+}
+
 async function undoOwn(db: Firestore, petId: string, logId: string, uid: string, isMeal: boolean, amount?: string | FieldValue) {
   const ref = doc(db, `pets/${petId}/${isMeal ? "feedingLogs" : "medicationLogs"}/${logId}`);
   const batch = writeBatch(db);
@@ -26,9 +39,7 @@ async function undoOwn(db: Firestore, petId: string, logId: string, uid: string,
     const code = (err as { code?: string }).code || "";
     if (code.includes("permission-denied")) {
       const snap = await getDocFromServer(ref).catch(() => null);
-      const data = snap?.exists() ? snap.data() : null;
-      const by = data ? (isMeal ? data.completedBy : (data.givenBy || data.ownerId)) : null;
-      if (by && by !== uid) {
+      if (keptBySomeoneElse(snap?.exists() ? snap.data() : null, isMeal, uid)) {
         throw Object.assign(new Error(`Someone else logged this ${isMeal ? "meal" : "dose"}`), { code: isMeal ? MEAL_KEPT : DOSE_KEPT });
       }
     }

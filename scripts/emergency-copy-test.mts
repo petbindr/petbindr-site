@@ -80,7 +80,10 @@ check("page: drops it when the link answers it no longer works", /else dropCopy\
 check("page: a failed load with a copy shows the saved card", /readCopy\(linkStorage\(\), token, Date\.now\(\)\)/.test(view) && view.includes("<SavedEmergency"));
 check("page: registers /s-sw.js for /s", view.includes(`keepForOffline("/s-sw.js", "/s")`));
 const signedIn = readFileSync(join(here, "../app/app/SignedIn.tsx"), "utf8");
-check("/app: keeps the pet page's files (its Emergency card) for offline", signedIn.includes(`keepForOffline("/app-sw.js", "/app", () => [import("./PetPage")])`));
+const petPage = readFileSync(join(here, "../app/app/PetPage.tsx"), "utf8");
+check("/app: keeps every on-demand screen's files (the pet page, its Emergency card) for offline",
+  signedIn.includes(`keepForOffline("/app-sw.js", "/app", todayParts)`) && signedIn.includes(`import("./PetPage").then((m) => Promise.allSettled(m.petPageParts()))`)
+  && /petPageParts = [^;]*import\("\.\/EmergencyCard"\)/.test(petPage));
 
 console.log(`${ok} ok, ${bad} wrong`);
 process.exit(bad === 0 ? 0 : 1);
