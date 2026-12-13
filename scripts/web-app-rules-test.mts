@@ -332,6 +332,24 @@ check("dose undone", !(await getDoc(doc(db, `pets/rex/medicationLogs/${dose.id}`
   await admin.doc(`pets/rex/medicationLogs/${owners.id}`).delete();
 }
 
+// Dose and feeding history (list 75 #8): the pages History.tsx reads, as a co-owner
+{
+  const { PAGE_LIMIT } = await import("../app/app/logHistory.ts");
+  const since = new Date(now.getTime() - 9 * 86400000), before = new Date(now.getTime() + 86400000);
+  await admin.doc("pets/rex/medicationLogs/WEBTEST-HIST").set({ ...medicationLogDoc("rex", "m1", "Apoquel", "5 mg", due, "owner", now, "WEBTEST-HIST").data });
+  await admin.doc("pets/rex/feedingLogs/WEBTEST-HISTMEAL").set({ ...feedingLogDoc("rex", "am", "owner", "Marcus", now, "all").data });
+  const doses = await getDocs(query(collection(db, "pets/rex/medicationLogs"), where("actualTime", ">=", since), where("actualTime", "<", before), orderBy("actualTime", "desc"), limit(PAGE_LIMIT)));
+  check("history: a co-owner reads a page of dose logs", doses.docs.some((d) => d.id === "WEBTEST-HIST"));
+  const meals = await getDocs(query(collection(db, "pets/rex/feedingLogs"), where("date", ">=", since), orderBy("date", "desc"), limit(PAGE_LIMIT)));
+  check("history: and of meal logs", meals.docs.some((d) => d.id === "WEBTEST-HISTMEAL"));
+  await denied("history: not another family's pet", getDocs(query(collection(db, "pets/other/medicationLogs"), where("actualTime", ">=", since), orderBy("actualTime", "desc"), limit(PAGE_LIMIT))));
+  // A note and reading on the owner's dose (the app's Medication History note editor)
+  await updateDoc(doc(db, "pets/rex/medicationLogs/WEBTEST-HIST"), { notes: "Gave it with food", glucose: deleteField() });
+  check("history: a co-owner adds a note to the owner's dose", (await admin.doc("pets/rex/medicationLogs/WEBTEST-HIST").get()).data()?.notes === "Gave it with food");
+  await admin.doc("pets/rex/medicationLogs/WEBTEST-HIST").delete();
+  await admin.doc("pets/rex/feedingLogs/WEBTEST-HISTMEAL").delete();
+}
+
 // Changing a dose someone else logged (Fresh list 15 O4): a co-owner may, any log
 {
   const owners = medicationLogDoc("rex", "m1", "Apoquel", "5 mg", due, "owner", now, "WEBTEST-OWNERS");

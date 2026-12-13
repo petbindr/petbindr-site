@@ -15,7 +15,7 @@ import { telHref, canDial } from "./sitter";
 import { Files } from "./RecordFiles";
 import { petPhotoJpeg, setPetPhoto, requireOnline, uploadErrorMessage } from "./uploads";
 import { firebase } from "./firebase";
-import { toDate, repeatSummary, fmtDayTime, validZone, mealClockTime, type MedicationSchedule, type MealRepeat } from "./today";
+import { toDate, repeatSummary, fmtDayTime, validZone, mealClockTime, type MedicationSchedule, type MealRepeat, type FeedingSchedule } from "./today";
 import AddToRecord from "./AddToRecord";
 import { storagePath } from "./storagePath";
 import CareEditor from "./CareEditor";
@@ -24,6 +24,8 @@ import { VaccinesEditor, AllergiesEditor, RemindersEditor, type AllergyDoc } fro
 import dynamic from "next/dynamic";
 // Loaded when "Health Summary (print)" is tapped (list 75 #5)
 const HealthSummary = dynamic(() => import("./HealthSummary"), { loading: () => <p className="font-inter text-(--slate-gray)">Loading…</p> });
+// Loaded when "Dose and Feeding History" is tapped (list 75 #8)
+const History = dynamic(() => import("./History"), { loading: () => <p className="font-inter text-(--slate-gray)">Loading…</p> });
 import { frequencyLabel, wallIn, type Medication, type Schedule } from "./care";
 import { latestVaccines, weightSummary, newest, fmtDay, fmtWeight, isWeightUnit, type HealthRecord } from "./health";
 
@@ -66,6 +68,7 @@ export default function PetPage({ petId, onBack, sitter }: { petId: string; onBa
   // (list 75 #4). A sitter's share can hide lists on purpose, so not for sitters.
   const [failed, setFailed] = useState<string[]>([]);
   const [summary, setSummary] = useState(false);
+  const [history, setHistory] = useState(false);
   // The pet's photo from the website (Fresh list 22 #9). It's always
   // profile.jpg, so photoURL doesn't change: `photoVersion` loads it again.
   const [photoVersion, setPhotoVersion] = useState(0);
@@ -121,7 +124,7 @@ export default function PetPage({ petId, onBack, sitter }: { petId: string; onBa
     }
   }
 
-  useEffect(() => { window.scrollTo(0, 0); setSummary(false); }, [petId]);
+  useEffect(() => { window.scrollTo(0, 0); setSummary(false); setHistory(false); }, [petId]);
 
   if (pet === undefined) return <p className="font-inter text-(--slate-gray)">Loading…</p>;
   if (pet === null) {
@@ -244,6 +247,21 @@ export default function PetPage({ petId, onBack, sitter }: { petId: string; onBa
               </li>
             ))}
           </ul>
+        </Card>
+      )}
+
+      {owner && (meds.length > 0 || items.length > 0) && (
+        <Card title="Dose and Feeding History">
+          {history ? (
+            <History petId={petId} petName={name} timeZone={tz} medications={meds} feeding={feeding as FeedingSchedule} canEdit={owner} />
+          ) : (
+            <div className="font-inter space-y-2">
+              <p className="text-(--slate-gray)" style={{ fontSize: "15px" }}>
+                Who gave each dose and meal, and when, for the last 90 days: late, skipped and missed ones too. Handy for vet visits.
+              </p>
+              <button className="btn-ghost" style={{ padding: "8px 14px", fontSize: "15px" }} onClick={() => setHistory(true)}>Show History</button>
+            </div>
+          )}
         </Card>
       )}
 
