@@ -30,12 +30,19 @@ export async function keepForOffline(script: string, scope: string, warm: () => 
         setTimeout(done, 30_000);
       });
     }
-    await Promise.allSettled(warm());
-    const worker = navigator.serviceWorker.controller || reg.active;
-    if (!worker) return;
-    const loaded = performance.getEntriesByType("resource").map((e) => e.name);
-    const scripts = [...document.querySelectorAll<HTMLScriptElement | HTMLLinkElement>("script[src], link[href]")]
-      .map((el) => ("src" in el && el.src) || ("href" in el && el.href) || "");
-    worker.postMessage({ type: "keep", urls: buildFiles([...loaded, ...scripts], location.origin) });
+    const send = async () => {
+      await Promise.allSettled(warm());
+      const worker = navigator.serviceWorker.controller || reg.active;
+      if (!worker) return;
+      const loaded = performance.getEntriesByType("resource").map((e) => e.name);
+      const scripts = [...document.querySelectorAll<HTMLScriptElement | HTMLLinkElement>("script[src], link[href]")]
+        .map((el) => ("src" in el && el.src) || ("href" in el && el.href) || "");
+      worker.postMessage({ type: "keep", urls: buildFiles([...loaded, ...scripts], location.origin) });
+    };
+    await send();
+    // After a deploy the old worker still controls the first visit: "keep" went to it, and the new
+    // worker that takes over (deleting the old one's files) has only what the page named.
+    // Each new worker in control gets the list again (review fl76 iii-2).
+    navigator.serviceWorker.addEventListener("controllerchange", () => { void send().catch(() => {}); });
   } catch { /* the page works as before, only less of it offline */ }
 }

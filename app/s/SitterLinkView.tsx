@@ -8,7 +8,7 @@ import { telHref, canDial } from "../app/sitter";
 import { Disclaimer, ExpertLinks, KitChecklist, SubHeading } from "../app/EmergencyParts";
 import { POISON_LINES, POISON_LINE_DETAIL, expertLinksForAll } from "../app/emergency";
 import { keepForOffline } from "../app/offlineFiles";
-import { cardVets, emergencyCopyOf, saveCopy, dropCopy, readCopy, type CopyVet, type CopyContact, type EmergencyCopy } from "./emergencyCopy";
+import { cardVets, emergencyCopyOf, saveCopy, dropCopy, readCopy, sweepCopies, type CopyVet, type CopyContact, type EmergencyCopy } from "./emergencyCopy";
 import { CALL_TIMEOUT_MS, callFunctionAt, isLimitedError, isPassingError } from "./callFunction";
 import { doseCard, earlyDose } from "./doseCard";
 import {
@@ -258,6 +258,8 @@ export default function SitterLinkView() {
   useEffect(() => { flushRef.current = (link) => { void flush(link); }; }, [flush]);
 
   useEffect(() => {
+    // Every link's saved Emergency card past its time goes, not only this link's (review fl76 iii-3)
+    sweepCopies(linkStorage(), Date.now());
     // Just the link's own 43 characters: a "." or ")" picked up when copying broke it
     const raw = window.location.hash.replace(/^#/, "");
     const link = raw.match(/^[A-Za-z0-9_-]{43}/)?.[0] ?? raw;
@@ -297,6 +299,13 @@ export default function SitterLinkView() {
   // A dose stamp the server skipped as ahead of its clock (a fast phone's) counts from then, and may
   // change when a dose reads Overdue: load again at that moment, not at the next 5-minute refresh
   // (review fl67 i-3). Hidden, nothing: coming back loads at once.
+  const [slowLoad, setSlowLoad] = useState(false);
+  useEffect(() => {
+    if (data || loadError) { setSlowLoad(false); return; }
+    const t = setTimeout(() => setSlowLoad(true), SLOW_LOAD_MS);
+    return () => clearTimeout(t);
+  }, [data, loadError]);
+
   useEffect(() => {
     if (!token || !data || data.state !== "active") return;
     const wait = lateRecheckDelay(data.pets);
@@ -306,9 +315,11 @@ export default function SitterLinkView() {
   }, [data, token, load]);
 
   if (!data) {
-    // No signal (or no answer): the Emergency card from the last load, if this browser kept one
-    const copy = loadError && token ? readCopy(linkStorage(), token, Date.now()) : null;
-    if (copy) return <SavedEmergency copy={copy} error={loadError!} onRetry={() => token && load(token)} />;
+    // No signal (or no answer): the Emergency card from the last load, if this browser kept one.
+    // Also while a weak signal keeps the first load waiting past a few seconds (it can take 45 s;
+    // review fl76 iii-5): the page replaces it once it loads.
+    const copy = (loadError || slowLoad) && token ? readCopy(linkStorage(), token, Date.now()) : null;
+    if (copy) return <SavedEmergency copy={copy} error={loadError} onRetry={() => token && load(token)} />;
     return loadError ? (
       <Message heading="Couldn't load this page" text={loadError}>
         <button className="btn-coral" onClick={() => token && load(token)}>Try Again</button>
@@ -1269,16 +1280,20 @@ function EmergencyCallCard({ vets, contacts, pets }: {
 }
 
 /** No signal: the Emergency card as last loaded on this phone, said so, with the first aid kit list */
-function SavedEmergency({ copy, error, onRetry }: { copy: EmergencyCopy; error: string; onRetry: () => void }) {
+/** How long the first load may take before the saved Emergency card shows while it goes on (review fl76 iii-5) */
+const SLOW_LOAD_MS = 4000;
+
+/** `error` null: the page is still loading (a weak signal), and replaces this once it does */
+function SavedEmergency({ copy, error, onRetry }: { copy: EmergencyCopy; error: string | null; onRetry: () => void }) {
   const saved = new Date(copy.savedAt).toLocaleString(undefined, { weekday: "short", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
   return (
     <div className="space-y-6">
       <div role="status" className="rounded-2xl p-4 font-inter space-y-2" style={{ background: "var(--tone-note-bg, #E8F4F3)", border: "1px solid var(--mist-gray)" }}>
-        <p className="font-semibold text-(--charcoal)">Couldn&apos;t load this page</p>
+        <p className="font-semibold text-(--charcoal)">{error === null ? "Still loading this page" : "Couldn\u2019t load this page"}</p>
         <p className="text-(--charcoal)" style={{ fontSize: "0.9375rem" }}>
-          {error} Below is the emergency info saved on this phone ({saved}). Calls work without the internet; the rest of the page needs a connection.
+          {error === null ? "The signal is slow." : error} Below is the emergency info saved on this phone ({saved}). Calls work without the internet; the rest of the page needs a connection.
         </p>
-        <button className="btn-coral" onClick={onRetry}>Try Again</button>
+        {error !== null && <button className="btn-coral" onClick={onRetry}>Try Again</button>}
       </div>
       <EmergencyCallCard vets={copy.vets} contacts={copy.contacts} pets={copy.pets} />
       <Card title="First aid">

@@ -7,7 +7,7 @@
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { emergencyCopyOf, saveCopy, readCopy, dropCopy, copyKey, cardVets, COPY_MAX_AGE_MS } from "../app/s/emergencyCopy.ts";
+import { emergencyCopyOf, saveCopy, readCopy, dropCopy, copyKey, cardVets, COPY_MAX_AGE_MS, sweepCopies } from "../app/s/emergencyCopy.ts";
 
 let ok = 0, bad = 0;
 const check = (label: string, cond: boolean) => { cond ? ok++ : bad++; console.log(cond ? "ok   " : "WRONG", label); };
@@ -72,12 +72,35 @@ const blocked = { getItem: () => { throw new Error("blocked"); }, setItem: () =>
 saveCopy(blocked, LINK, copy); dropCopy(blocked, LINK);
 check("storage blocked or full: no copy, no error", readCopy(blocked, LINK, NOW) === null && readCopy(null, LINK, NOW) === null);
 
+// Review fl76 iii-4: a save that fails leaves no older copy behind
+const half = memory();
+saveCopy(half, LINK, copy);
+saveCopy({ ...half, setItem: () => { throw new Error("full"); } }, LINK, { ...copy, savedAt: NOW + 5 });
+check("a failed save drops the older copy (it may list what the owner removed)", readCopy(half, LINK, NOW) === null);
+
+// Review fl76 iii-3: every link's copy past its time goes on any /s visit, not only the one opened
+const listed = () => { const b = memory(); return { ...b, get length() { return b.m.size; }, key: (i: number) => [...b.m.keys()][i] ?? null }; };
+const many = listed();
+const L2 = "B".repeat(43), L3 = "C".repeat(43);
+saveCopy(many, LINK, copy);
+saveCopy(many, L2, { ...copy, expiresAt: NOW - 1 });
+many.m.set(copyKey(L3), "{not json");
+many.m.set("petbindr-pending-checkoffs", "[]");
+sweepCopies(many, NOW);
+check("sweep: expired and unreadable copies of other links deleted", !many.m.has(copyKey(L2)) && !many.m.has(copyKey(L3)));
+check("sweep: a live copy and other keys stay", many.m.has(copyKey(LINK)) && many.m.has("petbindr-pending-checkoffs"));
+sweepCopies(null, NOW);
+sweepCopies({ ...memory(), get length(): number { throw new Error("blocked"); }, key: () => null }, NOW);
+check("sweep: blocked storage, no error", true);
+
 // The page uses it as described (a wiring check: the browser check is in the NOTES entry)
 const here = dirname(fileURLToPath(import.meta.url));
 const view = readFileSync(join(here, "../app/s/SitterLinkView.tsx"), "utf8");
 check("page: saves the copy on each active load", /fresh\.state === "active"\) saveCopy\(linkStorage\(\), link, emergencyCopyOf\(fresh, Date\.now\(\)\)\)/.test(view));
 check("page: drops it when the link answers it no longer works", /else dropCopy\(linkStorage\(\), link\)/.test(view));
 check("page: a failed load with a copy shows the saved card", /readCopy\(linkStorage\(\), token, Date\.now\(\)\)/.test(view) && view.includes("<SavedEmergency"));
+check("page: sweeps every link's old copies on each visit", /sweepCopies\(linkStorage\(\), Date\.now\(\)\)/.test(view));
+check("page: a slow first load shows the saved card too (it's replaced once loaded)", view.includes("(loadError || slowLoad) && token ? readCopy(") && /setTimeout\(\(\) => setSlowLoad\(true\), SLOW_LOAD_MS\)/.test(view));
 check("page: registers /s-sw.js for /s", view.includes(`keepForOffline("/s-sw.js", "/s")`));
 const signedIn = readFileSync(join(here, "../app/app/SignedIn.tsx"), "utf8");
 const petPage = readFileSync(join(here, "../app/app/PetPage.tsx"), "utf8");

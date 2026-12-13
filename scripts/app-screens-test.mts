@@ -40,6 +40,16 @@ for (const f of readdirSync(dir).filter((f) => /\.tsx?$/.test(f))) {
     if (screens.has(m[1])) check(`${f} doesn't import ${m[1]} the ordinary way (types only)`, false);
   }
 }
+// Review fl76 iii-1: a part that can't load (no signal, not kept) says so in its place; a failed
+// import with no fallback reached no error boundary and took the whole of /app down
+for (const f of ["SignedIn.tsx", "PetPage.tsx"]) {
+  for (const m of read(f).matchAll(/dynamic\(\(\) => import\("\.\/(\w+)"\)([^;]*)/g)) {
+    check(`${f}: ./${m[1]} shows "needs a connection" if it can't load`, m[2].startsWith(".catch(notKept)") || /^\.then\(\(m\) => m\.\w+, \(\) => NeedsConnection\)/.test(m[2]));
+  }
+}
+const offline = read("offlineFiles.ts");
+check("a new worker taking control (after a deploy) gets the keep list again (review fl76 iii-2)",
+  /addEventListener\("controllerchange", \(\) => \{ void send\(\)/.test(offline));
 const signedIn = read("SignedIn.tsx");
 check("SignedIn keeps them all once the worker is in control, the pet page's parts too",
   signedIn.includes(`keepForOffline("/app-sw.js", "/app", todayParts)`) && signedIn.includes(`import("./PetPage").then((m) => Promise.allSettled(m.petPageParts()))`));

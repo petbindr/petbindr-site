@@ -7,6 +7,7 @@
 // in the app either: the owner's household (home codes, Wi-Fi, emergency
 // contacts) stays theirs.
 
+import { NeedsConnection, notKept } from "./needsConnection";
 import { useEffect, useRef, useState } from "react";
 import { collection, doc, onSnapshot } from "firebase/firestore";
 import { getBlob, ref } from "firebase/storage";
@@ -24,13 +25,13 @@ const loadingText = () => <p className="font-inter text-(--slate-gray)">Loading�
 // Loaded on demand (list 76 #10): opened by a tap (the Emergency card, a
 // record's editor) or a card further down the page (the editors), so the page itself
 // draws first. All of them are kept for offline once the service worker is in control.
-const EmergencyCard = dynamic(() => import("./EmergencyCard"), { loading: loadingText });
-const EditRecord = dynamic(() => import("./EditRecord"), { loading: loadingText });
-const CareEditor = dynamic(() => import("./CareEditor"));
-const AddToRecord = dynamic(() => import("./AddToRecord"));
-const VaccinesEditor = dynamic(() => import("./HealthEditors").then((m) => m.VaccinesEditor));
-const AllergiesEditor = dynamic(() => import("./HealthEditors").then((m) => m.AllergiesEditor));
-const RemindersEditor = dynamic(() => import("./HealthEditors").then((m) => m.RemindersEditor));
+const EmergencyCard = dynamic(() => import("./EmergencyCard").catch(notKept), { loading: loadingText });
+const EditRecord = dynamic(() => import("./EditRecord").catch(notKept), { loading: loadingText });
+const CareEditor = dynamic(() => import("./CareEditor").catch(notKept));
+const AddToRecord = dynamic(() => import("./AddToRecord").catch(notKept));
+const VaccinesEditor = dynamic(() => import("./HealthEditors").then((m) => m.VaccinesEditor, () => NeedsConnection));
+const AllergiesEditor = dynamic(() => import("./HealthEditors").then((m) => m.AllergiesEditor, () => NeedsConnection));
+const RemindersEditor = dynamic(() => import("./HealthEditors").then((m) => m.RemindersEditor, () => NeedsConnection));
 // Loading these from here (not from a list elsewhere) gets the same files the page asks for:
 // webpack can split a screen differently for another importer (seen with HealthSummary).
 // SignedIn.tsx calls this for the offline copy; scripts/app-screens-test.mts checks that
@@ -40,9 +41,9 @@ export const petPageParts = (): Promise<unknown>[] => [
   import("./HealthEditors"), import("./History"), import("./HealthSummary"),
 ];
 // Loaded when "Health Summary (print)" is tapped (list 75 #5)
-const HealthSummary = dynamic(() => import("./HealthSummary"), { loading: () => <p className="font-inter text-(--slate-gray)">Loading…</p> });
+const HealthSummary = dynamic(() => import("./HealthSummary").catch(notKept), { loading: () => <p className="font-inter text-(--slate-gray)">Loading…</p> });
 // Loaded when "Dose and Feeding History" is tapped (list 75 #8)
-const History = dynamic(() => import("./History"), { loading: () => <p className="font-inter text-(--slate-gray)">Loading…</p> });
+const History = dynamic(() => import("./History").catch(notKept), { loading: () => <p className="font-inter text-(--slate-gray)">Loading…</p> });
 import { frequencyLabel, wallIn, type Medication, type Schedule } from "./care";
 import { latestVaccines, weightSummary, weighings, vaccineStatus, licenseLine, newest, fmtDay, fmtWeight, isWeightUnit, type HealthRecord, type License } from "./health";
 import { supportsFixedStatus } from "./species";

@@ -26,13 +26,13 @@ import { Card } from "./ui";
 import { glucoseUnitFor, glucoseText, parseGlucose, unitLabel, type GlucoseUnit } from "../s/glucose";
 import { medsWithReadings } from "./glucoseSeen";
 // Loaded when opened: the pet page has the editors (list 75 #5)
-const PetPage = dynamic(() => import("./PetPage"), { loading: () => <p className="font-inter text-(--slate-gray)">Loading…</p> });
-const SitterLinkMaker = dynamic(() => import("./SitterLinkMaker"));
+const PetPage = dynamic(() => import("./PetPage").catch(notKept), { loading: () => <p className="font-inter text-(--slate-gray)">Loading…</p> });
+const SitterLinkMaker = dynamic(() => import("./SitterLinkMaker").catch(notKept));
 // Cards further down Today, each its own file (list 76 #10)
-const VisitReports = dynamic(() => import("./VisitReports"));
-const AccountCard = dynamic(() => import("./AccountCard"));
-const SitInvites = dynamic(() => import("./SitterMode").then((m) => m.SitInvites));
-const MyClients = dynamic(() => import("./SitterMode").then((m) => m.MyClients));
+const VisitReports = dynamic(() => import("./VisitReports").catch(notKept));
+const AccountCard = dynamic(() => import("./AccountCard").catch(notKept));
+const SitInvites = dynamic(() => import("./SitterMode").then((m) => m.SitInvites, () => NeedsConnection));
+const MyClients = dynamic(() => import("./SitterMode").then((m) => m.MyClients, () => NeedsConnection));
 // Everything this page and the pet page load on demand, loaded from where each is used (so
 // they're the same files, see PetPage's petPageParts), for the offline copy.
 // scripts/app-screens-test.mts checks that every dynamic import in this file is in it.
@@ -45,6 +45,7 @@ import { pushStateHere, tidyHere, turnOffHere, turnOnHere, type Entry as PushEnt
 import type { PetView } from "./SitterMode";
 import { toSit, isLive, isUpcoming, clientsFrom, sitsByPet, may, doneToday, type Sit, type ShareDoc } from "./sitter";
 import { SPECIES_GROUPS } from "./species";
+import { NeedsConnection, notKept } from "./needsConnection";
 import { keepForOffline } from "./offlineFiles";
 import {
   tasksFor, flagsOverdue, startOfDay, feedingLogDoc, validZone, awayLabels, medicationLogDoc, doseLogId, mayChangeDose, doseChangeFields,

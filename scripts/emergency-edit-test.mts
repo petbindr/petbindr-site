@@ -148,5 +148,13 @@ if (!appDir) {
   }
 }
 
+// Review fl76 ii-1: the card reads the household live, so the stamp it passes moves when someone
+// else saves meanwhile; the editor must send the stamp of the list it opened with
+{
+  const editors = readFileSync(join(dirname(fileURLToPath(import.meta.url)), "../app/app/EmergencyEditors.tsx"), "utf8");
+  check("contacts: saved with the stamp from when the editor opened", editors.includes("const [openedStamp] = useState(basedOn);")
+    && editors.includes("contactsPayload(list, openedStamp, uid, mainOwner)") && !editors.includes("contactsPayload(list, basedOn,"));
+}
+
 console.log(`${ok} ok, ${bad} wrong`);
 process.exit(bad === 0 ? 0 : 1);

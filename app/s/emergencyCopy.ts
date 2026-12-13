@@ -49,7 +49,8 @@ export function emergencyCopyOf(data: ActiveData, now: number): EmergencyCopy {
 }
 
 export function saveCopy(store: Store | null, link: string, copy: EmergencyCopy): void {
-  try { store?.setItem(copyKey(link), JSON.stringify(copy)); } catch { /* full or blocked: no copy */ }
+  // Full or blocked: no copy, not the older one, which may still list what the owner has since removed (review fl76 iii-4)
+  try { store?.setItem(copyKey(link), JSON.stringify(copy)); } catch { dropCopy(store, link); }
 }
 
 export function dropCopy(store: Store | null, link: string): void {
@@ -69,4 +70,18 @@ export function readCopy(store: Store | null, link: string, now: number): Emerge
   } catch { /* unreadable */ }
   dropCopy(store, link);
   return null;
+}
+
+type ListedStore = Store & { readonly length: number; key: (i: number) => string | null };
+
+/** Deletes every link's copy that is past its time or unreadable, not only the link being opened
+ *  (review fl76 iii-3: a link never opened again kept its copy for good). Run on every /s visit. */
+export function sweepCopies(store: ListedStore | null, now: number): void {
+  if (!store) return;
+  const prefix = copyKey("");
+  const links: string[] = [];
+  try {
+    for (let i = 0; i < store.length; i++) { const k = store.key(i); if (k && k.startsWith(prefix)) links.push(k.slice(prefix.length)); }
+  } catch { return; }
+  for (const link of links) readCopy(store, link, now);
 }

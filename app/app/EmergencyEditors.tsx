@@ -132,6 +132,10 @@ export function ContactsEditor({ uid, mainOwner, petName, initial, basedOn, onSa
   onSaved: (list: EmergencyContact[], updatedAt: number | null) => void; onDone: (msg: string) => void;
 }) {
   const [start] = useState(initial);
+  // The stamp of the list this form opened with (review fl76 ii-1): the card reads the household live,
+  // so its stamp moves when someone else saves meanwhile, and sending that one would let this save
+  // replace their change without a word
+  const [openedStamp] = useState(basedOn);
   const [list, setList] = useState<EmergencyContact[]>(start);
   const [editing, setEditing] = useState<{ index: number | null; form: ContactForm } | null>(null);
   const [saving, setSaving] = useState(false);
@@ -148,7 +152,7 @@ export function ContactsEditor({ uid, mainOwner, petName, initial, basedOn, onSa
     try {
       const call = httpsCallable<unknown, { household?: { emergencyContacts?: EmergencyContact[]; updatedAt?: number } | null }>(
         firebase().functions, "saveMyHousehold", { timeout: 20000 });
-      const r = await call(contactsPayload(list, basedOn, uid, mainOwner));
+      const r = await call(contactsPayload(list, openedStamp, uid, mainOwner));
       const h = r.data?.household;
       onSaved(h?.emergencyContacts || list, typeof h?.updatedAt === "number" ? h.updatedAt : null);
       onDone("Emergency contacts saved.");
