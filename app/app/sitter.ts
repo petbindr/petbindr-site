@@ -846,6 +846,33 @@ function oneThenWhole(chars: string[], start: number, rest: string): boolean {
   return k + 1 < chars.length && chars[k] === "1" && !isDigit(chars[k + 1]);
 }
 
+// Whether two digits `out` before ten typed whole from `start` can't be a country code: 1 and 7 are the only
+// one-digit codes, and each takes ten digits after it, so "Door 12 859-555-1234" and "Door 74 859-555-1234" are a
+// label and a North American number (they dialed 128595551234). List 75. As the app's PhoneDial
+function noCountryCode(out: string, chars: string[], start: number, rest: string): boolean {
+  return (out.startsWith("1") || out.startsWith("7")) && rest.length === 10 && typedWholeAt(chars, start);
+}
+
+// Whether the price's sign at `at` stands apart between two groups: digits, spaces on the same line, the sign, a space
+// and a digit ("45 $ 911"; not "45 $911", whose price is 911). List 75. As the app's PhoneDial
+function signBetween(chars: string[], at: number): boolean {
+  let b = at - 1;
+  while (b >= 0 && isSpace(chars[b]) && !isLineBreak(chars[b])) b--;
+  return b >= 0 && b < at - 1 && isDigit(chars[b]) && isSpace(chars[at + 1]) && digitNext(chars, at + 1);
+}
+
+// Whether the "+" at `at` comes after a gap and before a digit, with one to six digits and no letters before it
+function plusAfterGap(chars: string[], at: number, out: string, hasLetters: boolean): boolean {
+  return !hasLetters && !out.startsWith("+") && at > 0 && isSpace(chars[at - 1]) && isDigit(chars[at + 1]);
+}
+
+// The run of digits that starts at `start`
+function runAt(chars: string[], start: number): string {
+  let e = start;
+  while (isDigit(chars[e])) e++;
+  return chars.slice(start, e).join("");
+}
+
 /** Whether `out` is a 1, an area code and an exchange typed in groups, and a group of 4 digits comes
  *  next: "1 859 555 1234" (it read as 1859555 and a second number) */
 function oneAreaExchange(chars: string[], start: number, out: string): boolean {
@@ -1107,17 +1134,38 @@ function scan(chars: string[], start: number, st: Scan): [string, number, boolea
       out += ch; hasDigit = true; i++; continue;
     }
     // after a whole number a "+" starts the next one (review fl60 #19)
-    if (ch === "+") { if (out === "") out = "+"; else if (digitCount(out) >= 7) break; i++; continue; }
+    if (ch === "+") {
+      if (out === "") out = "+";
+      else if (digitCount(out) >= 7) break;
+      // ... and after a gap, a "+" number of 7 digits or more after one to six digits that are no short code typed
+      // whole ("Door 12 +1 859-555-1234" dialed 1218595551234): those digits are a label (list 75)
+      else if (plusAfterGap(chars, i, out, hasLetters) && !(isShortCode(out) && runAt(chars, firstDigit) === out)
+               && digitCount(digitsFrom(chars, i, st)) >= 7) {
+        return [digitsFrom(chars, i, st), chars.length, false];
+      }
+      i++; continue;
+    }
     // a price is no number: "$45 859 555 1234" dialed 458595551234, "859-555-1234 $45" 859555123445 (list 67, review fl66 ii-6)
     if (CURRENCY.includes(ch)) {
       const after = signAfterDigits(chars, i);
       if (hasDigit) {
+        // a sign between two groups with a space before it ("Paid 45 $ 911", "45 $ 555 1234" dialed 45 and 1234):
+        // either may be the price, so only a number typed whole after it; a short code typed whole before it
+        // stays the first number ("911 $ 45"). List 75
+        if (!after && signBetween(chars, i) && digitCount(out) < 7 && !out.startsWith("+") && !hasLetters
+          && !(isShortCode(out) && runAt(chars, firstDigit) === out)) {
+          return typedWholeAt(chars, i + 1, true) ? [digitsFrom(chars, i + 1, st), chars.length, false] : nothing;
+        }
         // a sign after the digits ("45$", "45 €"): they are a price too (list 68, review fl67 iii-5)
         if (!after || digitCount(out) >= 7 || out.startsWith("+") || hasLetters) break;
         // only its own digits: "911 45$" is 911 and a price
         const [from, n] = priceStart(chars, i);
         if (n < out.length) return [out.slice(0, out.length - n), from, false];
         out = ""; hasDigit = false; groupStart = 0; opened = false; priced = noDigitBefore(chars, from); i++; continue;
+      }
+      // ... also when a label's rule read on from the gap before it ("Paid 45 $ 555 1234" dialed 1234; list 75)
+      if (!after && signBetween(chars, i)) {
+        return typedWholeAt(chars, i + 1, true) ? [digitsFrom(chars, i + 1, st), chars.length, false] : nothing;
       }
       let j = i + 1;
       // a space after the sign ("$ 45 859-555-1234" dialed 458595551234), unless it is the sign of the digits before it
@@ -1472,9 +1520,11 @@ function scan(chars: string[], start: number, st: Scan): [string, number, boolea
         // ("Kids 22,33 859-555-1234" dialed 338595551234) before a whole number (list 66, review fl65 i-6)
         if (digitCount(rest) >= 3 && !(out === "1" && digitCount(rest) === 10 && !rest.startsWith("+") && !roomWordBefore(chars, firstDigit))
           && !out.startsWith("0")
-          && !(out.length === 2 && digitCount(rest) >= 8 && !oneThenWhole(chars, i, rest)
+          // (nor before a "+" number: "Dec 12 12345 +44 20 7946 0958" dialed 1212345; list 75)
+          && !(out.length === 2 && digitCount(rest) >= 8 && !rest.startsWith("+") && !oneThenWhole(chars, i, rest)
                && !(isWhole(rest) && (joinedBefore(chars, firstDigit) || monthBefore(chars, firstDigit)
-                                      || codeWordBefore(chars, firstDigit))))) return [rest, chars.length, false];
+                                      || codeWordBefore(chars, firstDigit)
+                                      || noCountryCode(out, chars, i, rest))))) return [rest, chars.length, false];
         // one or two digits after the label: too short for any number, and joined they made 112 or 911
         // ("Apt 1 12", "Rm 9 11"): no link (list 64, review fl63 iii-5)
         // Also digits that give nothing, a range or a decimal ("Rm 1 1-12", "Rm 4 9.11"; review fl65 i-3/i-4)
@@ -1498,6 +1548,15 @@ function scan(chars: string[], start: number, st: Scan): [string, number, boolea
         }
         // three digits or more after a whole number aren't more of it either: an extension or a note
         // ("859-555-1234 205" dialed 8595551234205, list 64, review fl63 iii-7)
+        let j = i;
+        while (j < chars.length && ((isSpace(chars[j]) && !isLineBreak(chars[j])) || chars[j] === "(" || chars[j] === "[")) j++;
+        let g = j;
+        while (isDigit(chars[g])) g++;
+        if (g - j >= 3) break;
+      }
+      // ... nor after seven typed as one ("5551234 205" dialed 5551234205; list 75). (No link would be safer, but an
+      // empty read here lets a label before it be dialed: "12 then 5551234 205")
+      if (sevenTyped) {
         let j = i;
         while (j < chars.length && ((isSpace(chars[j]) && !isLineBreak(chars[j])) || chars[j] === "(" || chars[j] === "[")) j++;
         let g = j;
