@@ -16,7 +16,7 @@ export const metadata: Metadata = {
 // the privacy page). Not legal advice: have it reviewed before launch, and add
 // subscription terms (price, renewal, cancellation) before any paid feature ships.
 
-const LAST_UPDATED = "November 24, 2026";
+const LAST_UPDATED = "December 12, 2026";
 
 const link = "text-(--bindr-navy) underline";
 
@@ -58,7 +58,7 @@ const sections: { title: string; body: React.ReactNode }[] = [
         <li>You must be at least 13 years old to use PetBindr.</li>
         <li>Give us an email address you can receive mail at, and keep your password to yourself. You&rsquo;re responsible for what happens in your account.</li>
         <li>If you think someone else has gotten into your account, change your password and email <a href="mailto:hello@petbindr.com" className={link}>hello@petbindr.com</a>.</li>
-        <li>You can delete your account at any time in the app or at petbindr.com/app (Account &rarr; Delete Account; &ldquo;Your account&rdquo; on the web). That deletes your pets, records, photos, and home information, and ends the access of everyone you shared with.</li>
+        <li>You can delete your account at any time in the app or at petbindr.com/app (Account &rarr; Delete Account; &ldquo;Your account&rdquo; on the web). That deletes your pets, records, photos, and home information, and ends the access of everyone you shared with. The exception is a pet that has a co-owner: it isn&rsquo;t deleted. A co-owner becomes its owner and keeps its records, and the shares and sitter links you made for that pet may pass to them. Our <Link href="/privacy" className={link}>Privacy Policy</Link> explains what stays.</li>
       </ul>
     ),
   },
@@ -112,6 +112,13 @@ const sections: { title: string; body: React.ReactNode }[] = [
           any time. Home access details are shown on a sitter link only if you turn that on for the
           link, only while the link is active, and never on a helper link; each time they&rsquo;re
           viewed it&rsquo;s recorded for you to see.
+        </p>
+        <p>
+          <strong>If you add a co-owner:</strong> they can see and change the pet&rsquo;s information and records,
+          check off care, and share the pet with sitters, just as you can. Only the owner can delete the pet or change
+          who owns it. Add only someone you trust with that. If you delete your account, the pet goes to a co-owner, so
+          remove co-owners or delete the pet first if you don&rsquo;t want that. PetBindr keeps track of who manages a
+          pet in the app; it doesn&rsquo;t decide who legally owns the animal.
         </p>
         <p>
           <strong>If someone shares with you:</strong> use what you see only to care for their pets

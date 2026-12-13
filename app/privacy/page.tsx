@@ -85,7 +85,14 @@ const sections: { title: string; body: React.ReactNode }[] = [
           <strong>How the app is used.</strong> A small set of events, such as &ldquo;signed
           up&rdquo;, &ldquo;added a pet&rdquo;, &ldquo;sent an invite&rdquo;, or &ldquo;checked off a
           task&rdquo;, and the last day you used PetBindr, so we can see which features help. These events don&rsquo;t include your
-          pets&rsquo; names, notes, or contact details.
+          pets&rsquo; names, notes, or contact details. Google Analytics also works out your approximate location (such as your
+          city, region, and country) from your internet address. We see it in our usage reports. It doesn&rsquo;t use your phone&rsquo;s GPS.
+        </p>
+        <p>
+          <strong>Product links.</strong> If you add a web link to a product, your phone opens that store&rsquo;s page to find a
+          picture, and loads the picture from the store when you view your products. The store can see your internet address and
+          which page was opened, as with any visit to its website. We don&rsquo;t send it your name, account, or pet&rsquo;s
+          information. The store&rsquo;s own privacy policy applies.
         </p>
         <p><strong>Crash and error reports.</strong> If the app crashes, or something in it fails (such as a save), technical details about what went wrong, with your account ID.</p>
         <p>
@@ -93,14 +100,16 @@ const sections: { title: string; body: React.ReactNode }[] = [
           where your visit came from if we can tell (a campaign tag in the link you followed, or
           the name of the site that linked to us). Each signup gets a personal share link; if
           you joined through a friend&rsquo;s link, we note whose link it was and add one to that
-          person&rsquo;s private count of signups (it isn&rsquo;t shown to anyone). We count visits to petbindr.com with Vercel Web
+          person&rsquo;s private count of signups (it isn&rsquo;t shown to anyone). To stop automated signups, we also keep a
+          scrambled version of the internet address a signup came from, and when. We use it only to limit how many signups one
+          connection can make, and it&rsquo;s deleted about 30 days after the last signup from that connection. We count visits to petbindr.com with Vercel Web
           Analytics, which uses no cookies and doesn&rsquo;t identify you: which pages were viewed,
           the referring site, the country, and the kind of device and browser.
         </p>
         <p>
           <strong>What we don&rsquo;t collect.</strong> The vet clinic search can use your location, if you
           allow it, to look near you. Your search and the area it covers go from your phone to Apple
-          Maps; we don&rsquo;t receive or store your location. We don&rsquo;t collect payment information.
+          Maps; we don&rsquo;t receive or store your phone&rsquo;s location. We don&rsquo;t collect payment information.
         </p>
       </>
     ),
@@ -152,19 +161,32 @@ const sections: { title: string; body: React.ReactNode }[] = [
   {
     title: "How long we keep it",
     body: (
+      <>
       <p>
         We keep your information while you have an account. When people you shared with lose
         access, because you turned it off or the end date passed, they can no longer see your
-        information. Deleting your account yourself removes your information right away, except for
+        information. If their phone is offline when access ends, copies already saved on it stay
+        until PetBindr next connects. Deleting your account yourself removes your information right away, except for
         what stays with other people (see Your choices below); if you ask us by email instead, we&rsquo;ll delete it within 30 days. Our database is backed up
         daily and each backup is kept for 14 days, so deleted information is fully gone from backups
-        within 14 days. We keep something longer only where the law requires it. Waitlist emails are
-        kept until you unsubscribe or ask us to remove them. Unsaved &ldquo;Try it first&rdquo;
+        within 14 days. We keep something longer only where the law requires it. If you unsubscribe from waitlist
+        emails, we stop sending them, but we keep your email address on a &ldquo;don&rsquo;t email&rdquo; list so we
+        don&rsquo;t write to you by mistake. If you were a Founding Member, it also lets us give you your badge if you
+        create an account later. Ask us at <a href="mailto:hello@petbindr.com" className={link}>hello@petbindr.com</a> and
+        we&rsquo;ll delete your waitlist entry completely. Unsaved &ldquo;Try it first&rdquo;
         trials are deleted after 30 days without use. A link stops working when it ends or you turn
         it off; its record of opens and check-offs stays with your pets until you delete them or
         your account. Firebase Analytics and Crashlytics events tied to your account aren&rsquo;t
         deleted with it; Google keeps them for its standard retention period.
       </p>
+      <p>
+        <strong>On your phone and in your browser.</strong> PetBindr keeps copies of information and photos
+        you&rsquo;ve viewed, so they open quickly and work without a connection. Photos saved by the iPhone app are
+        removed when you sign out. Other saved information can stay on the device after you sign out, until the app or
+        browser data is removed. If you delete your account in the iPhone app, its saved copy is cleared the next time
+        the app opens. On a shared computer, clear your browser&rsquo;s data for petbindr.com when you&rsquo;re done.
+      </p>
+      </>
     ),
   },
   {
