@@ -31,6 +31,7 @@ const SitterLinkMaker = dynamic(() => import("./SitterLinkMaker"));
 import VisitReports from "./VisitReports";
 import { IPHONE_APP_NOT_OUT } from "./iphoneApp";
 import AccountCard from "./AccountCard";
+import { pushStateHere, tidyHere, turnOffHere, turnOnHere, type Entry as PushEntry, type PushState } from "./webPush";
 import { SitInvites, MyClients, type PetView } from "./SitterMode";
 import { toSit, isLive, isUpcoming, clientsFrom, sitsByPet, may, doneToday, type Sit, type ShareDoc } from "./sitter";
 import {
@@ -930,6 +931,7 @@ const FEEDING_ALERTS = [
 
 function Alerts({ uid, email, verified }: { uid: string; email: string; verified: boolean }) {
   const [settings, setSettings] = useState<AlertSettings | null>(null);
+  const [pushSaved, setPushSaved] = useState<PushEntry[]>([]);
   const [loadFailed, setLoadFailed] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState(false);
@@ -943,6 +945,7 @@ function Alerts({ uid, email, verified }: { uid: string; email: string; verified
           missedFeedingAlerts: (data.missedFeedingAlerts as string) || "auto",
           sitterUpdateEmails: data.sitterUpdateEmails !== false,
         });
+        setPushSaved(Array.isArray(data.webPushSubscriptions) ? data.webPushSubscriptions : []);
       })
       // Not the defaults: they'd read "Automatic" for someone who chose "Off"
       .catch(() => setLoadFailed(true));
@@ -1012,9 +1015,65 @@ function Alerts({ uid, email, verified }: { uid: string; email: string; verified
           </span>
         </label>
         <p className="text-(--slate-gray)" style={smallStyle}>Missed doses and feedings are the same settings as in the iPhone app.</p>
+        <BrowserNotifications uid={uid} saved={pushSaved} />
       </div>
       {error && <p className="font-inter mt-2" style={{ fontSize: "14px", color: "var(--error-red)" }} role="alert">{NOT_SAVED}</p>}
     </Card>
+  );
+}
+
+// Notifications in this browser (list 75 #13, webPush.ts): missed doses and feedings and
+// sitter updates, when the iPhone app can't get them; email stays the fallback.
+function BrowserNotifications({ uid, saved }: { uid: string; saved: PushEntry[] }) {
+  const [state, setState] = useState<PushState | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [failed, setFailed] = useState(false);
+  useEffect(() => {
+    let live = true;
+    tidyHere(uid, saved).catch(() => {}).then(() => pushStateHere(saved)).then((s) => { if (live) setState(s); }, () => { if (live) setState("unsupported"); });
+    return () => { live = false; };
+  }, [uid, saved]);
+  if (!state || state === "unavailable") return null;
+  const small = { fontSize: "14px" };
+  async function change(on: boolean) {
+    setBusy(true);
+    setFailed(false);
+    try {
+      if (on) setState(await turnOnHere(uid));
+      else { await turnOffHere(uid); setState("off"); }
+    } catch {
+      setFailed(true);
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <div className="pt-3" style={{ borderTop: "1px solid var(--mist-gray)" }}>
+      <p>Notifications in this browser</p>
+      <p className="text-(--slate-gray)" style={small}>
+        Missed doses and feedings, and sitter updates, as notifications here when you don&apos;t have the iPhone app. Email is only sent when a notification can&apos;t be.
+      </p>
+      {state === "iphone" && (
+        <p className="text-(--slate-gray) mt-2" style={small}>
+          On iPhone and iPad, notifications only work after you add PetBindr to your Home Screen (tap Share, then Add to Home Screen) and open it from there, on iOS 16.4 or later.
+        </p>
+      )}
+      {state === "unsupported" && <p className="text-(--slate-gray) mt-2" style={small}>This browser can&apos;t show notifications from PetBindr.</p>}
+      {state === "blocked" && (
+        <p className="text-(--slate-gray) mt-2" style={small}>
+          Notifications from petbindr.com are turned off in this browser&apos;s settings. Allow them there, then come back here.
+        </p>
+      )}
+      {(state === "off" || state === "on") && (
+        <button type="button" className="mt-2 rounded-xl px-4 py-2 font-inter" disabled={busy}
+          style={{ border: "1px solid var(--field-border)", background: "var(--warm-cream)", fontSize: "16px" }}
+          onClick={() => change(state === "off")}>
+          {busy ? "One moment…" : state === "off" ? "Turn on notifications here" : "Turn off notifications here"}
+        </button>
+      )}
+      {state === "on" && <p className="text-(--slate-gray) mt-2" style={small}>On in this browser.</p>}
+      {failed && <p className="mt-2" style={{ ...small, color: "var(--error-red)" }} role="alert">That didn&apos;t work. Check your connection and try again.</p>}
+    </div>
   );
 }
 

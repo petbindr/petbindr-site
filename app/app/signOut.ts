@@ -10,6 +10,7 @@ import { signOut } from "firebase/auth";
 import { clearIndexedDbPersistence, terminate, waitForPendingWrites, type Firestore } from "firebase/firestore";
 import { firebase, forgetFirestore } from "./firebase";
 import { GLUCOSE_SEEN_KEY } from "./glucoseSeen";
+import { forgetPushHere } from "./webPush";
 import { CLEAR_LATER_KEY, SIGN_OUT_NOTE_EVENT, SIGN_OUT_NOTE_KEY } from "./signedInHint";
 
 function note(text: "kept" | "otherTabs") {
@@ -42,6 +43,8 @@ export async function signOutHere({ keepSavedCopy }: { keepSavedCopy: boolean })
   window.location.hash = "";
   // Which medications take glucose readings: pet details too (glucoseSeen.ts)
   try { storage("local")?.removeItem(GLUCOSE_SEEN_KEY); } catch { /* blocked */ }
+  // This browser's notifications (list 75 #13): off the account while still signed in
+  await forgetPushHere(auth.currentUser?.uid).catch(() => {});
   await signOut(auth).catch(() => {});
   if (keepSavedCopy) {
     note("kept");
