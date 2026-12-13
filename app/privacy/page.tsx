@@ -190,8 +190,11 @@ const sections: { title: string; body: React.ReactNode }[] = [
         saved copy when you sign out, or on your next visit if another PetBindr tab was still open. If something you
         changed hasn&rsquo;t been sent yet and you choose Sign Out Anyway, the saved copy stays so it can still be sent.
         Deleting your account clears the saved copy too (in the iPhone app, the next time it opens). Signing out in a
-        browser also stops notifications to that browser. The website also keeps a copy of the PetBindr page itself,
-        never your pets&rsquo; information, so it can open without a signal. On a shared computer, clear your
+        browser also stops notifications to that browser. The website also keeps a copy of its pages themselves (the
+        PetBindr page and the sitter link page), never your pets&rsquo; information, so they can open without a signal.
+        A sitter link also keeps its emergency info (the vets, emergency contacts, poison lines and emergency notes it
+        shows) in the sitter&rsquo;s browser, so that card opens without a signal; it&rsquo;s deleted when the link
+        answers that it no longer works, two days after the link&rsquo;s end date, or 30 days after it was saved. On a shared computer, clear your
         browser&rsquo;s data for petbindr.com when you&rsquo;re done.
       </p>
       </>

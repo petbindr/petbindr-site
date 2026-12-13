@@ -457,7 +457,9 @@ export default function PetPage({ petId, onBack, sitter }: { petId: string; onBa
       <p className="font-inter text-center text-(--slate-gray)" style={{ fontSize: "14px" }}>
         {sitter
           ? `You see what ${sitter.ownerName || "the owner"} chose to share. Something missing? Ask them to change what you can see.`
-          : `Vet details and other kinds of health records (lab results, dental, documents) are added in the PetBindr iPhone app. ${IPHONE_APP_NOT_OUT}`}
+          : pet.isDeceased
+            ? `Vet details and other kinds of health records (lab results, dental, documents) are added in the PetBindr iPhone app. ${IPHONE_APP_NOT_OUT}`
+            : `Vets and emergency contacts are edited on the Emergency card. Additional vets and other kinds of health records (lab results, dental, documents) are added in the PetBindr iPhone app. ${IPHONE_APP_NOT_OUT}`}
       </p>
     </div>
   );

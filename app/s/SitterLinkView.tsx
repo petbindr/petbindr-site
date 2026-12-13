@@ -7,6 +7,8 @@ import { glucoseUnitFor, glucoseText, parseGlucose, unitLabel, type GlucoseUnit 
 import { telHref, canDial } from "../app/sitter";
 import { Disclaimer, ExpertLinks, KitChecklist, SubHeading } from "../app/EmergencyParts";
 import { POISON_LINES, POISON_LINE_DETAIL, expertLinksForAll } from "../app/emergency";
+import { keepForOffline } from "../app/offlineFiles";
+import { cardVets, emergencyCopyOf, saveCopy, dropCopy, readCopy, type CopyVet, type CopyContact, type EmergencyCopy } from "./emergencyCopy";
 import { CALL_TIMEOUT_MS, callFunctionAt, isLimitedError, isPassingError } from "./callFunction";
 import { doseCard, earlyDose } from "./doseCard";
 import {
@@ -208,6 +210,9 @@ export default function SitterLinkView() {
             })) };
           });
           if (fresh.state === "active") havePhotos.current = true;
+          // The Emergency card's copy for no signal (emergencyCopy.ts); a link that no longer works keeps none
+          if (fresh.state === "active") saveCopy(linkStorage(), link, emergencyCopyOf(fresh, Date.now()));
+          else dropCopy(linkStorage(), link);
           ownerRef.current = fresh.ownerName;
           setLoadError(null);
           setLastLoaded(Date.now());
@@ -264,6 +269,8 @@ export default function SitterLinkView() {
       return;
     }
     load(link);
+    // This page opens with no signal next time (/s-sw.js; list 76 #8)
+    void keepForOffline("/s-sw.js", "/s");
     // Another tab of this link queued or sent one
     const onStorage = (e: StorageEvent) => {
       if (e.key === storageKey(link)) setPending(readPending(linkStorage(), link));
@@ -299,6 +306,9 @@ export default function SitterLinkView() {
   }, [data, token, load]);
 
   if (!data) {
+    // No signal (or no answer): the Emergency card from the last load, if this browser kept one
+    const copy = loadError && token ? readCopy(linkStorage(), token, Date.now()) : null;
+    if (copy) return <SavedEmergency copy={copy} error={loadError!} onRetry={() => token && load(token)} />;
     return loadError ? (
       <Message heading="Couldn't load this page" text={loadError}>
         <button className="btn-coral" onClick={() => token && load(token)}>Try Again</button>
@@ -399,11 +409,8 @@ function ActiveLink({ data, token, onChanged, onOutcome, pending, onQueued }: {
 
   // Vets across pets, without repeats: emergency vets first, then the regular
   // vet (often the first call during the day; it was left out, review item 19)
-  const emergencyVets: Vet[] = [];
-  const byRole = (v: Vet) => (v.role === "Emergency vet" ? 0 : v.role === "Regular vet" ? 2 : 1);
-  for (const vet of data.pets.flatMap((p) => p.vets || []).sort((a, b) => byRole(a) - byRole(b))) {
-    if (!emergencyVets.some((v) => v.name === vet.name && v.phone === vet.phone)) emergencyVets.push(vet);
-  }
+  // (emergencyCopy.ts cardVets: the order the saved copy keeps too)
+  const emergencyVets = cardVets(data.pets);
   const contacts = data.emergencyContacts || [];
   const startsAt = data.startsAt || null;
 
@@ -523,28 +530,7 @@ function ActiveLink({ data, token, onChanged, onOutcome, pending, onQueued }: {
       {/* The Emergency card (2026-12-13, as the app's): call buttons, the poison
           lines and the owner's emergency notes; the experts' pages and the kit
           list are in "First aid" further down. No first aid advice of our own. */}
-      <Card title="In an emergency" tone="alert">
-        <div className="space-y-4">
-          <Disclaimer />
-          <ul className="space-y-3">
-            {emergencyVets.map((v) => (
-              <ContactRow key={`${v.name}-${v.phone}`} title={v.name} subtitle={[v.role, v.address].filter(Boolean).join(" · ")} phone={v.phone} />
-            ))}
-            {contacts.map((c) => (
-              <ContactRow key={`${c.name}-${c.phone}`} title={c.name} subtitle={c.relationship} phone={c.phone} />
-            ))}
-            {POISON_LINES.map((l) => (
-              <ContactRow key={l.number} title={l.name} subtitle={`${l.number} · ${POISON_LINE_DETAIL}`} phone={l.number} />
-            ))}
-          </ul>
-          {data.pets.filter((p) => (p.emergencyNotes || "").trim()).map((p) => (
-            <div key={p.id} className="font-inter">
-              <SubHeading>{data.pets.length > 1 ? `${p.name}'s emergency notes` : "Emergency notes"}</SubHeading>
-              <p className="text-(--charcoal) whitespace-pre-line">{p.emergencyNotes!.trim()}</p>
-            </div>
-          ))}
-        </div>
-      </Card>
+      <EmergencyCallCard vets={emergencyVets} contacts={contacts} pets={data.pets} />
 
       {data.helper && !startsAt && !data.pets.some((p) => p.today.length > 0) && (
         <Card title={`Today's chores, ${fmtDay(data.now, tz)}`}>
@@ -1249,6 +1235,59 @@ function HomeAccessCard({ token, owner, endDate }: { token: string; owner: strin
       {error && <p className="font-inter mt-2" role="alert" style={{ color: "var(--error-red)", fontSize: "0.875rem" }}>{error}</p>}
       </div>
     </Card>
+  );
+}
+
+/** The "In an emergency" card: from the link's answer, or from the copy saved on this phone */
+function EmergencyCallCard({ vets, contacts, pets }: {
+  vets: CopyVet[]; contacts: CopyContact[]; pets: { id: string; name: string; emergencyNotes?: string | null }[];
+}) {
+  return (
+    <Card title="In an emergency" tone="alert">
+      <div className="space-y-4" data-testid="link-emergency-card">
+        <Disclaimer />
+        <ul className="space-y-3">
+          {vets.map((v) => (
+            <ContactRow key={`${v.name}-${v.phone}`} title={v.name} subtitle={[v.role, v.address].filter(Boolean).join(" · ")} phone={v.phone} />
+          ))}
+          {contacts.map((c) => (
+            <ContactRow key={`${c.name}-${c.phone}`} title={c.name} subtitle={c.relationship} phone={c.phone} />
+          ))}
+          {POISON_LINES.map((l) => (
+            <ContactRow key={l.number} title={l.name} subtitle={`${l.number} · ${POISON_LINE_DETAIL}`} phone={l.number} />
+          ))}
+        </ul>
+        {pets.filter((p) => (p.emergencyNotes || "").trim()).map((p) => (
+          <div key={p.id} className="font-inter">
+            <SubHeading>{pets.length > 1 ? `${p.name}'s emergency notes` : "Emergency notes"}</SubHeading>
+            <p className="text-(--charcoal) whitespace-pre-line">{p.emergencyNotes!.trim()}</p>
+          </div>
+        ))}
+      </div>
+    </Card>
+  );
+}
+
+/** No signal: the Emergency card as last loaded on this phone, said so, with the first aid kit list */
+function SavedEmergency({ copy, error, onRetry }: { copy: EmergencyCopy; error: string; onRetry: () => void }) {
+  const saved = new Date(copy.savedAt).toLocaleString(undefined, { weekday: "short", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
+  return (
+    <div className="space-y-6">
+      <div role="status" className="rounded-2xl p-4 font-inter space-y-2" style={{ background: "var(--tone-note-bg, #E8F4F3)", border: "1px solid var(--mist-gray)" }}>
+        <p className="font-semibold text-(--charcoal)">Couldn&apos;t load this page</p>
+        <p className="text-(--charcoal)" style={{ fontSize: "0.9375rem" }}>
+          {error} Below is the emergency info saved on this phone ({saved}). Calls work without the internet; the rest of the page needs a connection.
+        </p>
+        <button className="btn-coral" onClick={onRetry}>Try Again</button>
+      </div>
+      <EmergencyCallCard vets={copy.vets} contacts={copy.contacts} pets={copy.pets} />
+      <Card title="First aid">
+        <div className="space-y-5">
+          <ExpertLinks links={expertLinksForAll(copy.pets.map((p) => p.species))} />
+          <KitChecklist species={copy.pets.map((p) => p.species)} />
+        </div>
+      </Card>
+    </div>
   );
 }
 

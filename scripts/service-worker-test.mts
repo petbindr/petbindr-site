@@ -2,7 +2,8 @@
 // stand-in for the browser (events, caches, fetch), and the helpers in app/app/pushList.ts.
 // Run: node scripts/service-worker-test.mts
 import vm from "node:vm";
-import { serviceWorkerSource } from "../app/app/swSource.ts";
+import { serviceWorkerSource, type WorkerPage } from "../app/app/swSource.ts";
+import { buildFiles } from "../app/app/offlineFiles.ts";
 import { nextList, isAppleMobile, keepSubscription } from "../app/app/pushList.ts";
 
 let ok = 0, bad = 0;
@@ -16,7 +17,7 @@ const basic = (body: string, init: ResponseInit = {}): Res => {
   Object.defineProperty(r, "type", { value: "basic" });
   return r;
 };
-function makeWorld(version: string, shared?: { store: Map<string, Map<string, Res>> }) {
+function makeWorld(version: string, shared?: { store: Map<string, Map<string, Res>> }, pageFor: WorkerPage = "/app") {
   const store = shared?.store || new Map<string, Map<string, Res>>();
   const key = (r: string | { url: string }) => new URL(typeof r === "string" ? r : r.url, ORIGIN).href;
   const world = {
@@ -62,8 +63,13 @@ function makeWorld(version: string, shared?: { store: Map<string, Map<string, Re
     keys: async () => [...store.keys()],
     delete: async (name: string) => store.delete(name),
   };
-  vm.runInNewContext(serviceWorkerSource(version), { self, caches, fetch: fetchFn, URL, Response, Headers, console });
+  vm.runInNewContext(serviceWorkerSource(version, pageFor), { self, caches, fetch: fetchFn, URL, Response, Headers, console });
   return world;
+}
+async function message(world: ReturnType<typeof makeWorld>, data: unknown) {
+  let p: Promise<unknown> = Promise.resolve();
+  world.listeners.get("message")!({ data, waitUntil: (x: Promise<unknown>) => { p = x; } });
+  await p;
 }
 async function lifecycle(world: ReturnType<typeof makeWorld>, type: "install" | "activate") {
   let p: Promise<unknown> = Promise.resolve();
@@ -200,6 +206,69 @@ check("push: the same account's subscription with the same key is kept", keepSub
 check("push: another account's is replaced (list 75 review)", !keepSubscription(true, "u0", "u1"));
 check("push: one saved for no known account is replaced", !keepSubscription(true, "", "u1"));
 check("push: another key is replaced", !keepSubscription(false, "u1", "u1"));
+
+// --- List 76 #8: the Emergency card with no signal --------------------------------
+// /app: files loaded before the worker was in control (the pet page, opened later or never)
+const k = makeWorld("k1");
+k.server.set(`${ORIGIN}/app`, () => basic(PAGE_V2, { headers: { "Content-Type": "text/html" } }));
+for (const f of ["chunks/main-ccc.js", "chunks/signedin-111.js", "chunks/petpage-222.js"]) k.server.set(`${ORIGIN}/_next/static/${f}`, () => basic(`/* ${f} */`));
+await lifecycle(k, "install"); await lifecycle(k, "activate");
+k.online = false;
+check("before: the pet page's file, loaded before the worker was in control, isn't kept", (await request(k, "/_next/static/chunks/petpage-222.js")) === "network error");
+k.online = true;
+const fetchedBefore = k.fetched.length;
+await message(k, { type: "keep", urls: [`${ORIGIN}/_next/static/chunks/signedin-111.js`, "/_next/static/chunks/petpage-222.js",
+  `${ORIGIN}/_next/static/chunks/main-ccc.js`, "https://evil.example/_next/static/x.js", "/api/waitlist", "/app", 42, "::bad::"] });
+check("keep: only this site's build files are fetched, ones already kept aren't", k.fetched.length - fetchedBefore === 2);
+k.online = false;
+let kres = await request(k, "/_next/static/chunks/petpage-222.js");
+check("keep: the pet page's file then opens with no signal", kres instanceof Response && /petpage-222/.test(await kres.text()));
+kres = await request(k, "/app", "navigate");
+check("keep: and the page itself", kres instanceof Response && /Version 2/.test(await kres.text()));
+check("keep: nothing else was kept", [...k.store.get("pb-files-k1")!.keys()].every((u) => u.startsWith(`${ORIGIN}/_next/static/`)));
+k.online = true;
+await message(k, { type: "keep", urls: Array.from({ length: 400 }, (_, n) => `/_next/static/chunks/many-${n}.js`) });
+check("keep: at most 300 addresses a message", k.fetched.filter((u) => u.includes("many-")).length === 300);
+await message(k, { type: "other" }); await message(k, null);
+check("keep: other messages are ignored", true);
+k.online = false;
+await message(k, { type: "keep", urls: ["/_next/static/chunks/offline-333.js"] });
+check("keep: with no signal nothing breaks (kept the next time)", !k.store.get("pb-files-k1")!.has(`${ORIGIN}/_next/static/chunks/offline-333.js`));
+
+check("buildFiles: the site's own build files, each once, without ?query",
+  JSON.stringify(buildFiles([`${ORIGIN}/_next/static/a.js?dpl=1`, "/_next/static/a.js", `${ORIGIN}/app`, "https://cdn.example/_next/static/b.js",
+    "https://firestore.googleapis.com/x", "not a url::", `${ORIGIN}/_next/static/css/c.css`], ORIGIN)) ===
+  JSON.stringify([`${ORIGIN}/_next/static/a.js`, `${ORIGIN}/_next/static/css/c.css`]));
+
+// /s: the sitter link page's own worker (/s-sw.js)
+const LINK_PAGE = `<html><script src="/_next/static/chunks/link-aaa.js"></script>Sitter link</html>`;
+const sw = makeWorld("s1", { store: k.store }, "/s");
+sw.server.set(`${ORIGIN}/s`, () => basic(LINK_PAGE, { headers: { "Content-Type": "text/html" } }));
+sw.server.set(`${ORIGIN}/_next/static/chunks/link-aaa.js`, () => basic("/* link */"));
+await lifecycle(sw, "install"); await lifecycle(sw, "activate");
+check("/s: install saves the link page and its files under its own names",
+  !!k.store.get("pb-link-shell-s1")?.get(`${ORIGIN}/s`) && !!k.store.get("pb-link-files-s1")?.has(`${ORIGIN}/_next/static/chunks/link-aaa.js`));
+check("/s: activating it leaves /app's copies alone", k.store.has("pb-shell-k1") && k.store.has("pb-files-k1"));
+sw.online = false;
+kres = await request(sw, "/s", "navigate");
+check("/s: no signal, the link page opens from the copy", kres instanceof Response && /Sitter link/.test(await kres.text()));
+kres = await request(sw, "/_next/static/chunks/link-aaa.js");
+check("/s: its files too", kres instanceof Response && /link/.test(await kres.text()));
+check("/s worker: /support, /security, /sitemap.xml and /app left to the browser",
+  (await request(sw, "/support", "navigate")) === null && (await request(sw, "/security", "navigate")) === null &&
+  (await request(sw, "/sitemap.xml", "navigate")) === null && (await request(sw, "/app", "navigate")) === null);
+check("/s worker: the link's data (getSitterLink) not touched", (await request(sw, "http://127.0.0.1:5001/petbindr-2d4bd/us-central1/getSitterLink", "cors", "POST")) === null);
+check("/s worker: no notifications", !sw.listeners.has("push") && !sw.listeners.has("notificationclick"));
+check("/app worker: still has them", k.listeners.has("push") && k.listeners.has("notificationclick"));
+// Next deploy of each: each deletes only its own old copies
+const k2 = makeWorld("k2", { store: k.store });
+k2.server.set(`${ORIGIN}/app`, () => basic(PAGE_V2));
+await lifecycle(k2, "install"); await lifecycle(k2, "activate");
+check("/app's next deploy keeps the link page's copies", k.store.has("pb-link-shell-s1") && !k.store.has("pb-shell-k1"));
+const s2 = makeWorld("s2", { store: k.store }, "/s");
+s2.server.set(`${ORIGIN}/s`, () => basic(LINK_PAGE));
+await lifecycle(s2, "install"); await lifecycle(s2, "activate");
+check("/s's next deploy keeps /app's copies", k.store.has("pb-shell-k2") && !k.store.has("pb-link-shell-s1") && k.store.has("pb-link-shell-s2"));
 
 console.log(`\n${ok} ok, ${bad} wrong`);
 process.exit(bad ? 1 : 0);

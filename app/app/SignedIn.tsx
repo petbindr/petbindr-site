@@ -35,6 +35,7 @@ import { pushStateHere, tidyHere, turnOffHere, turnOnHere, type Entry as PushEnt
 import { SitInvites, MyClients, type PetView } from "./SitterMode";
 import { toSit, isLive, isUpcoming, clientsFrom, sitsByPet, may, doneToday, type Sit, type ShareDoc } from "./sitter";
 import { SPECIES_GROUPS } from "./species";
+import { keepForOffline } from "./offlineFiles";
 import {
   tasksFor, flagsOverdue, startOfDay, feedingLogDoc, validZone, awayLabels, medicationLogDoc, doseLogId, mayChangeDose, doseChangeFields,
   type PetDay, type TodayTask, type FeedingAmount, type MedicationSchedule,
@@ -113,6 +114,9 @@ function SignedIn({ user }: { user: User }) {
   const [views, setViews] = useState<Record<string, PetView>>({});
   // A pet's page is "#pet/<id>", so the browser's Back button returns to Today
   const [openPetId, setOpenPetId] = useState<string | null>(null);
+  // Offline (list 76 #8): the pet page and its Emergency card open with no signal after one
+  // visit, also when no pet was opened then (its file was never kept: "This page couldn't load")
+  useEffect(() => { void keepForOffline("/app-sw.js", "/app", () => [import("./PetPage")]); }, []);
   useEffect(() => {
     const read = () => setOpenPetId(/^#pet\/(.+)$/.exec(window.location.hash)?.[1] || null);
     read();

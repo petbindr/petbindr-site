@@ -14,22 +14,38 @@
 // from Firestore in the browser), and only the files listed above are kept.
 // Every deploy has a new VERSION: the new worker takes over, and the old copies are deleted.
 //
+// The sitter link page /s has a worker of its own from the same source (list 76 #8):
+// /s-sw.js, scope "/s", page "/s", no notifications, its own cache names (each worker
+// deletes only its own old copies). Its scope also covers /support, /security and
+// /sitemap.xml (scopes are prefixes): their navigations are left to the browser, and
+// the build files they load may be kept, like any page's (no data, gone at the next deploy).
+//
+// Files loaded on demand (the signed-in screens, the pet page with its Emergency card)
+// are kept when the worker sees them fetched. On the first visit the page loads some
+// before the worker is in control: the page then sends their addresses ("keep", from
+// offlineFiles.ts) and the worker fetches the ones it doesn't have (list 76 #8: offline,
+// the pet page couldn't open because its file was never kept).
+//
 // Plain JavaScript in a string, so it runs as is in the browser; scripts/service-worker-
 // test.mts runs it in a stand-in for the browser.
 
-export function serviceWorkerSource(version: string): string {
-  return `// PetBindr /app service worker (app/app/swSource.ts)
+export type WorkerPage = "/app" | "/s";
+
+export function serviceWorkerSource(version: string, pageFor: WorkerPage = "/app"): string {
+  const link = pageFor === "/s";
+  return `// PetBindr ${pageFor} service worker (app/app/swSource.ts)
 "use strict";
 const VERSION = ${JSON.stringify(version)};
-const SHELL = "pb-shell-" + VERSION;
-const FILES = "pb-files-" + VERSION;
-const PAGE = "/app";
+const PREFIX = ${JSON.stringify(link ? "pb-link-" : "pb-")};
+const SHELL = PREFIX + "shell-" + VERSION;
+const FILES = PREFIX + "files-" + VERSION;
+const PAGE = ${JSON.stringify(pageFor)};
 
 // "page": the /app page itself; "file": a file it loads; null: leave it to the browser
 function kindOf(url, mode) {
   if (url.origin !== self.location.origin) return null;
   const p = url.pathname;
-  if (mode === "navigate") return p === "/app" || p === "/app/" ? "page" : null;
+  if (mode === "navigate") return p === PAGE || p === PAGE + "/" ? "page" : null;
   if (p.startsWith("/_next/static/")) return "file";
   if (p.startsWith("/app/icons/") || p === "/app.webmanifest" || p === "/logo.png" || p === "/icon") return "file";
   // The logo through Next's image resizer: only the site's own pictures
@@ -83,8 +99,10 @@ self.addEventListener("install", (event) => {
 
 self.addEventListener("activate", (event) => {
   event.waitUntil((async () => {
+    // Only this worker's own old copies (the other page's worker keeps its own)
     for (const name of await caches.keys()) {
-      if (name.startsWith("pb-") && name !== SHELL && name !== FILES) await caches.delete(name);
+      const mine = name.startsWith(PREFIX + "shell-") || name.startsWith(PREFIX + "files-");
+      if (mine && name !== SHELL && name !== FILES) await caches.delete(name);
     }
     await self.clients.claim();
   })());
@@ -100,7 +118,27 @@ self.addEventListener("fetch", (event) => {
   else if (kind === "file") event.respondWith(file(request));
 });
 
-// Notifications: { title, body, tag, url } from functions/src/webpush.js
+// "keep": files the page loaded before this worker was in control (offlineFiles.ts).
+// Only this site's build files (kindOf), at most 300, each fetched once if not kept yet.
+self.addEventListener("message", (event) => {
+  const data = event.data || {};
+  if (data.type !== "keep" || !Array.isArray(data.urls)) return;
+  event.waitUntil((async () => {
+    const cache = await caches.open(FILES);
+    for (const u of data.urls.slice(0, 300)) {
+      let url;
+      try { url = new URL(String(u), self.location.origin); } catch (error) { continue; }
+      if (kindOf(url, "no-cors") !== "file") continue;
+      if (await cache.match(url.href, { ignoreVary: true })) continue;
+      try {
+        const res = await fetch(url.href);
+        if (keep(res)) await cache.put(url.href, res);
+      } catch (error) { /* no signal: kept the next time it's fetched */ }
+    }
+  })());
+});
+
+${link ? "" : `// Notifications: { title, body, tag, url } from functions/src/webpush.js
 function openUrl(u) {
   return typeof u === "string" && (u === "/app" || u.startsWith("/app?") || u.startsWith("/app#")) ? u : "/app";
 }
@@ -128,5 +166,5 @@ self.addEventListener("notificationclick", (event) => {
     return self.clients.openWindow(target);
   })());
 });
-`;
+`}`;
 }

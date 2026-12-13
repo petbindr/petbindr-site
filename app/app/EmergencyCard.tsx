@@ -5,6 +5,8 @@
 // notes and a first aid kit list. No first aid instructions of PetBindr's own
 // (emergency.ts). The pieces are shared with the sitter link page (/s).
 // Works from the browser's saved copy of the pet; the web links need a connection.
+// Owners and co-owners edit the vets and emergency contacts here (list 76 #7,
+// EmergencyEditors.tsx), so the card no longer sends them to the iPhone app.
 
 import { useEffect, useState } from "react";
 import { doc, onSnapshot, updateDoc } from "firebase/firestore";
@@ -13,16 +15,18 @@ import { firebase } from "./firebase";
 import { canDial } from "./sitter";
 import { Disclaimer, CallRow, PoisonLineRows, Footnote, ExpertLinks, KitChecklist } from "./EmergencyParts";
 import { sendOrQueue, savedText, NOT_SAVED } from "./saving";
-import { IPHONE_APP_NOT_OUT } from "./iphoneApp";
 import { EMERGENCY_NOTES_LIMIT, notesLength, expertLinks } from "./emergency";
+import { VetsEditor, ContactsEditor } from "./EmergencyEditors";
+import { storedVet, storedContact, stampMillis, type VetClinic, type EmergencyContact } from "./emergencyEdit";
+import { newId } from "./care";
 
 // MARK: - The card on /app
 
-type Vet = { name?: string; phoneNumber?: string } | null | undefined;
-type Contact = { id?: string; name?: string; relationship?: string; phoneNumber?: string };
+type Vet = VetClinic | null | undefined;
+type Contact = Partial<EmergencyContact>;
 export type EmergencyPet = {
   name?: string; species?: string; ownerId?: string; emergencyNotes?: string; isDeceased?: boolean;
-  primaryVetClinic?: Vet; emergencyVetClinic?: Vet; secondaryEmergencyVetClinic?: Vet;
+  primaryVetClinic?: Vet; emergencyVetClinic?: Vet; secondaryEmergencyVetClinic?: Vet; defaultVetClinic?: Vet;
 };
 
 const dialable = (v: Vet): v is { name?: string; phoneNumber: string } => !!v && !!v.phoneNumber && canDial(v.phoneNumber);
@@ -40,7 +44,12 @@ export default function EmergencyCard({ petId, pet, uid, sitter, onClose }: {
   const owner = !sitter;
   const [contacts, setContacts] = useState<Contact[]>([]);
   const [contactsError, setContactsError] = useState(false);
+  // The contacts' last change as loaded (the save sends it back), and whether they've loaded
+  const [contactsStamp, setContactsStamp] = useState<number | null>(null);
+  const [contactsLoaded, setContactsLoaded] = useState(false);
   const [editing, setEditing] = useState(false);
+  const [editingCalls, setEditingCalls] = useState<"vets" | "contacts" | null>(null);
+  const [callsDone, setCallsDone] = useState<string | null>(null);
   const [done, setDone] = useState<string | null>(null);
   const name = pet.name || "Pet";
   const mainOwner = pet.ownerId || "";
@@ -48,19 +57,25 @@ export default function EmergencyCard({ petId, pet, uid, sitter, onClose }: {
   useEffect(() => { window.scrollTo(0, 0); }, []);
 
   useEffect(() => {
-    setContacts([]); setContactsError(false);
+    setContacts([]); setContactsError(false); setContactsLoaded(false); setContactsStamp(null);
     const { db, functions } = firebase();
     // My own pet: my household, read live (and from the browser's saved copy offline)
     if (owner && mainOwner === uid) {
       return onSnapshot(doc(db, "households", uid),
-        (s) => { setContacts(((s.data() as { emergencyContacts?: Contact[] } | undefined)?.emergencyContacts) || []); setContactsError(false); },
+        (s) => {
+          const d = s.data() as { emergencyContacts?: Contact[]; updatedAt?: unknown } | undefined;
+          setContacts(d?.emergencyContacts || []); setContactsStamp(stampMillis(d?.updatedAt)); setContactsLoaded(true); setContactsError(false);
+        },
         () => setContactsError(true));
     }
     const ask = owner ? { ownerId: mainOwner, as: "coOwner" } : sitter!.contacts ? { ownerId: sitter!.ownerId, source: "petbindr.com" } : null;
     if (!ask || !ask.ownerId) return;
     let cancelled = false;
-    httpsCallable<unknown, { household: { emergencyContacts?: Contact[] } | null }>(functions, "getSharedHousehold")(ask)
-      .then((r) => { if (!cancelled) setContacts(r.data.household?.emergencyContacts || []); })
+    httpsCallable<unknown, { household: { emergencyContacts?: Contact[]; updatedAt?: unknown } | null }>(functions, "getSharedHousehold")(ask)
+      .then((r) => {
+        if (cancelled) return;
+        setContacts(r.data.household?.emergencyContacts || []); setContactsStamp(stampMillis(r.data.household?.updatedAt)); setContactsLoaded(true);
+      })
       .catch((e) => {
         // A sitter whose access ended (or not started) sees no contacts, as the app
         if (!cancelled && !String((e as { code?: string }).code || "").includes("permission-denied")) setContactsError(true);
@@ -70,7 +85,8 @@ export default function EmergencyCard({ petId, pet, uid, sitter, onClose }: {
   }, [uid, mainOwner, owner, sitter?.ownerId, sitter?.contacts]);
 
   const shownContacts = contacts.filter((c) => (c.name || "").trim() && c.phoneNumber && canDial(c.phoneNumber));
-  const missingVets = [!dialable(pet.primaryVetClinic) && "your vet", !dialable(pet.emergencyVetClinic) && "an emergency vet"].filter(Boolean) as string[];
+  const primaryVet = storedVet(pet, "primaryVetClinic");
+  const missingVets = [!dialable(primaryVet) && "your vet", !dialable(pet.emergencyVetClinic) && "an emergency vet"].filter(Boolean) as string[];
   const notes = (pet.emergencyNotes || "").trim();
   const vetDetail = (v: Vet) => (v?.name || "").trim() || null;
 
@@ -82,22 +98,42 @@ export default function EmergencyCard({ petId, pet, uid, sitter, onClose }: {
 
       <Panel title="Call for Help">
         <ul className="space-y-1">
-          {dialable(pet.primaryVetClinic) && <CallRow title="Your Vet" number={pet.primaryVetClinic.phoneNumber} detail={vetDetail(pet.primaryVetClinic)} />}
+          {dialable(primaryVet) && <CallRow title="Your Vet" number={primaryVet.phoneNumber} detail={vetDetail(primaryVet)} />}
           {dialable(pet.emergencyVetClinic) && <CallRow title="Emergency Vet" number={pet.emergencyVetClinic.phoneNumber} detail={vetDetail(pet.emergencyVetClinic)} />}
           {dialable(pet.secondaryEmergencyVetClinic) && <CallRow title="Backup Emergency Vet" number={pet.secondaryEmergencyVetClinic.phoneNumber} detail={vetDetail(pet.secondaryEmergencyVetClinic)} />}
           {shownContacts.map((c, i) => <CallRow key={c.id || i} title={c.name!.trim()} number={c.phoneNumber!} detail={(c.relationship || "").trim() || null} />)}
           <PoisonLineRows />
         </ul>
         {contactsError && <p className="font-inter mt-2" role="alert" style={{ fontSize: "14px", color: "var(--error-red)" }}>Couldn&apos;t load the emergency contacts. Check your connection.</p>}
-        {/* There's no vet or contacts editor on the website yet: say where they're added */}
-        {owner && (missingVets.length > 0 || (shownContacts.length === 0 && !contactsError)) && (
+        {owner && !editingCalls && (missingVets.length > 0 || (shownContacts.length === 0 && !contactsError)) && (
           <Footnote>
             {[missingVets.length > 0 ? `No phone number for ${missingVets.join(" or ")} yet.` : "",
               shownContacts.length === 0 ? "No emergency contacts yet." : ""].filter(Boolean).join(" ")}
-            {" "}Vets and emergency contacts are added in the PetBindr iPhone app. {IPHONE_APP_NOT_OUT}
           </Footnote>
         )}
+        {owner && !pet.isDeceased && !editingCalls && (
+          <div className="flex flex-wrap gap-2 mt-3">
+            <button className="btn-ghost" style={{ padding: "8px 14px", fontSize: "15px" }} onClick={() => { setCallsDone(null); setEditingCalls("vets"); }}>Edit Vets</button>
+            <button className="btn-ghost" style={{ padding: "8px 14px", fontSize: "15px" }} disabled={!contactsLoaded}
+              onClick={() => { setCallsDone(null); setEditingCalls("contacts"); }}>Edit Emergency Contacts</button>
+          </div>
+        )}
+        {callsDone && !editingCalls && <p role="status" className="font-inter text-(--slate-gray) mt-2" style={{ fontSize: "14px" }}>{callsDone}</p>}
       </Panel>
+
+      {owner && editingCalls === "vets" && (
+        <Panel title="Vets">
+          <VetsEditor petId={petId} pet={pet} onDone={(msg) => { setEditingCalls(null); setCallsDone(msg || null); }} />
+        </Panel>
+      )}
+      {owner && editingCalls === "contacts" && (
+        <Panel title="Emergency Contacts">
+          <ContactsEditor uid={uid} mainOwner={mainOwner} petName={name}
+            initial={contacts.map((c) => storedContact(c, newId))} basedOn={contactsStamp}
+            onSaved={(list, stamp) => { setContacts(list); if (stamp !== null) setContactsStamp(stamp); }}
+            onDone={(msg) => { setEditingCalls(null); setCallsDone(msg || null); }} />
+        </Panel>
+      )}
 
       <Panel><ExpertLinks links={expertLinks(pet.species)} /></Panel>
 
