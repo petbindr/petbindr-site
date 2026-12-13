@@ -34,6 +34,12 @@ export type TodayTask = {
   /** A dose's time on the schedule's own clock (doseLogTime): what its log is
    *  written at and its ID made from. Absent: `time` */
   logTime?: Date;
+  /** When it reads "Overdue" if not done by then, by the app's late rule (the late rule, below);
+   *  null: not late today (its time had passed when it was put there, or fed before it
+   *  was moved). `lateSince`: the time "Overdue since" names (a dose moved after it was
+   *  missed: its old time) */
+  lateAt?: Date | null;
+  lateSince?: Date;
 };
 
 // Firestore values arrive as Timestamps; tests pass Dates
@@ -313,7 +319,9 @@ export function repeatSummary(r: MealRepeat): string | null {
 }
 
 export type FeedingSchedule = { scheduleItems?: { id: string; time?: Stamp; portion?: string; timesZoneRead?: string }[]; mealDays?: Record<string, MealRepeat>;
-  mealMoves?: Record<string, { at?: Stamp; time?: string }>;
+  mealMoves?: Record<string, { at?: Stamp; time?: string; from?: Stamp; took?: boolean }>;
+  /** When each meal was added (read only, the late rule below) */
+  mealAdded?: Record<string, Stamp>;
   /** The zone the stored times are on (set by the server; `timesZoneRead`: a save not settled yet) */
   timesZone?: string; timesZoneRead?: string } | null;
 export type FeedingLog = { id: string; scheduleItemId?: string; date?: Stamp; completedAt?: Stamp; completedBy?: string; completedByName?: string; amount?: string; mealTime?: string; pending?: boolean };
@@ -528,6 +536,10 @@ export function tasksFor(day: PetDay, now: Date, names: Record<string, string>):
       key: `${day.petId}-feed-${item.id}`, kind: "feeding", petId: day.petId, petName: day.petName, timeZone: tz,
       itemId: item.id, title: mealName(time, tz), detail: (item.portion || "").trim(), time, mealTime: mt, held: log ? null : held,
       fedBeforeMove: earlier ? fedBeforeMoveText(earlier, time, tz) : null,
+      ...(() => {
+        const stamps = mealLateStamps(day.feeding, item.id, mt, time, tz);
+        return { lateAt: lateMoment(time, null, stamps, now, tz, !!earlier), lateSince: countedFrom(time, stamps, now) };
+      })(),
       done: log ? {
         by: log.completedByName || "Someone", at: toDate(log.completedAt) || time,
         amount: log.amount === "some" || log.amount === "none" ? log.amount : "all",
@@ -548,16 +560,20 @@ export function tasksFor(day: PetDay, now: Date, names: Record<string, string>):
       return l.scheduleId === med.id && due && sameDay(due, now, tz);
     });
     const links = doseLinks(med, tz);
+    // For the late rule: all of this medication's logs loaded, on the pet's clock (the app's handledLateStamps)
+    const lateLogs = doseLogsOnPetClock(day.medicationLogs, med, now, tz).filter((l) => l.scheduleId === med.id);
     for (const time of slots) {
       // Like the app (MedicationLog.forSlot) and the server (logsForDoses): a log
       // for this time, or one made before the time was moved (2026-11-29 review #2:
       // the 8 AM dose moved to 10 AM after it was given read "not given" here)
       const mine = logsForSlot(time, slots, medLogs, tz, links);
       const log = mine.find((l) => l.wasGiven !== false) || mine[0];
+      const late = doseLate(med, time, lateLogs, slots, now, tz);
       tasks.push({
         key: `${day.petId}-med-${med.id}-${time.getTime()}`, kind: "medication", petId: day.petId, petName: day.petName, timeZone: tz,
         itemId: med.id, title: med.medicationName || "Medication", detail: (med.dosage || "").trim(), time,
         ...(doseLogTime(time, med, tz).getTime() !== time.getTime() ? { logTime: doseLogTime(time, med, tz) } : {}),
+        lateAt: late.lateAt, lateSince: late.since,
         done: log ? {
           by: doseShownBy(log, names),
           // A skipped dose: when it was marked not given, if known
@@ -769,4 +785,302 @@ export function mayChangeDose(done: Pick<Done, "byUserId"> | null, uid: string, 
  *  The caller adds changedAt as the server's time. "Not Given Yet" removes the log. */
 export function doseChangeFields(given: boolean, uid: string, now: Date) {
   return { wasGiven: given, changedBy: uid, ...(given ? { actualTime: now } : {}) };
+}
+
+// MARK: - The late rule
+//
+// When a meal or dose on Today reads "Overdue" (list 75 #6, web review #2): the app's
+// LateRule (PetBindr/LateRule.swift), ported from the server's copy that the sitter link
+// page /s shows (functions/src/shared.js, "THE LATE RULE": doseLate and the late* helpers).
+// Every name below is the app's. The dose cases the app, the server and this page all run
+// are in PetBindr tests/late-rule-cases.json (scripts/late-rule-web-test.mts here). Here in today.ts, not
+// a file of its own: these files run in node tests on their own (no imports between them).
+//
+// A missed dose is never hidden: a stamp that can't be read, or one written by a clock far
+// ahead, says nothing, and the row can be late. The rule only ever excuses a row whose time
+// had passed when it was put there (a meal added at 10 PM for 8:00 AM), or moves the moment
+// it counts from to an earlier, missed time.
+// Times are compared on the pet's clock (`tz`; undefined: this browser's), as the app's calendars.
+
+/** How far ahead of this clock a stamp may read and still count (LateRule.stampSlack) */
+export const LATE_STAMP_SLACK_MS = 120 * 1000;
+
+/** LateRule.Stamps */
+export type LateStamps = {
+  addedAt: Date | null; timeSetAt: Date | null; movedFrom: Date | null; onMoveDay: boolean; oldTimeThatDay: Date | null;
+};
+const NO_STAMPS: LateStamps = { addedAt: null, timeSetAt: null, movedFrom: null, onMoveDay: false, oldTimeThatDay: null };
+
+type Clock = ReturnType<typeof lateClock>;
+
+/** The app's calendar helpers on the pet's clock */
+function lateClock(tz?: string) {
+  const pad = (n: number) => String(n).padStart(2, "0");
+  const hourOf = (d: Date) => { const p = partsIn(d, tz); return `${p.y}-${p.m}-${p.d}-${p.h}`; };
+  const timeKey = (d: Date) => { const p = partsIn(d, tz); return `${pad(p.h)}${pad(p.mi)}`; };
+  const moment = (key: string, on: Date): Date | null => {
+    if (!/^([01]\d|2[0-3])[0-5]\d$/.test(key)) return null;
+    const p = partsIn(on, tz);
+    return dateIn(p.y, p.m, p.d, Number(key.slice(0, 2)), Number(key.slice(2)), tz);
+  };
+  return {
+    timeKey, moment,
+    sameDay: (a: Date, b: Date) => sameDay(a, b, tz),
+    sameHour: (a: Date, b: Date) => hourOf(a) === hourOf(b),
+    sameRow: (a: Date, b: Date) => Math.floor(a.getTime() / 60000) === Math.floor(b.getTime() / 60000),
+    sameClock: (m: Date, on: Date) => moment(timeKey(m), on),
+    // LateRule.timeSetReach: the same clock time the next day. A calendar day, not 24 hours
+    // (review fl59 #10): 23 or 25 the day the clocks change
+    timeSetReach: (m: Date) => {
+      const p = partsIn(m, tz);
+      return plusMs(dateIn(p.y, p.m, p.d + 1, p.h, p.mi, tz, "shift"), ((m.getTime() % 60000) + 60000) % 60000);
+    },
+  };
+}
+
+const lt = (a: Date, b: Date) => a.getTime() < b.getTime();
+const le = (a: Date, b: Date) => a.getTime() <= b.getTime();
+const plusMs = (d: Date, ms: number) => new Date(d.getTime() + ms);
+const absMs = (a: Date, b: Date) => Math.abs(a.getTime() - b.getTime());
+const nearestTo = (list: Date[], t: Date) => list.reduce<Date | null>((best, s) => (best === null || absMs(s, t) < absMs(best, t) ? s : best), null);
+
+/** LateRule.addedAfterItsTime */
+function addedAfterItsTime(time: Date, s: LateStamps, now: Date, clock: Clock): boolean {
+  const latest = plusMs(now, LATE_STAMP_SLACK_MS);
+  if (s.addedAt && le(s.addedAt, latest) && lt(time, s.addedAt)) return true;
+  const set = s.timeSetAt;
+  if (set && le(set, latest) && lt(time, set) && le(set, clock.timeSetReach(time))) {
+    return s.onMoveDay ? missedBeforeMove(s, now) === null : missedDayBefore(s, now) === null;
+  }
+  return false;
+}
+
+/** LateRule.missedDayBefore */
+function missedDayBefore(s: LateStamps, now: Date): Date | null {
+  const latest = plusMs(now, LATE_STAMP_SLACK_MS);
+  const set = s.timeSetAt, old = s.oldTimeThatDay;
+  if (s.onMoveDay || !set || !old || !le(set, latest) || !lt(old, set)) return null;
+  if (s.addedAt && le(s.addedAt, latest) && lt(old, s.addedAt)) return null;
+  return old;
+}
+
+/** LateRule.missedBeforeMove */
+function missedBeforeMove(s: LateStamps, now: Date): Date | null {
+  const latest = plusMs(now, LATE_STAMP_SLACK_MS);
+  const set = s.timeSetAt, from = s.movedFrom;
+  if (!set || !from || !lt(from, le(set, latest) ? set : now)) return null;
+  if (s.addedAt && le(s.addedAt, latest) && lt(from, s.addedAt)) return null;
+  return from;
+}
+
+/** LateRule.excusedUntil */
+function excusedUntil(time: Date, s: LateStamps, now: Date): Date | null {
+  const latest = plusMs(now, LATE_STAMP_SLACK_MS);
+  const set = s.timeSetAt, from = s.movedFrom;
+  if (!s.onMoveDay || !set || !from || !le(set, latest) || !lt(time, set) || lt(from, set)) return null;
+  if (s.addedAt && le(s.addedAt, latest) && lt(from, s.addedAt)) return null;
+  return from;
+}
+
+/** LateRule.countedFrom: the moment a row counts from (the "Overdue since" time) */
+export function countedFrom(time: Date, s: LateStamps, now: Date): Date {
+  if (!s.onMoveDay) return time;
+  const from = missedBeforeMove(s, now);
+  if (from) return lt(from, time) ? from : time;
+  return excusedUntil(time, s, now) || time;
+}
+
+/** LateRule.lateMoment: when a row not done turns late; null: not late that day (checked
+ *  off before it was moved, or its time had passed when it was put there) */
+export function lateMoment(time: Date, lateAt: Date | null, s: LateStamps, now: Date, tz?: string, checkedOffBeforeMove = false): Date | null {
+  if (checkedOffBeforeMove) return null;
+  const from = countedFrom(time, s, now);
+  if (from.getTime() === time.getTime() && addedAfterItsTime(time, s, now, lateClock(tz))) return null;
+  return new Date((lateAt || time).getTime() + (from.getTime() - time.getTime()));
+}
+
+/** LateRule.hasOwnLog */
+function hasOwnLog(old: Date, logTimes: Date[], slots: Date[], clock: Clock): boolean {
+  const { sameHour, sameRow } = clock;
+  const logs = logTimes.filter((l) => sameHour(l, old));
+  const rivals = slots.filter((s) => sameHour(s, old) && !sameRow(s, old));
+  if (!rivals.length) return logs.length > 0;
+  let free = rivals.filter((r) => !logs.some((l) => sameRow(l, r)));
+  const mine = logs.filter((l) => !rivals.some((r) => sameRow(r, l))).sort((a, b) => absMs(a, old) - absMs(b, old));
+  for (const log of mine) {
+    const nearest = nearestTo(free, log);
+    if (!nearest || absMs(nearest, log) > absMs(log, old)) return true;
+    free = free.filter((f) => f.getTime() !== nearest.getTime());
+  }
+  return false;
+}
+
+type Other = { due: Date; from: Date };
+
+/** LateRule.droppingHandledMove */
+function droppingHandledMove(s: LateStamps, { due, logTimes, slots, moved = null, between = [], others = [] }:
+  { due: Date | null; logTimes: Date[]; slots: Date[]; moved?: Date[] | null; between?: Date[]; others?: Other[] }, clock: Clock): LateStamps {
+  const { sameHour, sameRow, sameDay } = clock;
+  const byTime = (a: Date, b: Date) => a.getTime() - b.getTime();
+  if (!s.onMoveDay && s.oldTimeThatDay) {
+    if (!due) return s;
+    const old = s.oldTimeThatDay;
+    const dayLogs = logTimes.filter((l) => sameDay(l, old));
+    let strays = dayLogs.filter((l) => !slots.some((t) => sameHour(t, l))).sort(byTime);
+    let open = slots.filter((t) => !dayLogs.some((l) => sameHour(l, t)));
+    if (!strays.length || !open.some((t) => sameRow(t, due))) return s;
+    const read = { ...s, oldTimeThatDay: null };
+    for (const log of [...strays]) {
+      const nearest = nearestTo(open, log);
+      if (!nearest || absMs(nearest, log) > 4 * 3600 * 1000) continue;
+      if (sameRow(nearest, due)) return read;
+      open = open.filter((t) => t.getTime() !== nearest.getTime());
+      strays = strays.filter((l) => l.getTime() !== log.getTime());
+    }
+    if (moved) open = open.filter((t) => moved.some((m) => sameRow(m, t)) || sameRow(t, due));
+    for (const log of strays) {
+      const nearest = nearestTo(open, log);
+      if (!nearest) break;
+      if (sameRow(nearest, due)) return read;
+      open = open.filter((t) => t.getTime() !== nearest.getTime());
+    }
+    return s;
+  }
+  if (!s.onMoveDay || !s.movedFrom) return s;
+  const from = s.movedFrom;
+  const read = { ...s, movedFrom: null };
+  if (hasOwnLog(from, logTimes, slots, clock)) return read;
+  if (!due || !between.length) return s;
+  const listedHour = (link: Date) => slots.some((t) => sameHour(t, link));
+  const links = between.filter((link) => !sameHour(link, from) && !slots.some((t) => sameRow(t, link)) && !others.some((o) => sameHour(o.from, link)));
+  const strays = logTimes.filter((log) => links.some((l) => (listedHour(l) ? sameRow(l, log) : sameHour(l, log))) && !slots.some((t) => sameRow(t, log)))
+    .sort(byTime);
+  if (!strays.length) return s;
+  let open = [due, ...others.filter((o) => !sameRow(o.due, due) && !logTimes.some((l) => sameHour(l, o.due))
+    && !hasOwnLog(o.from, logTimes, slots, clock)).map((o) => o.due)];
+  for (const log of strays) {
+    const nearest = nearestTo(open, log);
+    if (!nearest) break;
+    if (sameRow(nearest, due)) return read;
+    open = open.filter((t) => t.getTime() !== nearest.getTime());
+  }
+  return s;
+}
+
+type TimeStamp = { at: Date; from: Date | null; fromKey: string | null };
+
+/** A medication's `timesAdded` / `timesRemoved`, as the app, the server (readTimeStamps)
+ *  and doseLinks read them: `at` and `from` only as Timestamps (a Date in tests), so a hand
+ *  edit storing an ISO string or a number is no stamp (review fl67 i-4) */
+function readTimeStamps(map: unknown): Record<string, TimeStamp> {
+  const stampTime = (v: unknown): Date | null => (v instanceof Date ? (isNaN(v.getTime()) ? null : v)
+    : v && typeof (v as { toDate?: unknown }).toDate === "function" ? (v as { toDate(): Date }).toDate() : null);
+  const out: Record<string, TimeStamp> = {};
+  if (!map || typeof map !== "object") return out;
+  for (const [key, v] of Object.entries(map as Record<string, unknown>)) {
+    const o = v && typeof v === "object" ? v as { at?: unknown; from?: unknown; fromKey?: unknown } : null;
+    const at = o ? stampTime(o.at) : null;
+    const fromKey = o && typeof o.fromKey === "string" && /^([01]\d|2[0-3])[0-5]\d$/.test(o.fromKey) ? o.fromKey : null;
+    if (at && /^([01]\d|2[0-3])[0-5]\d$/.test(key)) out[key] = { at, from: stampTime(o!.from), fromKey };
+  }
+  return out;
+}
+
+/** LateRule.timesBetween */
+function timesBetween(s: LateStamps, removed: Record<string, TimeStamp>, clock: Clock): Date[] {
+  const { sameDay, sameRow, moment } = clock;
+  const from = s.movedFrom, set = s.timeSetAt;
+  if (!s.onMoveDay || !from || !set || !lt(from, set)) return [];
+  return Object.entries(removed).map(([key, note]) => {
+    if (!sameDay(note.at, set) || !(note.at > from) || (note.from && !sameRow(note.from, from))) return null;
+    const time = moment(key, set);
+    return time && !sameRow(time, from) ? time : null;
+  }).filter((t): t is Date => !!t).sort((a, b) => a.getTime() - b.getTime());
+}
+
+/** How long after its time a dose turns late (MedicationSchedule.overdueAfter): at its time,
+ *  unless its missed-dose window (missedAfterMinutes, 5-720) is longer than the standard 30 minutes */
+function doseOverdueAfterMs(med: { missedAfterMinutes?: unknown }): number {
+  const m = med.missedAfterMinutes;
+  const minutes = typeof m === "number" && Number.isFinite(m) ? Math.min(Math.max(Math.round(m), 5), 720) : 30;
+  return minutes > 30 ? minutes * 60000 : 0;
+}
+
+export type LateMedication = MedicationSchedule & { createdAt?: Stamp; missedAfterMinutes?: unknown };
+
+/**
+ * When the dose listed at `due` (on the pet's clock, as Today lists it) turns late if still not
+ * given, and the time "Overdue since" names: the server's doseLate. `lateAt` null: not late that
+ * day. `logs`: this medication's logs, their `scheduledTime` on the pet's clock
+ * (doseLogsOnPetClock); `slots`: its dose times listed that day; `now`: when the stamps are read.
+ */
+export function doseLate(med: LateMedication, due: Date, logs: { scheduledTime?: Stamp }[], slots: Date[], now: Date, tz?: string):
+  { lateAt: Date | null; since: Date } {
+  const clock = lateClock(tz);
+  const added = readTimeStamps(med.timesAdded);
+  const removed = readTimeStamps(med.timesRemoved);
+  const addedAt = toDate(med.createdAt as Stamp);
+  // MedicationSchedule.lateStamps(forDue:)
+  const stampsFor = (d: Date): LateStamps => {
+    const stamp = added[clock.timeKey(d)];
+    if (!stamp) return { ...NO_STAMPS, addedAt };
+    const oldTimeThatDay = stamp.from && lt(d, stamp.at) && !clock.sameDay(d, stamp.at) ? clock.sameClock(stamp.from, d) : null;
+    return { addedAt, timeSetAt: stamp.at, movedFrom: stamp.from, onMoveDay: clock.sameDay(d, stamp.at), oldTimeThatDay };
+  };
+  // MedicationSchedule.handledLateStamps(forDue:logTimes:calendar:)
+  let stamps = stampsFor(due);
+  if ((stamps.onMoveDay && stamps.movedFrom) || stamps.oldTimeThatDay) {
+    const logTimes = logs.map((l) => toDate(l.scheduledTime)).filter((t): t is Date => !!t);
+    const moved = stamps.oldTimeThatDay ? slots.filter((t) => stampsFor(t).oldTimeThatDay) : null;
+    const own = doseLinks(med, tz)(due);
+    const between = timesBetween(stamps, removed, clock).filter((link) => own.some((o) => clock.sameRow(o, link)));
+    // LateRule.otherMisses
+    const others: Other[] = stamps.onMoveDay ? slots.filter((t) => !clock.sameRow(t, due)).map((t) => {
+      const row = stampsFor(t);
+      return row.onMoveDay && row.movedFrom && row.timeSetAt && lt(row.movedFrom, row.timeSetAt) ? { due: t, from: row.movedFrom } : null;
+    }).filter((o): o is Other => !!o) : [];
+    stamps = droppingHandledMove(stamps, { due, logTimes, slots, moved, between, others }, clock);
+  }
+  const overdueAfter = doseOverdueAfterMs(med);
+  const lateAt = lateMoment(due, overdueAfter > 0 ? plusMs(due, overdueAfter) : null, stamps, now, tz);
+  return { lateAt, since: countedFrom(due, stamps, now) };
+}
+
+export type MealStampSource = {
+  mealAdded?: Record<string, unknown>;
+  mealMoves?: Record<string, unknown>;
+} | null | undefined;
+
+/**
+ * A meal's stamps (the app's FeedingScheduleItem.lateStamps): when it was added
+ * (`mealAdded.<id>`), and its last move (`mealMoves.<id>` = { at, time, from?, took? }) when
+ * that move names its old time and is to the time the meal has now (`mealTime`, "HH:mm" on the
+ * pet's clock). A move without its old time, or to another time than the meal's now, excuses
+ * nothing: the meal can be late. `due`: the meal's time on the day judged.
+ */
+export function mealLateStamps(schedule: MealStampSource, itemId: string, mealTime: string, due: Date, tz?: string): LateStamps {
+  const stampTime = (v: unknown): Date | null => (v instanceof Date ? (isNaN(v.getTime()) ? null : v)
+    : v && typeof (v as { toDate?: unknown }).toDate === "function" ? (v as { toDate(): Date }).toDate() : null);
+  const addedAt = stampTime(schedule?.mealAdded?.[itemId]);
+  const raw = schedule?.mealMoves?.[itemId];
+  const move = raw && typeof raw === "object" ? raw as { at?: unknown; time?: unknown; from?: unknown; took?: unknown } : null;
+  const at = move ? stampTime(move.at) : null;
+  const from = move ? stampTime(move.from) : null;
+  if (!move || !at || typeof move.time !== "string" || !from || move.time !== mealTime) return { ...NO_STAMPS, addedAt };
+  // Took over a removed meal's miss (FeedingScheduleItem.tookOverMiss): this one's adding excuses nothing
+  const tookOverMiss = lt(from, at) && (move.took === true || (!!addedAt && absMs(addedAt, at) < 1000));
+  const clock = lateClock(tz);
+  // LateRule.oldTime(onDayOf:stamp:): a row on a day before the move
+  const oldTimeThatDay = !tookOverMiss && lt(due, at) && !clock.sameDay(due, at) ? clock.sameClock(from, due) : null;
+  return { addedAt: tookOverMiss ? null : addedAt, timeSetAt: at, movedFrom: from, onMoveDay: clock.sameDay(due, at), oldTimeThatDay };
+}
+
+/** Whether the owner's "Show overdue" setting flags this pet's rows (the app's Today and pet
+ *  page: `showOverdueReminders`, on unless turned off, or the pet in `overdueReminderPetIds`;
+ *  always for a pet one doesn't own) */
+export function flagsOverdue(profile: { showOverdueReminders?: unknown; overdueReminderPetIds?: unknown } | null | undefined,
+  petId: string, isOwner: boolean): boolean {
+  if (!isOwner) return true;
+  if (profile?.showOverdueReminders !== false) return true;
+  return Array.isArray(profile?.overdueReminderPetIds) && profile!.overdueReminderPetIds.includes(petId);
 }

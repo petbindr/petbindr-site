@@ -32,7 +32,7 @@ import AccountCard from "./AccountCard";
 import { SitInvites, MyClients, type PetView } from "./SitterMode";
 import { toSit, isLive, isUpcoming, clientsFrom, sitsByPet, may, doneToday, type Sit, type ShareDoc } from "./sitter";
 import {
-  tasksFor, startOfDay, feedingLogDoc, validZone, awayLabels, medicationLogDoc, doseLogId, mayChangeDose, doseChangeFields,
+  tasksFor, flagsOverdue, startOfDay, feedingLogDoc, validZone, awayLabels, medicationLogDoc, doseLogId, mayChangeDose, doseChangeFields,
   type PetDay, type TodayTask, type FeedingAmount, type MedicationSchedule,
   type FeedingLog, type MedicationLog, type FeedingSchedule,
 } from "./today";
@@ -98,6 +98,8 @@ function SignedIn({ user }: { user: User }) {
   const [petsFailed, setPetsFailed] = useState(false);
   const [names, setNames] = useState<Record<string, string>>({});
   const [myName, setMyName] = useState(user.displayName || "");
+  // The app's "Show overdue" setting (users/{uid}): which pets' late rows say "Overdue"
+  const [overdueSetting, setOverdueSetting] = useState<{ showOverdueReminders?: unknown; overdueReminderPetIds?: unknown } | null>(null);
   const [now, setNow] = useState(() => new Date());
   const [verified, setVerified] = useState(user.emailVerified);
   // Sitter mode: shares made out to this account, and the server's copy of each shared pet
@@ -156,6 +158,7 @@ function SignedIn({ user }: { user: User }) {
     const me = onSnapshot(doc(db, "users", user.uid), (d) => {
       const n = d.exists() ? (d.data().displayName as string) : "";
       if (n) setMyName(n);
+      if (d.exists()) setOverdueSetting({ showOverdueReminders: d.data().showOverdueReminders, overdueReminderPetIds: d.data().overdueReminderPetIds });
     }, () => {});
     // Not loaded while only this device's empty copy has answered: with no signal on
     // a first visit that read as "no pets" and offered "Add your pet" (list 75 #4)
@@ -400,7 +403,10 @@ function SignedIn({ user }: { user: User }) {
               <ul className="divide-y divide-(--mist-gray)">
                 {tasks.map((t) => (
                   <TaskRow key={t.key} task={t} showPet={taskPets.length > 1} zoneLabel={away.perPet[t.petId]} uid={user.uid} myName={myName || user.email || "Someone"}
-                    ownsPet={ownIds.has(t.petId)} unknown={!!readFailed[t.petId]?.includes(t.kind === "feeding" ? "meals" : "doses")} />
+                    ownsPet={ownIds.has(t.petId)} unknown={!!readFailed[t.petId]?.includes(t.kind === "feeding" ? "meals" : "doses")}
+                    overdue={!t.done && !!t.lateAt && t.lateAt.getTime() <= now.getTime()
+                      && flagsOverdue(overdueSetting, t.petId, pets.find((p) => p.id === t.petId)?.ownerId === user.uid)
+                      && !readFailed[t.petId]?.includes(t.kind === "feeding" ? "meals" : "doses")} />
                 ))}
               </ul>
             )}
@@ -580,7 +586,7 @@ function AddAnotherPet({ uid }: { uid: string }) {
 
 // MARK: - A row on Today
 
-function TaskRow({ task, showPet, zoneLabel, uid, myName, ownsPet, unknown }: { task: TodayTask; showPet: boolean; zoneLabel?: string; uid: string; myName: string; ownsPet: boolean; unknown?: boolean }) {
+function TaskRow({ task, showPet, zoneLabel, uid, myName, ownsPet, unknown, overdue }: { task: TodayTask; showPet: boolean; zoneLabel?: string; uid: string; myName: string; ownsPet: boolean; unknown?: boolean; overdue?: boolean }) {
   const { db } = firebase();
   const [busy, setBusy] = useState(false);
   const [choosing, setChoosing] = useState(false);
@@ -678,12 +684,19 @@ function TaskRow({ task, showPet, zoneLabel, uid, myName, ownsPet, unknown }: { 
         <div className="w-16 shrink-0 font-inter text-(--slate-gray)" style={{ fontSize: "14px" }}>
           {fmtTime(task.time, task.timeZone)}
           {zoneLabel && <span className="block" style={{ fontSize: "11px" }}>{zoneLabel}</span>}
+          {/* The app's Today: "Overdue" under the time, by its late rule (list 75 #6) */}
+          {overdue && <span className="block font-semibold" style={{ fontSize: "12px", color: "var(--amber-text, #9C5F0E)" }}>Overdue</span>}
         </div>
         <div className="flex-1 min-w-0">
           <p className="font-inter font-semibold text-(--charcoal)">
             {isFeeding ? "🍽️ " : "💊 "}{showPet ? `${task.petName} · ` : ""}{task.title}
           </p>
           {task.detail && <p className="font-inter text-(--slate-gray)" style={{ fontSize: "14px" }}>{task.detail}</p>}
+          {overdue && task.lateSince && task.lateSince.getTime() !== task.time.getTime() && (
+            <p className="font-inter" style={{ fontSize: "14px", color: "var(--amber-text, #9C5F0E)" }}>
+              Overdue since {fmtTime(task.lateSince, task.timeZone)}
+            </p>
+          )}
           {!done && unknown && (
             <p className="font-inter" style={{ fontSize: "14px", color: "var(--amber-text, #9C5F0E)" }}>
               Couldn&apos;t load whether this was done. Check before doing it again.
