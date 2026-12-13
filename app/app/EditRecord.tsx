@@ -122,7 +122,7 @@ export default function EditRecord({ petId, record, onClose }: { petId: string; 
               {(WEIGHT_UNITS as string[]).concat(WEIGHT_UNITS.includes(w.unit as never) ? [] : [w.unit]).map((u) => <option key={u} value={u}>{u}</option>)}
             </select>
           </div>
-          {weightBad && <p className="font-inter mt-1" style={{ fontSize: "14px", color: "var(--error-red)" }}>Enter a weight above 0{w.unit === "g" ? " and under 1,000,000 g" : ` and under 1,000 ${w.unit}`}.</p>}
+          {weightBad && <p className="font-inter mt-1" style={{ fontSize: "14px", color: "var(--error-red)" }}>Enter a weight above 0{w.unit === "g" ? " and under 5,000,000 g" : ` and under 5,000 ${w.unit}`}.</p>}
         </Field>
       ) : (
         <>

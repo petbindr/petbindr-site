@@ -76,7 +76,7 @@ export default function AddToRecord({ petId, petName, uid, regularVet, lastUnit,
     if (next === "weight") setUnit(lastUnit);
   }
 
-  // Above 0, under 1,000 lbs or kg (1,000,000 g), to 0.1 (records.ts parseWeight; editing uses it too)
+  // Above 0, under 5,000 lbs or kg (5,000,000 g), to 0.1 (records.ts parseWeight; editing uses it too)
   const weightValue = parseWeight(weight, unit);
   const weightOk = weightValue !== null;
   const dayValue = dayFromInput(day);

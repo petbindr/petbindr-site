@@ -15,11 +15,14 @@ check("comma decimal 4,5 kg", parseWeight("4,5", "kg") === 4.5);
 check("rounded to 0.1", parseWeight("12.46", "lbs") === 12.5);
 check("0 refused", parseWeight("0", "lbs") === null);
 check("negative refused", parseWeight("-3", "kg") === null);
-check("1000 lbs refused", parseWeight("1000", "lbs") === null);
+check("a 1,200 lbs horse ok", parseWeight("1200", "lbs") === 1200);
+check("2,400 lbs draft horse ok", parseWeight("2400", "lbs") === 2400);
+check("5000 lbs refused", parseWeight("5000", "lbs") === null);
 check("999 kg ok", parseWeight("999", "kg") === 999);
 check("85 g ok", parseWeight("85", "g") === 85);
 check("5000 g ok (over 1,000 in grams)", parseWeight("5000", "g") === 5000);
-check("1,000,000 g refused", parseWeight("1000000", "g") === null);
+check("1,000,000 g (a horse in grams) ok", parseWeight("1000000", "g") === 1000000);
+check("5,000,000 g refused", parseWeight("5000000", "g") === null);
 check("empty refused", parseWeight("  ", "lbs") === null);
 check("text refused", parseWeight("abc", "lbs") === null);
 

@@ -155,12 +155,13 @@ function detailChangesOn(field: string, fixed: Record<string, unknown> | null, c
 // the fields changed only, like vaccines, so the app's edits meanwhile stay.
 
 /** A typed weight ("12.4", "4,5" as in the app) within the limits of a new one
- * (AddToRecord): above 0, under 1,000 lbs or kg (1,000,000 g), to 0.1. null otherwise. */
+ * (AddToRecord): above 0, under 5,000 lbs or kg (5,000,000 g; a draft horse can pass
+ * 2,000 lbs, list 75 #17), to 0.1. null otherwise. */
 export function parseWeight(text: string, unit: string): number | null {
   const t = text.trim();
   if (!t) return null;
   const v = Number(t.replace(",", "."));
-  if (!Number.isFinite(v) || v <= 0 || v >= (unit === "g" ? 1_000_000 : 1000)) return null;
+  if (!Number.isFinite(v) || v <= 0 || v >= (unit === "g" ? 5_000_000 : 5000)) return null;
   return Math.round(v * 10) / 10;
 }
 
