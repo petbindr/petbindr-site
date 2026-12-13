@@ -26,6 +26,7 @@ import { feedingChanges, newId, timeAt } from "./care";
 import PetPage from "./PetPage";
 import SitterLinkMaker from "./SitterLinkMaker";
 import VisitReports from "./VisitReports";
+import { IPHONE_APP_NOT_OUT } from "./iphoneApp";
 import AccountCard from "./AccountCard";
 import { SitInvites, MyClients, type PetView } from "./SitterMode";
 import { toSit, isLive, isUpcoming, clientsFrom, sitsByPet, may, doneToday, type Sit, type ShareDoc } from "./sitter";
@@ -440,20 +441,20 @@ function SignedIn({ user }: { user: User }) {
         <p className="font-inter text-(--slate-gray)">Loading your pets…</p>
       ) : pets.length === 0 && !sitting ? (
         <>
-        <AddFirstPet uid={user.uid} />
         <Card title="Caring for someone else's pet?">
           <p className="font-inter text-(--charcoal)">
-            Their pets show up here when they share them with <strong>{user.email}</strong>:
+            Don&apos;t add their pet yourself. It shows up here when they share it with <strong>{user.email}</strong>:
           </p>
           <ul className="font-inter text-(--charcoal) list-disc pl-5 mt-2 space-y-1">
-            <li><strong>Sitting for someone?</strong> Ask them to share their pet with you in the PetBindr app (Invite a Sitter, then PetBindr app). Your clients, their pets and today&apos;s feedings and medications all show here.</li>
-            <li><strong>Family or a partner?</strong> Ask the owner to invite you as a co-owner (the pet&apos;s page, then Manage Ownership).</li>
-            <li><strong>A pet being given to you?</strong> The owner hands it over in the app.</li>
+            <li><strong>Sitting for someone?</strong> Ask them for a sitter link, which opens in any browser. Or, from the PetBindr iPhone app, they can share the pet with your account (Invite a Sitter, then PetBindr app), and it shows here with today&apos;s feedings and medications.</li>
+            <li><strong>Family or a partner?</strong> The owner invites you as a co-owner from the iPhone app (the pet&apos;s page, then Manage Ownership).</li>
+            <li><strong>A pet being given to you?</strong> The owner hands it over from the iPhone app.</li>
           </ul>
           <p className="font-inter text-(--slate-gray) mt-2" style={{ fontSize: "15px" }}>
-            {verified ? "Invites show up here to accept." : "Confirm your email first, so invites can reach you."}
+            {IPHONE_APP_NOT_OUT} {verified ? "Invites show up here to accept." : "Confirm your email first, so invites can reach you."}
           </p>
         </Card>
+        <AddFirstPet uid={user.uid} />
         </>
       ) : (
         <>
@@ -500,16 +501,16 @@ function SignedIn({ user }: { user: User }) {
       )}
       {ready && pets.length > 0 && <VisitReports uid={user.uid} />}
 
-      <AccountCard user={user} />
-
       {ready && pets.filter((p) => !p.isDeceased).length > 0 && (
         <SitterLinkMaker uid={user.uid} pets={linkPets} />
       )}
 
-      {ready && pets.length > 0 && <AlertEmails uid={user.uid} email={user.email || ""} />}
+      {ready && pets.length > 0 && <Alerts uid={user.uid} email={user.email || ""} verified={verified} />}
+
+      <AccountCard user={user} />
 
       <p className="font-inter text-center text-(--slate-gray)" style={{ fontSize: "14px" }}>
-        Signed in as {user.email}. Tap a pet for its vets, allergies, medications and more.
+        Signed in as {user.email}. Tap a pet for its medications, allergies, records and more.
       </p>
       <p className="font-inter text-center" style={{ fontSize: "14px" }}>
         <a href="mailto:hello@petbindr.com?subject=PetBindr%20feedback%20(web)" className="text-(--bindr-navy) underline">Send feedback</a>
@@ -818,43 +819,91 @@ function fmtTime(d: Date, tz?: string) {
 }
 
 
-// Missed-dose / missed-feeding alerts by email, for people without the iPhone
-// app (the server sends them when it can't send a notification). On unless
-// turned off here: users/{uid}.alertEmails.
-function AlertEmails({ uid, email }: { uid: string; email: string }) {
-  const [on, setOn] = useState<boolean | null>(null);
+// Missed-dose / missed-feeding alerts. The email switch is for people without
+// the iPhone app (the server sends email when it can't send a notification):
+// users/{uid}.alertEmails, on unless turned off here. Which alerts are the app's
+// own settings (functions/src/alerts.js), so a change shows there too.
+type AlertSettings = { alertEmails: boolean; missedDoseAlerts: boolean; missedFeedingAlerts: string };
+
+const FEEDING_ALERTS = [
+  ["auto", "Automatic"], ["duringSits", "During sits"], ["always", "Always"], ["off", "Off"],
+] as const;
+
+function Alerts({ uid, email, verified }: { uid: string; email: string; verified: boolean }) {
+  const [settings, setSettings] = useState<AlertSettings | null>(null);
+  const [loadFailed, setLoadFailed] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState(false);
   useEffect(() => {
     getDoc(doc(firebase().db, "users", uid))
-      .then((d) => setOn(!(d.exists() && d.data().alertEmails === false)))
-      .catch(() => setOn(true));
+      .then((d) => {
+        const data = d.data() || {};
+        setSettings({
+          alertEmails: data.alertEmails !== false,
+          missedDoseAlerts: data.missedDoseAlerts !== false,
+          missedFeedingAlerts: (data.missedFeedingAlerts as string) || "auto",
+        });
+      })
+      // Not the defaults: they'd read "Automatic" for someone who chose "Off"
+      .catch(() => setLoadFailed(true));
   }, [uid]);
-  if (on === null) return null;
-  async function toggle(next: boolean) {
+  if (loadFailed) {
+    return (
+      <Card title="Alerts">
+        <p className="font-inter text-(--charcoal)">Couldn&apos;t load your alert settings. Reload the page to try again.</p>
+      </Card>
+    );
+  }
+  if (!settings) return null;
+  async function save(change: Partial<AlertSettings>) {
     setSaving(true);
     setError(false);
     try {
-      await setDoc(doc(firebase().db, "users", uid), { alertEmails: next }, { merge: true });
-      setOn(next);
+      await setDoc(doc(firebase().db, "users", uid), change, { merge: true });
+      setSettings((s) => s && { ...s, ...change });
     } catch {
       setError(true);
     } finally {
       setSaving(false);
     }
   }
+  const small = "block text-(--slate-gray)";
+  const smallStyle = { fontSize: "14px" };
   return (
     <Card title="Alerts">
-      <label className="flex items-start gap-3 font-inter text-(--charcoal) cursor-pointer">
-        <input type="checkbox" className="mt-1" style={{ width: 20, height: 20 }} checked={on} disabled={saving}
-          onChange={(e) => toggle(e.target.checked)} />
-        <span>
-          Email me at <strong>{email}</strong> when a dose or feeding is missed.
-          <span className="block text-(--slate-gray)" style={{ fontSize: "14px" }}>
-            Only if you don&apos;t have the PetBindr iPhone app (it sends a notification instead).
+      <div className="space-y-4 font-inter text-(--charcoal)">
+        <label className="flex items-start gap-3 cursor-pointer">
+          <input type="checkbox" className="mt-1 shrink-0" style={{ width: 20, height: 20 }} checked={settings.missedDoseAlerts} disabled={saving}
+            onChange={(e) => save({ missedDoseAlerts: e.target.checked })} />
+          <span>
+            Missed doses
+            <span className={small} style={smallStyle}>A dose is late and no one has checked it off.</span>
           </span>
-        </span>
-      </label>
+        </label>
+        <div>
+          <label className="block" htmlFor="missed-feeding-alerts">Missed feedings</label>
+          <select id="missed-feeding-alerts" className="mt-1 rounded-xl px-3 py-2 text-(--charcoal)" disabled={saving}
+            style={{ border: "1px solid var(--field-border)", background: "var(--warm-cream)", fontSize: "16px" }}
+            value={settings.missedFeedingAlerts} onChange={(e) => save({ missedFeedingAlerts: e.target.value })}>
+            {FEEDING_ALERTS.map(([value, text]) => <option key={value} value={value}>{text}</option>)}
+          </select>
+          <span className={`${small} mt-1`} style={smallStyle}>
+            A meal is an hour late and not checked off. <strong>During sits</strong>: only while a sit is on or a sitter has access with an end date.
+            {" "}<strong>Automatic</strong>: that, and any day for a pet you share with a co-owner, if a meal was checked off in the last week.
+          </span>
+        </div>
+        <label className="flex items-start gap-3 cursor-pointer pt-3" style={{ borderTop: "1px solid var(--mist-gray)" }}>
+          <input type="checkbox" className="mt-1 shrink-0" style={{ width: 20, height: 20 }} checked={settings.alertEmails} disabled={saving}
+            onChange={(e) => save({ alertEmails: e.target.checked })} />
+          <span className="min-w-0 break-words">
+            Email these alerts to <strong>{email}</strong>
+            <span className={small} style={smallStyle}>
+              Email is only for people without the PetBindr iPhone app, which sends notifications instead.{verified ? "" : " Confirm your email first."}
+            </span>
+          </span>
+        </label>
+        <p className="text-(--slate-gray)" style={smallStyle}>Missed doses and feedings are the same settings as in the iPhone app.</p>
+      </div>
       {error && <p className="font-inter mt-2" style={{ fontSize: "14px", color: "var(--error-red)" }} role="alert">Couldn&apos;t save that. Try again.</p>}
     </Card>
   );

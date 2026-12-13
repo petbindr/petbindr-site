@@ -55,6 +55,8 @@ await setDoc(doc(db, "users", uid), { id: uid, email, displayName: "Priya", crea
 check("sign-up profile saved", (await getDoc(doc(db, "users", uid))).data()?.displayName === "Priya");
 await setDoc(doc(db, "users", uid), { alertEmails: false }, { merge: true });
 check("Alerts setting: can turn alert emails off", (await getDoc(doc(db, "users", uid))).data()?.alertEmails === false);
+await setDoc(doc(db, "users", uid), { missedDoseAlerts: false, missedFeedingAlerts: "off" }, { merge: true });
+check("Alerts setting: can change the app's missed dose and feeding alerts", (await getDoc(doc(db, "users", uid))).data()?.missedFeedingAlerts === "off");
 await denied("Alerts setting: can't change someone else's", setDoc(doc(db, "users", "owner"), { alertEmails: false }, { merge: true }));
 
 // Not a co-owner yet

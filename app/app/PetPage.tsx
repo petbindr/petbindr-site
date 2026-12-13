@@ -18,6 +18,7 @@ import { firebase } from "./firebase";
 import { toDate, repeatSummary, fmtDayTime, validZone, mealClockTime, type MedicationSchedule, type MealRepeat } from "./today";
 import AddToRecord from "./AddToRecord";
 import CareEditor from "./CareEditor";
+import { IPHONE_APP_NOT_OUT } from "./iphoneApp";
 import { VaccinesEditor, AllergiesEditor, RemindersEditor, type AllergyDoc } from "./HealthEditors";
 import HealthSummary from "./HealthSummary";
 import { frequencyLabel, wallIn, type Medication, type Schedule } from "./care";
@@ -354,7 +355,7 @@ export default function PetPage({ petId, onBack, sitter }: { petId: string; onBa
       <p className="font-inter text-center text-(--slate-gray)" style={{ fontSize: "14px" }}>
         {sitter
           ? `You see what ${sitter.ownerName || "the owner"} chose to share. Something missing? Ask them to change what you can see.`
-          : "Other kinds of health records (lab results, dental, documents) are added in the PetBindr iPhone app."}
+          : `Vet details and other kinds of health records (lab results, dental, documents) are added in the PetBindr iPhone app. ${IPHONE_APP_NOT_OUT}`}
       </p>
     </div>
   );
