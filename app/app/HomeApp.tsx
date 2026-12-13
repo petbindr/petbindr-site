@@ -20,7 +20,7 @@ import type { User } from "firebase/auth";
 import { track } from "@vercel/analytics";
 import { signupSource } from "@/lib/signupSource";
 import { Card, Field, LinkButton } from "./ui";
-import { SIGNED_IN_HINT } from "./signedInHint";
+import { SIGNED_IN_HINT, CLEAR_LATER_KEY, SIGN_OUT_NOTE_KEY, SIGN_OUT_NOTE_EVENT } from "./signedInHint";
 
 
 const loadSignedIn = () => import("./SignedIn");
@@ -47,6 +47,8 @@ export default function HomeApp() {
         const signedIn = !!u && !u.isAnonymous;
         try { if (signedIn) localStorage.setItem(SIGNED_IN_HINT, "1"); else localStorage.removeItem(SIGNED_IN_HINT); } catch {}
         if (!signedIn) delete document.documentElement.dataset.pbSignedIn;
+        // A saved copy another tab kept from being cleared at sign-out (list 75 #9)
+        try { if (!signedIn && localStorage.getItem(CLEAR_LATER_KEY) === "1") import("./signOut").then((m) => m.clearLeftCopy()).catch(() => {}); } catch {}
         setUser(signedIn ? u : null);
       });
     })();
@@ -147,6 +149,24 @@ function SignedOut() {
     }
   }
 
+  // After Sign Out (signOut.ts): said once, above the form
+  const [signOutNote, setSignOutNote] = useState<string | null>(null);
+  useEffect(() => {
+    const read = () => {
+      try {
+        const n = sessionStorage.getItem(SIGN_OUT_NOTE_KEY);
+        if (!n) return;
+        sessionStorage.removeItem(SIGN_OUT_NOTE_KEY);
+        setSignOutNote(n === "kept"
+          ? "You're signed out. The changes not sent yet stay in this browser and send after you sign in here again."
+          : "You're signed out. Close any other PetBindr tabs: this browser's saved copy of your pets' details is removed once they're closed and this page opens again.");
+      } catch { /* blocked */ }
+    };
+    read();
+    window.addEventListener(SIGN_OUT_NOTE_EVENT, read);
+    return () => window.removeEventListener(SIGN_OUT_NOTE_EVENT, read);
+  }, []);
+
   const title = mode === "in" ? "Sign in to PetBindr" : mode === "up" ? (newOwner ? "Start a free binder for your pet" : "Create your PetBindr account") : "Reset your password";
   return (
     <div className="space-y-6">
@@ -160,6 +180,7 @@ function SignedOut() {
             : "The same account as the PetBindr iPhone app."}
         </p>
       </header>
+      {signOutNote && <p className="font-inter text-(--charcoal) text-center" role="status" style={{ fontSize: "15px" }}>{signOutNote}</p>}
       <Card>
         <form onSubmit={submit} className="space-y-4">
           {mode === "up" && <Field label="Your name" value={name} onChange={setName} autoComplete="name" />}

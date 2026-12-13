@@ -6,7 +6,7 @@
 // "Account → Delete Account / Export My Data". Same server functions as the app.
 
 import { useState } from "react";
-import { EmailAuthProvider, reauthenticateWithCredential, signOut, type User } from "firebase/auth";
+import { EmailAuthProvider, reauthenticateWithCredential, type User } from "firebase/auth";
 import { httpsCallable } from "firebase/functions";
 import { firebase } from "./firebase";
 
@@ -47,8 +47,9 @@ export default function AccountCard({ user }: { user: User }) {
       // The server only deletes right after the password was entered
       await reauthenticateWithCredential(user, EmailAuthProvider.credential(user.email, password));
       await httpsCallable(firebase().functions, "deleteMyAccount", { timeout: 300_000 })();
-      window.location.hash = "";
-      await signOut(firebase().auth).catch(() => {});
+      // The account is gone: nothing waiting can be sent, so this browser's copy goes too
+      const { signOutHere } = await import("./signOut");
+      await signOutHere({ keepSavedCopy: false });
     } catch (err) {
       const code = (err as { code?: string }).code || "";
       setError(/wrong-password|invalid-credential|invalid-login/.test(code)

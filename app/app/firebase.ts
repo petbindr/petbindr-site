@@ -21,6 +21,8 @@ const apiKey = useEmulators ? "demo-key" : (process.env.NEXT_PUBLIC_FIREBASE_API
 /** False until the web app is registered in Firebase and its key is set */
 export const webAppConfigured = !!apiKey;
 
+// Auth, functions and storage are the same for the whole page: their emulators are connected once
+let emulatorsConnected = false;
 let cached: { app: FirebaseApp; auth: Auth; db: Firestore; functions: Functions; storage: FirebaseStorage } | null = null;
 
 export function firebase() {
@@ -44,11 +46,21 @@ export function firebase() {
   const functions = getFunctions(app, "us-central1");
   const storage = getStorage(app);
   if (useEmulators) {
-    connectAuthEmulator(auth, "http://127.0.0.1:9099", { disableWarnings: true });
+    // Auth, functions and storage once per page; a new database (after forgetFirestore) again
+    if (!emulatorsConnected) {
+      connectAuthEmulator(auth, "http://127.0.0.1:9099", { disableWarnings: true });
+      connectFunctionsEmulator(functions, "127.0.0.1", 5001);
+      connectStorageEmulator(storage, "127.0.0.1", 9199);
+    }
     connectFirestoreEmulator(db, "127.0.0.1", 8080);
-    connectFunctionsEmulator(functions, "127.0.0.1", 5001);
-    connectStorageEmulator(storage, "127.0.0.1", 9199);
+    emulatorsConnected = true;
   }
   cached = { app, auth, db, functions, storage };
   return cached;
+}
+
+/** After the database was shut down to clear this browser's copy at sign-out (signOut.ts):
+ *  the next firebase() starts a new one. Emulator settings are applied again then. */
+export function forgetFirestore() {
+  cached = null;
 }

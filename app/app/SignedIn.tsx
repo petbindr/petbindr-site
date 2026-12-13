@@ -12,7 +12,7 @@
 
 import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import dynamic from "next/dynamic";
-import { signOut, type User } from "firebase/auth";
+import { type User } from "firebase/auth";
 import {
   collection, doc, getDoc, onSnapshot, query, where, setDoc, deleteDoc, updateDoc,
   deleteField, Timestamp, serverTimestamp,
@@ -143,6 +143,21 @@ function SignedIn({ user }: { user: User }) {
     const t = setInterval(() => setNow(new Date()), 60000);
     return () => clearInterval(t);
   }, []);
+
+  // Sign Out (list 75 #9): clears this browser's saved copy of pet details, after a
+  // warning if changes are still waiting to be sent (signOut.ts)
+  const [signingOut, setSigningOut] = useState<null | "busy" | "unsent">(null);
+  async function startSignOut() {
+    setSigningOut("busy");
+    const { hasUnsentChanges } = await import("./signOut");
+    if (await hasUnsentChanges()) setSigningOut("unsent");
+    else finishSignOut(false);
+  }
+  async function finishSignOut(keepSavedCopy: boolean) {
+    setSigningOut("busy");
+    const { signOutHere } = await import("./signOut");
+    await signOutHere({ keepSavedCopy });
+  }
 
   // Retention counts (weekly metrics email): today's UTC date on users/{uid}.lastActiveDay,
   // at most once a day per browser (same field and format as the iOS app; the rules check it)
@@ -353,8 +368,25 @@ function SignedIn({ user }: { user: User }) {
         <h1 className="font-fraunces font-semibold text-(--bindr-navy)" style={{ fontSize: "clamp(24px, 6vw, 32px)" }}>
           {first ? `Hi, ${first}` : "PetBindr"}
         </h1>
-        <button className="btn-ghost" style={{ padding: "8px 14px", fontSize: "15px" }} onClick={() => { window.location.hash = ""; signOut(firebase().auth); }}>Sign Out</button>
+        <button className="btn-ghost" style={{ padding: "8px 14px", fontSize: "15px" }} disabled={signingOut !== null} onClick={startSignOut}>
+          {signingOut === "busy" ? "Signing Out…" : "Sign Out"}
+        </button>
       </header>
+
+      {signingOut === "unsent" && (
+        <div className="rounded-xl px-4 py-3 font-inter space-y-3" role="alertdialog" aria-labelledby="unsent-title" aria-describedby="unsent-text"
+          style={{ background: "var(--pure-white)", border: "2px solid var(--amber-text, #9C5F0E)" }}>
+          <p id="unsent-title" className="font-semibold text-(--charcoal)">Not Sent Yet</p>
+          <p id="unsent-text" className="text-(--charcoal)" style={{ fontSize: "15px" }}>
+            Some changes haven&apos;t been sent yet (no connection). If you sign out now, they stay in this browser and only
+            send after you sign in here again. Your pets&apos; details saved for offline use stay here until then too.
+          </p>
+          <div className="flex flex-wrap gap-3">
+            <button className="btn-coral" style={{ padding: "8px 16px" }} onClick={() => setSigningOut(null)} autoFocus>Stay Signed In</button>
+            <button className="btn-ghost" style={{ padding: "8px 16px", color: "var(--error-red)" }} onClick={() => finishSignOut(true)}>Sign Out Anyway</button>
+          </div>
+        </div>
+      )}
 
       {!verified && (
         <Card title="Confirm your email">

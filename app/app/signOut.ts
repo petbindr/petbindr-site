@@ -1,0 +1,74 @@
+// Signing out of /app (list 75 #9, fl74 O4 finding). The database keeps a copy of what
+// was read in this browser (IndexedDB, firebase.ts), so check-offs work with no signal.
+// Signing out now clears that copy, unless changes made here are still waiting to be
+// sent: then the person is warned first (SignedIn.tsx), and if they sign out anyway the
+// copy stays, so those changes send after they sign in here again (as in the app).
+// Another PetBindr tab still open keeps the copy in use: it is cleared on a later visit
+// while signed out (`clearLeftCopy`).
+
+import { signOut } from "firebase/auth";
+import { clearIndexedDbPersistence, terminate, waitForPendingWrites, type Firestore } from "firebase/firestore";
+import { firebase, forgetFirestore } from "./firebase";
+import { GLUCOSE_SEEN_KEY } from "./glucoseSeen";
+import { CLEAR_LATER_KEY, SIGN_OUT_NOTE_EVENT, SIGN_OUT_NOTE_KEY } from "./signedInHint";
+
+function note(text: "kept" | "otherTabs") {
+  try { storage("session")?.setItem(SIGN_OUT_NOTE_KEY, text); } catch { /* blocked */ }
+  window.dispatchEvent(new Event(SIGN_OUT_NOTE_EVENT));
+}
+
+function storage(kind: "local" | "session"): Storage | null {
+  try { return kind === "local" ? window.localStorage : window.sessionStorage; } catch { return null; }
+}
+
+/** Whether changes made in this browser haven't reached PetBindr yet: everything sent
+ *  within `timeoutMs` counts as none (the app's CheckOffDelivery.unsentBeforeSignOut) */
+export async function hasUnsentChanges(timeoutMs = 1500): Promise<boolean> {
+  const { db } = firebase();
+  const sent = await Promise.race([
+    waitForPendingWrites(db).then(() => true, () => true),
+    new Promise<boolean>((resolve) => setTimeout(() => resolve(false), timeoutMs)),
+  ]);
+  return !sent;
+}
+
+/**
+ * Signs out. `keepSavedCopy`: changes are still waiting and the person chose Sign Out
+ * Anyway, so the copy stays for them. Otherwise the copy is cleared ("cleared"), or, when
+ * another tab has it open, left to clear later ("otherTabs").
+ */
+export async function signOutHere({ keepSavedCopy }: { keepSavedCopy: boolean }): Promise<"cleared" | "kept" | "otherTabs"> {
+  const { auth, db } = firebase();
+  window.location.hash = "";
+  // Which medications take glucose readings: pet details too (glucoseSeen.ts)
+  try { storage("local")?.removeItem(GLUCOSE_SEEN_KEY); } catch { /* blocked */ }
+  await signOut(auth).catch(() => {});
+  if (keepSavedCopy) {
+    note("kept");
+    return "kept";
+  }
+  const result = await clearCopy(db, true);
+  if (result === "otherTabs") note("otherTabs");
+  return result;
+}
+
+async function clearCopy(db: Firestore, started: boolean): Promise<"cleared" | "otherTabs"> {
+  try {
+    // Only a database that isn't running can be cleared; the next use starts a new one
+    if (started) { await terminate(db); forgetFirestore(); }
+    await clearIndexedDbPersistence(db);
+    try { storage("local")?.removeItem(CLEAR_LATER_KEY); } catch { /* blocked */ }
+    return "cleared";
+  } catch {
+    try { storage("local")?.setItem(CLEAR_LATER_KEY, "1"); } catch { /* blocked */ }
+    return "otherTabs";
+  }
+}
+
+/** Signed out, on a later visit: clear a copy another tab kept open at sign-out. Before
+ *  anything reads the database (the signed-out page doesn't). */
+export async function clearLeftCopy(): Promise<void> {
+  if (storage("local")?.getItem(CLEAR_LATER_KEY) !== "1") return;
+  const { db } = firebase();
+  await clearCopy(db, false);
+}
