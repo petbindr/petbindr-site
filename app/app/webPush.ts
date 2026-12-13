@@ -13,11 +13,12 @@
 
 import { doc, runTransaction, Timestamp } from "firebase/firestore";
 import { firebase } from "./firebase";
-import { isAppleMobile, nextList, type Entry } from "./pushList";
+import { isAppleMobile, keepSubscription, nextList, type Entry } from "./pushList";
 
 export const SW_URL = "/app-sw.js";
 export const SW_SCOPE = "/app";
 const ENDPOINT_KEY = "pb-push-endpoint";
+const OWNER_KEY = "pb-push-owner"; // the account the stored endpoint was saved for
 // For the local emulators only (tools/dev/web-push-keys.cjs in the app repo); production's
 // public key is the Vercel variable NEXT_PUBLIC_WEB_PUSH_PUBLIC_KEY
 const EMULATOR_PUBLIC_KEY = "BMM4iQUqFa8mylfQGY_Hi7OYCxsyP_W-m834kCR0t6gYnf4FiE8ndV95K7aPDH0viYr-2Ute985t721L1frWMtw";
@@ -43,8 +44,14 @@ function supported(): boolean {
 function storedEndpoint(): string {
   try { return localStorage.getItem(ENDPOINT_KEY) || ""; } catch { return ""; }
 }
-function storeEndpoint(e: string) {
-  try { if (e) localStorage.setItem(ENDPOINT_KEY, e); else localStorage.removeItem(ENDPOINT_KEY); } catch { /* blocked */ }
+function storeEndpoint(e: string, uid = "") {
+  try {
+    if (e) { localStorage.setItem(ENDPOINT_KEY, e); localStorage.setItem(OWNER_KEY, uid); }
+    else { localStorage.removeItem(ENDPOINT_KEY); localStorage.removeItem(OWNER_KEY); }
+  } catch { /* blocked */ }
+}
+function storedOwner(): string {
+  try { return localStorage.getItem(OWNER_KEY) || ""; } catch { return ""; }
 }
 
 /** The worker for /app; also keeps the page for opening with no signal (swSource.ts). */
@@ -106,17 +113,17 @@ export async function turnOnHere(uid: string): Promise<PushState> {
   const key = keyBytes(PUBLIC_KEY);
   let sub = await reg.pushManager.getSubscription();
   if (sub) {
-    // Made with another key (the key was changed): start again
+    // Made with another key (the key was changed), or for another account: start again
     const had = sub.options?.applicationServerKey;
-    const same = had && new Uint8Array(had).every((b, i) => b === key[i]) && new Uint8Array(had).length === key.length;
-    if (!same) { await sub.unsubscribe().catch(() => {}); sub = null; }
+    const same = !!had && new Uint8Array(had).every((b, i) => b === key[i]) && new Uint8Array(had).length === key.length;
+    if (!keepSubscription(same, storedOwner(), uid)) { await sub.unsubscribe().catch(() => {}); sub = null; }
   }
   if (!sub) sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: key });
   const j = sub.toJSON();
   if (!j.endpoint || !j.keys?.p256dh || !j.keys?.auth) throw new Error("no subscription");
   const old = storedEndpoint();
   await saveList(uid, { endpoint: j.endpoint, p256dh: j.keys.p256dh, auth: j.keys.auth, addedAt: Timestamp.now() }, old && old !== j.endpoint ? [old] : []);
-  storeEndpoint(j.endpoint);
+  storeEndpoint(j.endpoint, uid);
   return "on";
 }
 

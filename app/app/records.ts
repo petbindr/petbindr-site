@@ -160,9 +160,10 @@ function detailChangesOn(field: string, fixed: Record<string, unknown> | null, c
 export function parseWeight(text: string, unit: string): number | null {
   const t = text.trim();
   if (!t) return null;
-  const v = Number(t.replace(",", "."));
+  const v = Math.round(Number(t.replace(",", ".")) * 10) / 10;
+  // checked after rounding (list 75 review): "0.04" saved 0, "4999.96" 5000
   if (!Number.isFinite(v) || v <= 0 || v >= (unit === "g" ? 5_000_000 : 5000)) return null;
-  return Math.round(v * 10) / 10;
+  return v;
 }
 
 export type WeightEdit = { weight: string; unit: string; day: string; notes: string };

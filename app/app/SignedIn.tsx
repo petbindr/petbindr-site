@@ -148,17 +148,23 @@ function SignedIn({ user }: { user: User }) {
 
   // Sign Out (list 75 #9): clears this browser's saved copy of pet details, after a
   // warning if changes are still waiting to be sent (signOut.ts)
-  const [signingOut, setSigningOut] = useState<null | "busy" | "unsent">(null);
+  // ("failed": its code couldn't load, e.g. with no signal after a new version of the site;
+  // it stayed on "Signing Out…" for good. List 75 review)
+  const [signingOut, setSigningOut] = useState<null | "busy" | "unsent" | "failed">(null);
   async function startSignOut() {
     setSigningOut("busy");
-    const { hasUnsentChanges } = await import("./signOut");
-    if (await hasUnsentChanges()) setSigningOut("unsent");
-    else finishSignOut(false);
+    try {
+      const { hasUnsentChanges } = await import("./signOut");
+      if (await hasUnsentChanges()) setSigningOut("unsent");
+      else await finishSignOut(false);
+    } catch { setSigningOut("failed"); }
   }
   async function finishSignOut(keepSavedCopy: boolean) {
     setSigningOut("busy");
-    const { signOutHere } = await import("./signOut");
-    await signOutHere({ keepSavedCopy });
+    try {
+      const { signOutHere } = await import("./signOut");
+      await signOutHere({ keepSavedCopy });
+    } catch { setSigningOut("failed"); }
   }
 
   // Retention counts (weekly metrics email): today's UTC date on users/{uid}.lastActiveDay,
@@ -374,10 +380,16 @@ function SignedIn({ user }: { user: User }) {
         <h1 className="font-fraunces font-semibold text-(--bindr-navy)" style={{ fontSize: "clamp(24px, 6vw, 32px)" }}>
           {first ? `Hi, ${first}` : "PetBindr"}
         </h1>
-        <button className="btn-ghost" style={{ padding: "8px 14px", fontSize: "15px" }} disabled={signingOut !== null} onClick={startSignOut}>
+        <button className="btn-ghost" style={{ padding: "8px 14px", fontSize: "15px" }} disabled={signingOut === "busy" || signingOut === "unsent"} onClick={startSignOut}>
           {signingOut === "busy" ? "Signing Out…" : "Sign Out"}
         </button>
       </header>
+
+      {signingOut === "failed" && (
+        <p className="font-inter" role="alert" style={{ fontSize: "15px", color: "var(--error-red, #b42318)" }}>
+          Couldn&apos;t sign out: no connection to PetBindr. Nothing was changed; try again when you&apos;re back online.
+        </p>
+      )}
 
       {signingOut === "unsent" && (
         <div className="rounded-xl px-4 py-3 font-inter space-y-3" role="alertdialog" aria-labelledby="unsent-title" aria-describedby="unsent-text"

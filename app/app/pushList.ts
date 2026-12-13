@@ -10,6 +10,13 @@ export function nextList(list: unknown, add: Entry | null, remove: string[]): En
   return [...now.filter((e) => !gone.has(e.endpoint)), ...(add ? [add] : [])].slice(-MAX);
 }
 
+/** Whether turning notifications on keeps this browser's subscription: only one made with the same key for the same
+ *  account. Another account's (its session ended without Sign Out, so it still lists the address) is replaced, or both
+ *  accounts' alerts would come to this browser; the old address then answers "gone" and the server drops it (list 75 review). */
+export function keepSubscription(sameKey: boolean, savedFor: string, uid: string): boolean {
+  return sameKey && !!uid && savedFor === uid;
+}
+
 export function isAppleMobile(ua: string, platform: string, touchPoints: number): boolean {
   return /iPhone|iPad|iPod/.test(ua) || (platform === "MacIntel" && touchPoints > 1);
 }

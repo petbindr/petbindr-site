@@ -15,6 +15,8 @@ check("comma decimal 4,5 kg", parseWeight("4,5", "kg") === 4.5);
 check("rounded to 0.1", parseWeight("12.46", "lbs") === 12.5);
 check("0 refused", parseWeight("0", "lbs") === null);
 check("negative refused", parseWeight("-3", "kg") === null);
+check("under 0.05 refused, not saved as 0 (list 75 review)", parseWeight("0.04", "kg") === null && parseWeight("0.05", "kg") === 0.1);
+check("just under the cap that rounds onto it refused", parseWeight("4999.96", "lbs") === null && parseWeight("4999.94", "lbs") === 4999.9);
 check("a 1,200 lbs horse ok", parseWeight("1200", "lbs") === 1200);
 check("2,400 lbs draft horse ok", parseWeight("2400", "lbs") === 2400);
 check("5000 lbs refused", parseWeight("5000", "lbs") === null);

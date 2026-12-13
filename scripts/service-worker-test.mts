@@ -3,7 +3,7 @@
 // Run: node scripts/service-worker-test.mts
 import vm from "node:vm";
 import { serviceWorkerSource } from "../app/app/swSource.ts";
-import { nextList, isAppleMobile } from "../app/app/pushList.ts";
+import { nextList, isAppleMobile, keepSubscription } from "../app/app/pushList.ts";
 
 let ok = 0, bad = 0;
 const check = (label: string, cond: boolean) => { cond ? ok++ : bad++; console.log(cond ? "ok   " : "WRONG", label); };
@@ -196,6 +196,10 @@ check("junk in the list is dropped", nextList([null, "x", e(1)], null, []).lengt
 check("iPhone and iPad (also iPad as Mac) detected", isAppleMobile("Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X)", "iPhone", 5) &&
   isAppleMobile("Mozilla/5.0 (Macintosh)", "MacIntel", 5) && !isAppleMobile("Mozilla/5.0 (Macintosh)", "MacIntel", 0) &&
   !isAppleMobile("Mozilla/5.0 (Linux; Android 14)", "Linux armv8l", 5));
+check("push: the same account's subscription with the same key is kept", keepSubscription(true, "u1", "u1"));
+check("push: another account's is replaced (list 75 review)", !keepSubscription(true, "u0", "u1"));
+check("push: one saved for no known account is replaced", !keepSubscription(true, "", "u1"));
+check("push: another key is replaced", !keepSubscription(false, "u1", "u1"));
 
 console.log(`\n${ok} ok, ${bad} wrong`);
 process.exit(bad ? 1 : 0);
