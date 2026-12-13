@@ -34,6 +34,7 @@ import AccountCard from "./AccountCard";
 import { pushStateHere, tidyHere, turnOffHere, turnOnHere, type Entry as PushEntry, type PushState } from "./webPush";
 import { SitInvites, MyClients, type PetView } from "./SitterMode";
 import { toSit, isLive, isUpcoming, clientsFrom, sitsByPet, may, doneToday, type Sit, type ShareDoc } from "./sitter";
+import { SPECIES_GROUPS } from "./species";
 import {
   tasksFor, flagsOverdue, startOfDay, feedingLogDoc, validZone, awayLabels, medicationLogDoc, doseLogId, mayChangeDose, doseChangeFields,
   type PetDay, type TodayTask, type FeedingAmount, type MedicationSchedule,
@@ -516,8 +517,6 @@ function SlowLoading() {
 
 // MARK: - Add a first pet
 
-// The iPhone app's species (Species raw values in Pet.swift); anything else won't load there
-const SPECIES = ["Dog", "Cat", "Rabbit", "Guinea Pig", "Hamster", "Ferret", "Bird", "Reptile", "Fish", "Small Animal", "Other"] as const;
 
 // A new owner on the web (Android, a computer, or no app yet) adds their first
 // pet: name, species, optional birthday and one feeding time (2026-11-23,
@@ -592,7 +591,9 @@ function AddFirstPet({ uid, more = false, onDone }: { uid: string; more?: boolea
           <div>
             <label className={label} htmlFor="new-pet-species" style={{ fontSize: "15px" }}>Species</label>
             <select id="new-pet-species" className={input} style={inputStyle} value={species} onChange={(e) => setSpecies(e.target.value)}>
-              {SPECIES.map((s) => <option key={s} value={s}>{s}</option>)}
+              {SPECIES_GROUPS.map((g) => g.label
+                ? <optgroup key={g.label} label={g.label}>{g.species.map((s) => <option key={s} value={s}>{s}</option>)}</optgroup>
+                : g.species.map((s) => <option key={s} value={s}>{s}</option>))}
             </select>
           </div>
           <div>

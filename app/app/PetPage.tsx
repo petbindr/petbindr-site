@@ -29,6 +29,7 @@ const History = dynamic(() => import("./History"), { loading: () => <p className
 import { frequencyLabel, wallIn, type Medication, type Schedule } from "./care";
 import { latestVaccines, weightSummary, weighings, vaccineStatus, licenseLine, newest, fmtDay, fmtWeight, isWeightUnit, type HealthRecord, type License } from "./health";
 import EditRecord from "./EditRecord";
+import { supportsFixedStatus } from "./species";
 
 type Stamp = Parameters<typeof toDate>[0];
 type Vet = { name?: string; veterinarianName?: string; phoneNumber?: string; address?: string; city?: string; state?: string; zipCode?: string };
@@ -471,7 +472,7 @@ function summaryIdentity(pet: PetData): string {
   const parts = [[pet.species, pet.breed].filter((x, i, a) => x && x.trim() && !(i === 1 && x.trim().toLowerCase() === (a[0] || "").trim().toLowerCase())).join(", ")];
   if (pet.gender && pet.gender !== "Unknown") {
     let g = pet.gender;
-    const fixable = !["Reptile", "Fish", "Bird"].includes(pet.species || "");
+    const fixable = supportsFixedStatus(pet.species);
     if (typeof pet.isFixed === "boolean" && fixable) {
       const word = pet.gender === "Female" ? "spayed" : "neutered";
       g += pet.isFixed ? `, ${word}` : `, not ${word}`;
