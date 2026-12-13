@@ -395,6 +395,9 @@ function plainAfter(note: Note, chars: string[]): boolean {
   while (isSpace(chars[s]) && !isLineBreak(chars[s])) s++;
   if (s >= chars.length) return true;
   if (chars[s] === ":") { chars[s] = ";"; return true; }
+  // the end of a sentence, as a comma ("Gate code 1234. 859-555-1234" dialed 12348595551234)
+  if (chars[s] === "." && isSpace(chars[s + 1])) { chars[s] = ";"; return true; }
+  if (s > note.end && fullNumberAt(chars, s)) { chars[s - 1] = ";"; return true; }
   const isSign = (ch: string): boolean => !isDigit(ch) && !isLetter(ch) && !isSpace(ch) && !(".,;:/|&#()[]+" + CURRENCY + DASHES).includes(ch);
   let e = s;
   const dash = DASHES.includes(chars[s]);
@@ -409,10 +412,21 @@ function plainAfter(note: Note, chars: string[]): boolean {
   if (dash) {
     let g = d;
     while (isDigit(chars[g])) g++;
-    if (g - d === note.end - note.digits && isSpace(chars[g]) && digitNext(chars, g)) return false;
+    // (a 1 and ten digits is no range: "Apt 4 - 1 859 555 1234")
+    if (g - d === note.end - note.digits && !fullNumberAt(chars, d) && isSpace(chars[g]) && digitNext(chars, g)) return false;
   }
   for (let k = s; k < e; k++) chars[k] = dash ? " " : ";";
+  if (dash && fullNumberAt(chars, d)) chars[s] = ";";
   return true;
+}
+
+/** Whether what starts at `start` can only be a number of its own: a "+", a bracket or a 1, and ten digits or more
+ *  ("Lockbox 0912 (859) 555-1234" dialed 0912859, "Room 205 1-800-PET-HELP" 2051800). As the app's PhoneDial */
+function fullNumberAt(chars: string[], start: number): boolean {
+  const one = chars[start] === "1";
+  if (!("+(".includes(chars[start]) || (one && start + 1 < chars.length && !isDigit(chars[start + 1])))) return false;
+  const out = digitsFrom(chars.slice(start), 0, { ranOff: false });
+  return one ? digitCount(out) === 11 && out.startsWith("1") : digitCount(out) >= 10;
 }
 
 /** `out`, read after a note that ends at `end`, when it begins with one or two digits typed apart from a number typed

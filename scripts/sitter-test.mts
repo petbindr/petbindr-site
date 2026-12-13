@@ -744,6 +744,18 @@ check("tel: fl71 #6 a sign or a dash after the code or the year: Room 205 - 555 
 check("tel: fl71 #6 a sign or a dash after the code or the year: Room 205 - 207 555-1234", telHref("Room 205 - 207 555-1234") === "tel:");
 check("tel: fl71 #6 a sign or a dash after the code or the year: Code 1234 - 5678", telHref("Code 1234 - 5678") === "tel:");
 check("tel: fl71 #6 a sign or a dash after the code or the year: Code 1234 *67 555-1234", telHref("Code 1234 *67 555-1234") === "tel:");
+check("tel: fl74 #14 a period after a note, or a +, a bracket or a 1 that starts a whole number: Gate code 1234. 859-555-1234", telHref("Gate code 1234. 859-555-1234") === "tel:8595551234");
+check("tel: fl74 #14 a period after a note, or a +, a bracket or a 1 that starts a whole number: Gate code 1234. (859) 555-1234", telHref("Gate code 1234. (859) 555-1234") === "tel:8595551234");
+check("tel: fl74 #14 a period after a note, or a +, a bracket or a 1 that starts a whole number: Room 205. 555 1234", telHref("Room 205. 555 1234") === "tel:5551234");
+check("tel: fl74 #14 a period after a note, or a +, a bracket or a 1 that starts a whole number: Room 205. 911", telHref("Room 205. 911") === "tel:911");
+check("tel: fl74 #14 a period after a note, or a +, a bracket or a 1 that starts a whole number: Jun 2026. +44 20 7946 0958", telHref("Jun 2026. +44 20 7946 0958") === "tel:+442079460958");
+check("tel: fl74 #14 a period after a note, or a +, a bracket or a 1 that starts a whole number: Lockbox 0912 (859) 555-1234", telHref("Lockbox 0912 (859) 555-1234") === "tel:8595551234");
+check("tel: fl74 #14 a period after a note, or a +, a bracket or a 1 that starts a whole number: Code #1234 (859) 555-1234", telHref("Code #1234 (859) 555-1234") === "tel:8595551234");
+check("tel: fl74 #14 a period after a note, or a +, a bracket or a 1 that starts a whole number: Unit 12 +44 20 7946 0958", telHref("Unit 12 +44 20 7946 0958") === "tel:+442079460958");
+check("tel: fl74 #14 a period after a note, or a +, a bracket or a 1 that starts a whole number: Room 205 1-800-PET-HELP", telHref("Room 205 1-800-PET-HELP") === "tel:18007384357");
+check("tel: fl74 #14 a period after a note, or a +, a bracket or a 1 that starts a whole number: Room 205 - 1-800-PET-HELP", telHref("Room 205 - 1-800-PET-HELP") === "tel:18007384357");
+check("tel: fl74 #14 a period after a note, or a +, a bracket or a 1 that starts a whole number: Apt 4 - 1 859 555 1234", telHref("Apt 4 - 1 859 555 1234") === "tel:18595551234");
+check("tel: fl74 #14 a period after a note, or a +, a bracket or a 1 that starts a whole number: Room 205 - 207 555-1234", telHref("Room 205 - 207 555-1234") === "tel:");
 check("tel: fl71 #7 a short code after a price only typed whole: Paid $9 9 11", telHref("Paid $9 9 11") === "tel:");
 check("tel: fl71 #7 a short code after a price only typed whole: Paid $9 911", telHref("Paid $9 911") === "tel:911");
 { // label chains with the list 69 forms stay quick (the app's check: under 20 ms)
