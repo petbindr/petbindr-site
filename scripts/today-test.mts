@@ -236,5 +236,17 @@ check("Given After All: time given moves to now", giveFields.actualTime?.getTime
   check("#i-6 \"every 2 weeks\": Nov 8 off", !on("every 2 weeks", "2026-11-08T14:00:00Z"));
   check("#i-6 \"Once Daily\" still every day", on("Once Daily", "2026-11-02T14:00:00Z"));
 }
+// A dose given with a blood glucose reading shows it (list 75 #7)
+{
+  const day = new Date(2026, 11, 12, 20, 0);
+  const due = new Date(2026, 11, 12, 8, 0);
+  const med = { id: "ins", medicationName: "Insulin", dosage: "2 units", isActive: true, scheduledTimes: [ts(new Date(2026, 0, 1, 8, 0))], startDate: ts(new Date(2026, 0, 1)) };
+  const withReading = tasksFor({ petId: "rex", petName: "Rex", feeding: null, feedingLogs: [], medications: [med],
+    medicationLogs: [{ id: "l1", scheduleId: "ins", scheduledTime: ts(due), actualTime: ts(new Date(2026, 11, 12, 8, 5)), ownerId: "u1", wasGiven: true, glucose: 320 }] }, day, { u1: "Priya" });
+  check("glucose: the reading is on the dose's Done", withReading[0]?.done?.glucose === 320);
+  const without = tasksFor({ petId: "rex", petName: "Rex", feeding: null, feedingLogs: [], medications: [med],
+    medicationLogs: [{ id: "l1", scheduleId: "ins", scheduledTime: ts(due), actualTime: ts(new Date(2026, 11, 12, 8, 5)), ownerId: "u1", wasGiven: true, glucose: null }] }, day, { u1: "Priya" });
+  check("glucose: none saved, none shown", without[0]?.done !== null && !("glucose" in (without[0]?.done || {})));
+}
 console.log(`\n${ok} ok, ${bad} wrong`);
 process.exit(bad ? 1 : 0);

@@ -302,6 +302,36 @@ await deleteDoc(doc(db, `pets/rex/medicationLogs/${slot.id}`));
 await deleteDoc(doc(db, `pets/rex/medicationLogs/${dose.id}`));
 check("dose undone", !(await getDoc(doc(db, `pets/rex/medicationLogs/${dose.id}`))).exists());
 
+// Blood glucose with a dose (list 75 #7): the reading typed on Today, in mg/dL
+{
+  const { parseGlucose } = await import("../app/s/glucose.ts");
+  const read = (t: string, unit: "mgdL" | "mmolL") => { const r = parseGlucose(t, unit); return r.kind === "valid" ? r.mgdL : null; };
+  const g = medicationLogDoc("rex", "m1", "Apoquel", "5 mg", due, uid, now, "WEBTEST-GLUCOSE", read("17.8", "mmolL"));
+  await setDoc(doc(db, `pets/rex/medicationLogs/${g.id}`), g.data);
+  check("glucose: a co-owner's dose with a reading saved in mg/dL", (await getDoc(doc(db, `pets/rex/medicationLogs/${g.id}`))).data()?.glucose === 320.4);
+  check("glucose: no reading, no field (like the app)", !("glucose" in medicationLogDoc("rex", "m1", "A", "", due, uid, now, "X").data));
+  await denied("glucose: a reading over 1000 mg/dL is refused", setDoc(doc(db, "pets/rex/medicationLogs/WEBTEST-GLUCOSE-HIGH"),
+    { ...medicationLogDoc("rex", "m1", "Apoquel", "5 mg", due, uid, now, "WEBTEST-GLUCOSE-HIGH").data, glucose: 1200 }));
+  await denied("glucose: a reading as text is refused", setDoc(doc(db, "pets/rex/medicationLogs/WEBTEST-GLUCOSE-TEXT"),
+    { ...medicationLogDoc("rex", "m1", "Apoquel", "5 mg", due, uid, now, "WEBTEST-GLUCOSE-TEXT").data, glucose: "320" }));
+  // An owner or co-owner may correct the note and reading on any dose (the app's Medication History)
+  await updateDoc(doc(db, `pets/rex/medicationLogs/${g.id}`), { notes: "Gave 2 units", glucose: 150 });
+  check("glucose: a co-owner corrects the note and reading", (await getDoc(doc(db, `pets/rex/medicationLogs/${g.id}`))).data()?.glucose === 150);
+  await denied("glucose: a corrected reading out of range is refused", updateDoc(doc(db, `pets/rex/medicationLogs/${g.id}`), { notes: "", glucose: 5 }));
+  await denied("glucose: a note over 500 characters is refused", updateDoc(doc(db, `pets/rex/medicationLogs/${g.id}`), { notes: "x".repeat(501) }));
+  await deleteDoc(doc(db, `pets/rex/medicationLogs/${g.id}`));
+  // The owner's check-off got there first: hers is refused, the reading goes on the owner's log
+  const owners = medicationLogDoc("rex", "m1", "Apoquel", "5 mg", due, "owner", now, doseLogId("m1", due));
+  await admin.doc(`pets/rex/medicationLogs/${owners.id}`).set({ ...owners.data, actualTime: new Date() });
+  const hers = medicationLogDoc("rex", "m1", "Apoquel", "5 mg", due, uid, new Date(), owners.id, 180);
+  await denied("glucose: her check-off of the owner's dose is refused", setDoc(doc(db, `pets/rex/medicationLogs/${hers.id}`), hers.data));
+  await updateDoc(doc(db, `pets/rex/medicationLogs/${owners.id}`), { glucose: 180 });
+  const kept = (await admin.doc(`pets/rex/medicationLogs/${owners.id}`).get()).data();
+  check("glucose: her reading added to the owner's log, which stays theirs", kept?.glucose === 180 && kept?.ownerId === "owner");
+  await denied("glucose: no other field changes with it", updateDoc(doc(db, `pets/rex/medicationLogs/${owners.id}`), { glucose: 190, dosage: "10 mg" }));
+  await admin.doc(`pets/rex/medicationLogs/${owners.id}`).delete();
+}
+
 // Changing a dose someone else logged (Fresh list 15 O4): a co-owner may, any log
 {
   const owners = medicationLogDoc("rex", "m1", "Apoquel", "5 mg", due, "owner", now, "WEBTEST-OWNERS");

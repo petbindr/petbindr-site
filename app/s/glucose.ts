@@ -24,9 +24,25 @@ export function glucoseUnitFor(fromLink: string | null | undefined, browserLocal
   return !region || US_UNIT_REGIONS.has(region) ? "mgdL" : "mmolL";
 }
 
+/** Any script's digits as ASCII, like the app's ProductRules.asciiDigits: "١٢٠" read as
+ *  invalid here while the app took it (list 75 #7). Arabic decimal separator to ".",
+ *  its thousands separator dropped. */
+export function asciiDigits(text: string): string {
+  const isDigit = (cp: number) => /\p{Nd}/u.test(String.fromCodePoint(cp));
+  return text.replace(/[\p{Nd}\u066B\u066C]/gu, (ch) => {
+    if (ch === "\u066B") return ".";
+    if (ch === "\u066C") return "";
+    const cp = ch.codePointAt(0)!;
+    // Digits come in runs of ten starting at zero: its value is its place in the run
+    let start = cp;
+    while (isDigit(start - 1)) start--;
+    return String((cp - start) % 10);
+  });
+}
+
 /** "320", " 17,8 ", "320 mg/dL" (a unit after the number is ignored) */
 export function parseGlucose(text: string, unit: GlucoseUnit): Reading {
-  const trimmed = text.trim();
+  const trimmed = asciiDigits(text).trim();
   if (!trimmed) return { kind: "empty" };
   const m = /^(\d+(?:[.,]\d+)?)\s*([A-Za-z/]*)$/.exec(trimmed);
   if (!m) return { kind: "invalid" };

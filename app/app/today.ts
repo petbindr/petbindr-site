@@ -8,7 +8,8 @@
 export type FeedingAmount = "all" | "some" | "none";
 
 // pending: saved on this device, not sent yet (no signal). skipped: a dose marked "Not given"
-export type Done = { by: string; at: Date; amount: FeedingAmount; logId: string; byUserId: string; pending?: boolean; skipped?: boolean };
+// glucose: a blood glucose reading saved with the dose, in mg/dL (list 75 #7)
+export type Done = { by: string; at: Date; amount: FeedingAmount; logId: string; byUserId: string; pending?: boolean; skipped?: boolean; glucose?: number };
 
 export type TodayTask = {
   key: string;
@@ -325,7 +326,9 @@ export type FeedingSchedule = { scheduleItems?: { id: string; time?: Stamp; port
   /** The zone the stored times are on (set by the server; `timesZoneRead`: a save not settled yet) */
   timesZone?: string; timesZoneRead?: string } | null;
 export type FeedingLog = { id: string; scheduleItemId?: string; date?: Stamp; completedAt?: Stamp; completedBy?: string; completedByName?: string; amount?: string; mealTime?: string; pending?: boolean };
-export type MedicationLog = { id: string; scheduleId?: string; scheduledTime?: Stamp; actualTime?: Stamp; ownerId?: string; givenBy?: string; notes?: string; wasGiven?: boolean; changedBy?: string; changedAt?: Stamp; pending?: boolean };
+export type MedicationLog = { id: string; scheduleId?: string; scheduledTime?: Stamp; actualTime?: Stamp; ownerId?: string; givenBy?: string; notes?: string; wasGiven?: boolean; changedBy?: string; changedAt?: Stamp; pending?: boolean;
+  /** Blood glucose taken with the dose, mg/dL (MedicationLog.glucose in the app) */
+  glucose?: number | null; medicationName?: string; dosage?: string };
 
 export type PetDay = {
   petId: string; petName: string;
@@ -579,6 +582,7 @@ export function tasksFor(day: PetDay, now: Date, names: Record<string, string>):
           // A skipped dose: when it was marked not given, if known
           at: (log.wasGiven === false && toDate(log.changedAt)) || toDate(log.actualTime) || time, amount: "all", logId: log.id,
           byUserId: log.givenBy || log.ownerId || "", pending: log.pending === true, skipped: log.wasGiven === false,
+          ...(typeof log.glucose === "number" ? { glucose: log.glucose } : {}),
         } : null,
       });
     }
@@ -760,13 +764,17 @@ export function doseLogId(scheduleId: string, due: Date): string {
   return `${scheduleId}-${Math.floor(due.getTime() / 1000)}`;
 }
 
-/** pets/{petId}/medicationLogs/{id}: the app keeps who gave it in "ownerId" */
-export function medicationLogDoc(petId: string, scheduleId: string, name: string, dosage: string, due: Date, uid: string, now: Date, id: string) {
+/** pets/{petId}/medicationLogs/{id}: the app keeps who gave it in "ownerId".
+ *  `glucose`: a blood glucose reading taken with it, mg/dL, already checked (parseGlucose:
+ *  10–1000, what the rules' validGlucose takes); left out when there is none, like the app. */
+export function medicationLogDoc(petId: string, scheduleId: string, name: string, dosage: string, due: Date, uid: string, now: Date, id: string,
+  glucose: number | null = null) {
   return {
     id,
     data: {
       id, ownerId: uid, petId, scheduleId, medicationName: name, dosage,
       scheduledTime: due, actualTime: now, wasGiven: true, notes: "", via: "web",
+      ...(glucose !== null ? { glucose } : {}),
     },
   };
 }

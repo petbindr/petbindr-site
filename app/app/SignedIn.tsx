@@ -23,6 +23,8 @@ import { NOT_SAVED, NOT_SENT_YET, clearRefused, onQueuedChange, queuedState, sen
 import { undoOwnDose, undoOwnMeal, setOwnMealAmount, DOSE_KEPT, MEAL_KEPT } from "./undo";
 import { feedingChanges, newId, timeAt } from "./care";
 import { Card } from "./ui";
+import { glucoseUnitFor, glucoseText, parseGlucose, unitLabel, type GlucoseUnit } from "../s/glucose";
+import { medsWithReadings } from "./glucoseSeen";
 // Loaded when opened: the pet page has the editors (list 75 #5)
 const PetPage = dynamic(() => import("./PetPage"), { loading: () => <p className="font-inter text-(--slate-gray)">Loading…</p> });
 const SitterLinkMaker = dynamic(() => import("./SitterLinkMaker"));
@@ -314,6 +316,13 @@ function SignedIn({ user }: { user: User }) {
         return !sit || ((!sit.start || t.time >= sit.start) && (!sit.end || t.time < sit.end));
       });
   }).sort((a, b) => a.time.getTime() - b.time.getTime());
+  // Medications someone takes blood glucose readings with: their rows offer one (list 75 #7)
+  const medLogsLoaded = Object.values(days).flatMap((d) => d.medicationLogs || []);
+  const glucoseMeds = useMemo(() => medsWithReadings(
+    Object.values(days).flatMap((d) => (d.medications || []).map((m) => m.id)), medLogsLoaded, new Date(), browserStorage()),
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  [medLogsLoaded.map((l) => `${l.id}:${l.glucose ?? ""}`).join(","), Object.values(days).map((d) => (d.medications || []).map((m) => m.id).join(",")).join("|")]);
+  const glucoseUnit = useMemo(() => glucoseUnitFor(null, typeof navigator === "undefined" ? undefined : navigator.language), []);
   const clients = clientsFrom(sits.filter((s) => !ownIds.has(s.petId)), now);
   const reportItems = (petIds: string[]) => doneToday(tasks, petIds, user.uid, days);
 
@@ -408,7 +417,7 @@ function SignedIn({ user }: { user: User }) {
               <ul className="divide-y divide-(--mist-gray)">
                 {tasks.map((t) => (
                   <TaskRow key={t.key} task={t} showPet={taskPets.length > 1} zoneLabel={away.perPet[t.petId]} uid={user.uid} myName={myName || user.email || "Someone"}
-                    ownsPet={ownIds.has(t.petId)} unknown={!!readFailed[t.petId]?.includes(t.kind === "feeding" ? "meals" : "doses")}
+                    ownsPet={ownIds.has(t.petId)} tracksGlucose={t.kind === "medication" && glucoseMeds.has(t.itemId)} glucoseUnit={glucoseUnit} unknown={!!readFailed[t.petId]?.includes(t.kind === "feeding" ? "meals" : "doses")}
                     overdue={!t.done && !!t.lateAt && t.lateAt.getTime() <= now.getTime()
                       && flagsOverdue(overdueSetting, t.petId, pets.find((p) => p.id === t.petId)?.ownerId === user.uid)
                       && !readFailed[t.petId]?.includes(t.kind === "feeding" ? "meals" : "doses")} />
@@ -591,12 +600,25 @@ function AddAnotherPet({ uid }: { uid: string }) {
 
 // MARK: - A row on Today
 
-function TaskRow({ task, showPet, zoneLabel, uid, myName, ownsPet, unknown, overdue }: { task: TodayTask; showPet: boolean; zoneLabel?: string; uid: string; myName: string; ownsPet: boolean; unknown?: boolean; overdue?: boolean }) {
+/** A check-off refused because someone else's came first, whose log took the reading instead */
+const READING_ON_THEIRS = "petbindr/reading-on-theirs";
+
+/** localStorage, or null where the browser blocks it */
+function browserStorage(): Storage | null {
+  try { return typeof window === "undefined" ? null : window.localStorage; } catch { return null; }
+}
+
+function TaskRow({ task, showPet, zoneLabel, uid, myName, ownsPet, unknown, overdue, tracksGlucose = false, glucoseUnit = "mgdL" }: { task: TodayTask; showPet: boolean; zoneLabel?: string; uid: string; myName: string; ownsPet: boolean; unknown?: boolean; overdue?: boolean; tracksGlucose?: boolean; glucoseUnit?: GlucoseUnit }) {
   const { db } = firebase();
   const [busy, setBusy] = useState(false);
+  // Blood glucose with the dose (list 75 #7): typed in this browser's unit, saved in mg/dL
+  const [glucoseInput, setGlucoseInput] = useState("");
+  const [addingReading, setAddingReading] = useState(false);
+  const reading = parseGlucose(glucoseInput, glucoseUnit);
   const [choosing, setChoosing] = useState(false);
   const [confirming, setConfirming] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
   const isFeeding = task.kind === "feeding";
   const base = `pets/${task.petId}`;
 
@@ -609,6 +631,7 @@ function TaskRow({ task, showPet, zoneLabel, uid, myName, ownsPet, unknown, over
   const run = useCallback(async (work: () => Promise<void>) => {
     setBusy(true);
     setError(null);
+    setNotice(null);
     try {
       // With no signal the check-off is kept on this device: the row says "Not sent yet"
       // (and the notice at the bottom), and the buttons come back after a moment
@@ -619,6 +642,12 @@ function TaskRow({ task, showPet, zoneLabel, uid, myName, ownsPet, unknown, over
       // "Someone else checked it off" only fits a feeding just checked off; otherwise
       // it's lost access (e.g. removed as a co-owner)
       // An Undo refused because someone else's check-off reached the server first (undo.ts)
+      if (code === READING_ON_THEIRS) {
+        setError(null);
+        setNotice("Someone else already checked off this dose, so theirs stays. Your glucose reading was added to it.");
+        setChoosing(false);
+        return;
+      }
       setError(code === DOSE_KEPT || code === MEAL_KEPT
         ? `Someone else already logged this ${code === MEAL_KEPT ? "meal" : "dose"} before your check-off was sent, so theirs stays.`
         : code.includes("permission-denied")
@@ -643,9 +672,35 @@ function TaskRow({ task, showPet, zoneLabel, uid, myName, ownsPet, unknown, over
       } else {
         // On the schedule's clock during a home-zone move (doseLogTime)
         const due = task.logTime || task.time;
-        const log = medicationLogDoc(task.petId, task.itemId, task.title, task.detail, due, uid, new Date(), doseLogId(task.itemId, due));
-        await setDoc(doc(db, `${base}/medicationLogs/${log.id}`), log.data);
+        const glucose = reading.kind === "valid" ? reading.mgdL : null;
+        const log = medicationLogDoc(task.petId, task.itemId, task.title, task.detail, due, uid, new Date(), doseLogId(task.itemId, due), glucose);
+        const ref = doc(db, `${base}/medicationLogs/${log.id}`);
+        try {
+          await setDoc(ref, log.data);
+        } catch (err) {
+          // Someone else's check-off of this dose got there first (the same ID, so
+          // this one is refused): the reading goes on their log if it has none,
+          // as the app does (TodayTasks.addGlucoseToLoggedDose; the rules allow just that)
+          if (glucose === null || !String((err as { code?: string }).code || "").includes("permission-denied")) throw err;
+          await updateDoc(ref, { glucose }).catch(() => { throw err; });
+          setGlucoseInput("");
+          throw Object.assign(new Error("reading added"), { code: READING_ON_THEIRS });
+        }
+        setGlucoseInput("");
       }
+    });
+  }
+
+  // A reading for a dose already given (any reading, by anyone who may log it, on a dose
+  // from the last 4 days with none yet: firestore.rules), like the app's "Add Reading"
+  function addReading() {
+    if (!task.done || reading.kind !== "valid") return;
+    const logId = task.done.logId;
+    const glucose = reading.mgdL;
+    run(async () => {
+      await updateDoc(doc(db, `${base}/medicationLogs/${logId}`), { glucose });
+      setGlucoseInput("");
+      setAddingReading(false);
     });
   }
 
@@ -676,6 +731,10 @@ function TaskRow({ task, showPet, zoneLabel, uid, myName, ownsPet, unknown, over
   }
 
   const done = task.done;
+  // A reading for a dose given without one: on a medication that takes readings, a
+  // dose from the last 4 days (what the rules allow), not one still waiting to send
+  const canAddReading = !isFeeding && tracksGlucose && !!done && !done.skipped && !done.pending && typeof done.glucose !== "number"
+    && Date.now() - done.at.getTime() < 4 * 86400000 - 3600000;
   // A dose someone else logged, on a pet I only sit for: theirs to change (rules refuse it)
   const mayChange = isFeeding || mayChangeDose(done, uid, ownsPet);
   const amount = done?.amount || "all";
@@ -718,6 +777,7 @@ function TaskRow({ task, showPet, zoneLabel, uid, myName, ownsPet, unknown, over
           {done && !done.skipped && (
             <p className="font-inter" style={{ fontSize: "14px", color: doneColor }}>
               {doneMark} {isFeeding && amount !== "all" ? `${AMOUNT_TEXT[amount]} · ${done.by}` : `Done by ${done.by}`} at {fmtTime(done.at, task.timeZone)}
+              {typeof done.glucose === "number" ? ` · Glucose ${glucoseText(done.glucose, glucoseUnit)}` : ""}
             </p>
           )}
           {done?.pending && (
@@ -742,20 +802,58 @@ function TaskRow({ task, showPet, zoneLabel, uid, myName, ownsPet, unknown, over
                 {isFeeding ? "Not done yet" : "Not Given Yet"}
               </button>
             )}
+            {canAddReading && !addingReading && !busy && (
+              <button className="font-inter underline text-(--bindr-navy)" style={{ fontSize: "14px", padding: "4px 0" }} onClick={() => setAddingReading(true)}>
+                Add Glucose Reading
+              </button>
+            )}
           </div>
+          {((!done && tracksGlucose) || (canAddReading && addingReading)) && (
+            <div className="mt-2 font-inter" style={{ fontSize: "14px" }}>
+              <label className="flex flex-wrap items-center gap-2 text-(--charcoal)">
+                <span>Blood glucose{!done && <span className="text-(--slate-gray)"> (optional)</span>}</span>
+                <input
+                  className="rounded-lg px-2 py-1 font-inter"
+                  style={{ width: 96, border: "1px solid var(--mist-gray)", fontSize: "16px" }}
+                  inputMode="decimal" autoComplete="off" maxLength={12}
+                  value={glucoseInput}
+                  onChange={(e) => setGlucoseInput(e.target.value)}
+                  aria-label={`Blood glucose in ${unitLabel(glucoseUnit)}${done ? "" : " (optional)"}`}
+                  aria-invalid={reading.kind === "invalid"}
+                  aria-describedby={reading.kind === "invalid" ? `glucose-${task.key}` : undefined}
+                />
+                <span className="text-(--slate-gray)">{unitLabel(glucoseUnit)}</span>
+              </label>
+              {reading.kind === "invalid" && (
+                <p id={`glucose-${task.key}`} style={{ color: "var(--error-red)" }} role="alert">
+                  That doesn&apos;t look like a reading. Check the number and the unit.
+                </p>
+              )}
+              {done && (
+                <div className="flex gap-4 mt-1">
+                  <button className="btn-ghost" style={{ padding: "6px 14px", fontSize: "15px" }} onClick={addReading}
+                    disabled={busy || reading.kind !== "valid"}>Save Reading</button>
+                  <button className="font-inter underline text-(--slate-gray)" style={{ fontSize: "14px" }}
+                    onClick={() => { setAddingReading(false); setGlucoseInput(""); }}>Cancel</button>
+                </div>
+              )}
+            </div>
+          )}
           {done && !mayChange && (
             <p className="font-inter text-(--slate-gray)" style={{ fontSize: "14px" }}>
               Logged by someone else. Only they or an owner can change it.
             </p>
           )}
           {error && <p className="font-inter" style={{ fontSize: "14px", color: "var(--error-red)" }} role="alert">{error}</p>}
+          {notice && <p className="font-inter text-(--charcoal)" style={{ fontSize: "14px" }} role="status">{notice}</p>}
         </div>
         {!done && (
           <button
             className="btn-coral shrink-0"
             style={{ padding: "10px 16px", minWidth: 92, ...(confirming ? { backgroundColor: "var(--navy-fill)" } : {}) }}
             onClick={() => checkOff()}
-            disabled={busy}
+            // The app's Given is off while the reading can't be read (DoseDueCard)
+            disabled={busy || (!isFeeding && reading.kind === "invalid")}
           >
             {busy ? "Saving…" : confirming ? "Tap to confirm" : "Done"}
           </button>

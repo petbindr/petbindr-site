@@ -25,6 +25,11 @@ check("mg/dL number in mmol/L region is too high", mg(parseGlucose("320", "mmolL
 check("words", mg(parseGlucose("high", "mgdL")) === "invalid");
 check("negative", mg(parseGlucose("-50", "mgdL")) === "invalid");
 check("two numbers", mg(parseGlucose("320 340", "mgdL")) === "invalid");
+check("Arabic-Indic digits, like the app", mg(parseGlucose("١٢٠", "mgdL")) === 120);
+check("Persian digits", mg(parseGlucose("۳۲۰", "mgdL")) === 320);
+check("Arabic decimal separator", mg(parseGlucose("١٧٫٨", "mmolL")) === 320.4);
+check("Devanagari digits", mg(parseGlucose("१२०", "mgdL")) === 120);
+check("fullwidth digits", mg(parseGlucose("１２０", "mgdL")) === 120);
 check("text mg/dL", glucoseText(320, "mgdL") === "320 mg/dL");
 check("text mmol/L", glucoseText(320.4, "mmolL") === "17.8 mmol/L");
 
