@@ -54,13 +54,16 @@ if (!file) {
 } else {
   type Late = { late: string; since: string } | null;
   const { zone, cases } = JSON.parse(readFileSync(file, "utf8")) as { zone: string; cases: { name: string; zone?: string; now: string; expect: Record<string, Late> }[] };
-  // Wall-clock "yyyy-MM-dd HH:mm" in a zone, to an instant (no case sits in a clock change)
+  // Wall-clock "yyyy-MM-dd HH:mm" in a zone, to an instant (read twice: the first guess can fall
+  // on the other side of a clock change; no case names an hour that is skipped or comes twice)
   const at = (text: string, tz: string) => {
     const guess = Date.parse(text.replace(" ", "T") + ":00Z");
-    const p = Object.fromEntries(new Intl.DateTimeFormat("en-US", { timeZone: tz, hourCycle: "h23", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit" })
-      .formatToParts(guess).map((x) => [x.type, x.value]));
-    const shown = Date.UTC(+p.year, +p.month - 1, +p.day, +p.hour, +p.minute);
-    return guess - (shown - guess);
+    const offset = (ms: number) => {
+      const p = Object.fromEntries(new Intl.DateTimeFormat("en-US", { timeZone: tz, hourCycle: "h23", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit" })
+        .formatToParts(ms).map((x) => [x.type, x.value]));
+      return Date.UTC(+p.year, +p.month - 1, +p.day, +p.hour, +p.minute) - ms;
+    };
+    return guess - offset(guess - offset(guess));
   };
   // What the card shows for each dose of each case at the case's `now`, written out by hand (Fresh list 68
   // #3, review fl67 i-5: worked out with doseCard's own formula it couldn't catch a drift). "-": no card;
@@ -102,6 +105,8 @@ if (!file) {
     "fl63 i-3 (list 67 #7) ... not given: 10:00 is late from 7:00": { "0830": "red 08:30", "1000": "red 07:00" },
     "fl67 i-4: a time stamp whose `at` is stored as a string (a hand edit) is no stamp for any reader: 8:00, stamped 10 AM, is late at its time": { "0800": "red 08:00", "2000": "-" },
     "fl63 i-5: a removal note's malformed old key (\"0960\", not HHmm) stops the chain as no key does. 7:00 missed, moved to 9:00; another dose given at 10:00, moved at 10:30 to 11:00 and taken off at 10:45; 9:00 moved at 11:00 to 3 PM: 0960 (it rolled over to 10:00) is no time 3 PM had, so the 10:00 log is the other dose's and 3 PM is late from 7:00": { "1500": "red 07:00" },
+    "fl59 #10: the day the clocks go back (25 hours): 12:15 AM put on at 11:50 PM is not late that day (24 hours and 35 minutes: it read late)": { "0015": "-", "2000": "red 20:00" },
+    "fl59 #10: the day the clocks go forward (23 hours): the same, and 8:00 put on at 7:00 is late at 8:00": { "0015": "-", "0800": "red 08:00" },
   };
   const wall = (ms: number, tz: string) => new Intl.DateTimeFormat("en-US", { timeZone: tz, hourCycle: "h23", hour: "2-digit", minute: "2-digit" }).format(ms);
   for (const c of cases) {
