@@ -1,4 +1,4 @@
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
 import Image from "next/image";
 import Link from "next/link";
 import HomeApp from "./HomeApp";
@@ -15,7 +15,14 @@ export const metadata: Metadata = {
   twitter: { card: "summary_large_image", title: "PetBindr in your browser", description, images: ["/opengraph-image"] },
   robots: { index: false, follow: false },
   referrer: "no-referrer",
+  // Add to Home Screen, opening full screen. Linked here only, not in the root
+  // layout: a sitter saving their "/s#..." link would get an icon that opens
+  // /app and loses the link.
+  manifest: "/app.webmanifest",
+  appleWebApp: { title: "PetBindr" },
 };
+
+export const viewport: Viewport = { themeColor: "#FBF8F3" };
 
 const footerLink = "font-inter text-(--slate-gray) hover:text-(--bindr-navy) transition-colors";
 
