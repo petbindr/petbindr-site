@@ -90,7 +90,8 @@ function SignedIn({ user }: { user: User }) {
   const { db } = firebase();
   const [ownPets, setOwnPets] = useState<Pet[]>([]);
   const [coPets, setCoPets] = useState<Pet[]>([]);
-  const [loaded, setLoaded] = useState({ own: false, co: false });
+  // answered: any snapshot (or a failure); server: confirmed by PetBindr, not only this device's copy
+  const [loaded, setLoaded] = useState({ own: false, co: false, ownServer: false, coServer: false });
   const [days, setDays] = useState<Record<string, Partial<PetDay>>>({});
   // Reads that failed, per pet (list 75 #4): said on Today instead of showing
   // an empty list (a failed log read showed meals and doses as not done)
@@ -160,17 +161,17 @@ function SignedIn({ user }: { user: User }) {
       if (n) setMyName(n);
       if (d.exists()) setOverdueSetting({ showOverdueReminders: d.data().showOverdueReminders, overdueReminderPetIds: d.data().overdueReminderPetIds });
     }, () => {});
-    // Not loaded while only this device's empty copy has answered: with no signal on
-    // a first visit that read as "no pets" and offered "Add your pet" (list 75 #4)
-    const known = (s: { metadata: { fromCache: boolean }; empty: boolean }) => !(s.metadata.fromCache && s.empty);
+    // "No pets" only once PetBindr has said so: with no signal on a first visit this
+    // device's empty copy read as "no pets" and offered "Add your pet" (list 75 #4).
+    // Pets from either list, or a sit, are enough to show Today offline (petsKnown below).
     const own = onSnapshot(query(collection(db, "pets"), where("ownerId", "==", user.uid)), { includeMetadataChanges: true }, (s) => {
       setOwnPets(s.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<Pet, "id">) })));
-      if (known(s)) setLoaded((l) => ({ ...l, own: true }));
-    }, () => { setPetsFailed(true); setLoaded((l) => ({ ...l, own: true })); });
+      setLoaded((l) => ({ ...l, own: true, ownServer: l.ownServer || !s.metadata.fromCache }));
+    }, () => { setPetsFailed(true); setLoaded((l) => ({ ...l, own: true, ownServer: true })); });
     const co = onSnapshot(query(collection(db, "pets"), where("coOwnerIds", "array-contains", user.uid)), { includeMetadataChanges: true }, (s) => {
       setCoPets(s.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<Pet, "id">) })));
-      if (known(s)) setLoaded((l) => ({ ...l, co: true }));
-    }, () => { setPetsFailed(true); setLoaded((l) => ({ ...l, co: true })); });
+      setLoaded((l) => ({ ...l, co: true, coServer: l.coServer || !s.metadata.fromCache }));
+    }, () => { setPetsFailed(true); setLoaded((l) => ({ ...l, co: true, coServer: true })); });
     // Shares made out to me (any status: invites to accept, sits now and coming up)
     // An invite just accepted here counts once the server has it: listening to the
     // pet's schedule before then was refused, and the listener stopped for good
@@ -232,6 +233,10 @@ function SignedIn({ user }: { user: User }) {
       .sort((a, b) => a.name.localeCompare(b.name));
   }, [ownPets, coPets]);
   const petKey = pets.map((p) => p.id).join(",");
+  // Both lists answered, and either some pet is known (from this device's copy too: offline,
+  // every answer is from it, even for a list already synced) or PetBindr confirmed both
+  const petsKnown = loaded.own && loaded.co && sitsLoaded
+    && (ownPets.length + coPets.length > 0 || sits.length > 0 || (loaded.ownServer && loaded.coServer));
   // Same array until the pets change: a new one each minute reset the link maker's pet choice
   const linkPets = useMemo(() => pets.filter((p) => !p.isDeceased).map((p) => ({ id: p.id, name: p.name, tz: p.homeTimeZone })),
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -317,14 +322,14 @@ function SignedIn({ user }: { user: User }) {
     // A pet I'm sitting for: read-only, from the server's copy and the share's switches
     const sit = !ownIds.has(openPetId) ? sitPets.find((s) => s.petId === openPetId) : undefined;
     if (sit) return <PetPage petId={openPetId} sitter={{ uid: user.uid, live: isLive(sit, now), ownerName: sit.ownerName }} onBack={() => { window.location.hash = ""; }} />;
-    if (!loaded.own || !loaded.co || !sitsLoaded) return <p className="font-inter text-(--slate-gray)">Loading…</p>;
+    if (!petsKnown) return <p className="font-inter text-(--slate-gray)">Loading…</p>;
     return <PetPage petId={openPetId} onBack={() => { window.location.hash = ""; }} />;
   }
 
   const doneCount = tasks.filter((t) => t.done).length;
   // Per pet: pets can have different home zones (review 2026-12-01 #15)
   const away = awayLabels(taskPets, now);
-  const ready = loaded.own && loaded.co && sitsLoaded;
+  const ready = petsKnown;
   const failedLines = taskPets.filter((p) => readFailed[p.id]?.length).map((p) => {
     const parts = readFailed[p.id];
     const unsure = parts.includes("meals") || parts.includes("doses");

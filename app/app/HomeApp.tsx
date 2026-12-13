@@ -90,8 +90,11 @@ function fromSitterLink(): boolean {
 }
 
 function SignedOut() {
-  const [newOwner] = useState(fromSitterLink);
-  const [mode, setMode] = useState<"in" | "up" | "reset">(newOwner ? "up" : "in");
+  // Read after the first draw: the form is in the page's HTML, drawn without the link's
+  // query, so the first browser draw must match it (else React redraws it, losing what was typed)
+  const [newOwner, setNewOwner] = useState(false);
+  const [mode, setMode] = useState<"in" | "up" | "reset">("in");
+  useEffect(() => { if (fromSitterLink()) { setNewOwner(true); setMode("up"); } }, []);
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
