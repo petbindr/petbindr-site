@@ -5,6 +5,8 @@ import { track } from "@vercel/analytics";
 import { lateRecheckDelay, loadQueue, shouldAutoRefresh } from "./loadQueue";
 import { glucoseUnitFor, glucoseText, parseGlucose, unitLabel, type GlucoseUnit } from "./glucose";
 import { telHref, canDial } from "../app/sitter";
+import { Disclaimer, ExpertLinks, KitChecklist, SubHeading } from "../app/EmergencyParts";
+import { POISON_LINES, POISON_LINE_DETAIL, expertLinksForAll } from "../app/emergency";
 import { CALL_TIMEOUT_MS, callFunctionAt, isLimitedError, isPassingError } from "./callFunction";
 import { doseCard, earlyDose } from "./doseCard";
 import {
@@ -60,6 +62,9 @@ type Pet = {
   notes: string | null;
   routines: Record<string, string | null> | null;
   vets: Vet[] | null;
+  // The Emergency card's notes (2026-12-13): on sitter links whatever their
+  // switches, never on helper links. Older servers: missing.
+  emergencyNotes?: string | null;
   microchip?: { number: string; provider: string | null; registryPhone: string | null } | null;
   today: TodayItem[];
   // The owners' reminders due during the sit (vet visit, flea meds), to know
@@ -515,8 +520,12 @@ function ActiveLink({ data, token, onChanged, onOutcome, pending, onQueued }: {
 
       {data.homeAccess === true && !startsAt && !data.helper && <HomeAccessCard token={token} owner={owner} endDate={data.endDate} />}
 
-      {(emergencyVets.length > 0 || contacts.length > 0) && (
-        <Card title="In an emergency" tone="alert">
+      {/* The Emergency card (2026-12-13, as the app's): call buttons, the poison
+          lines and the owner's emergency notes; the experts' pages and the kit
+          list are in "First aid" further down. No first aid advice of our own. */}
+      <Card title="In an emergency" tone="alert">
+        <div className="space-y-4">
+          <Disclaimer />
           <ul className="space-y-3">
             {emergencyVets.map((v) => (
               <ContactRow key={`${v.name}-${v.phone}`} title={v.name} subtitle={[v.role, v.address].filter(Boolean).join(" · ")} phone={v.phone} />
@@ -524,9 +533,18 @@ function ActiveLink({ data, token, onChanged, onOutcome, pending, onQueued }: {
             {contacts.map((c) => (
               <ContactRow key={`${c.name}-${c.phone}`} title={c.name} subtitle={c.relationship} phone={c.phone} />
             ))}
+            {POISON_LINES.map((l) => (
+              <ContactRow key={l.number} title={l.name} subtitle={`${l.number} · ${POISON_LINE_DETAIL}`} phone={l.number} />
+            ))}
           </ul>
-        </Card>
-      )}
+          {data.pets.filter((p) => (p.emergencyNotes || "").trim()).map((p) => (
+            <div key={p.id} className="font-inter">
+              <SubHeading>{data.pets.length > 1 ? `${p.name}'s emergency notes` : "Emergency notes"}</SubHeading>
+              <p className="text-(--charcoal) whitespace-pre-line">{p.emergencyNotes!.trim()}</p>
+            </div>
+          ))}
+        </div>
+      </Card>
 
       {data.helper && !startsAt && !data.pets.some((p) => p.today.length > 0) && (
         <Card title={`Today's chores, ${fmtDay(data.now, tz)}`}>
@@ -537,6 +555,13 @@ function ActiveLink({ data, token, onChanged, onOutcome, pending, onQueued }: {
       {data.pets.map((pet) => (
         <PetCard key={pet.id} pet={pet} />
       ))}
+
+      <Card title="First aid">
+        <div className="space-y-5">
+          <ExpertLinks links={expertLinksForAll(data.pets.map((p) => p.species))} />
+          <KitChecklist species={data.pets.map((p) => p.species)} />
+        </div>
+      </Card>
 
       <footer className="text-center space-y-3 pt-2 pb-6">
         <p className="font-inter text-(--slate-gray)" style={{ fontSize: "0.875rem" }}>
@@ -1282,6 +1307,7 @@ function ContactRow({ title, subtitle, phone }: { title: string; subtitle?: stri
       {phone && canDial(phone) && (
         <a
           href={telHref(phone)}
+          aria-label={`Call ${title}, ${phone}`}
           className="shrink-0 rounded-full px-4 py-2 font-semibold"
           style={{ background: "var(--navy-fill)", color: "#fff", fontSize: "0.875rem", textDecoration: "none" }}
         >

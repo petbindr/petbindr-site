@@ -30,12 +30,15 @@ import { frequencyLabel, wallIn, type Medication, type Schedule } from "./care";
 import { latestVaccines, weightSummary, weighings, vaccineStatus, licenseLine, newest, fmtDay, fmtWeight, isWeightUnit, type HealthRecord, type License } from "./health";
 import EditRecord from "./EditRecord";
 import { supportsFixedStatus } from "./species";
+import EmergencyCard from "./EmergencyCard";
 
 type Stamp = Parameters<typeof toDate>[0];
 type Vet = { name?: string; veterinarianName?: string; phoneNumber?: string; address?: string; city?: string; state?: string; zipCode?: string };
 type PetData = {
   name?: string; species?: string; breed?: string; gender?: string; isFixed?: boolean; birthday?: Stamp; isDeceased?: boolean;
   photoURL?: string; allergies?: string[]; foodInstructions?: string; quirks?: string; notes?: string;
+  // The Emergency card's notes (2026-12-13; on every sitter's copy too)
+  emergencyNotes?: string;
   primaryVetClinic?: Vet | null; emergencyVetClinic?: Vet | null; secondaryEmergencyVetClinic?: Vet | null;
   microchipInfo?: { chipNumber?: string; provider?: string; registryPhone?: string } | null;
   insuranceInfo?: { provider?: string; policyNumber?: string; phone?: string } | null;
@@ -63,6 +66,8 @@ export type SitterView = {
   uid: string; live: boolean; ownerName: string;
   /** "Can Add Health Records" on (with Health Records) and the sit is on (list 75 #11) */
   canAddRecords?: boolean;
+  /** Who shared it, and whether the share has Emergency Contacts on (the Emergency card) */
+  ownerId?: string; contacts?: boolean;
 };
 
 export default function PetPage({ petId, onBack, sitter }: { petId: string; onBack: () => void; sitter?: SitterView }) {
@@ -78,6 +83,7 @@ export default function PetPage({ petId, onBack, sitter }: { petId: string; onBa
   const [failed, setFailed] = useState<string[]>([]);
   const [summary, setSummary] = useState(false);
   const [history, setHistory] = useState(false);
+  const [emergency, setEmergency] = useState(false);
   // The pet's photo from the website (Fresh list 22 #9). It's always
   // profile.jpg, so photoURL doesn't change: `photoVersion` loads it again.
   const [photoVersion, setPhotoVersion] = useState(0);
@@ -133,7 +139,7 @@ export default function PetPage({ petId, onBack, sitter }: { petId: string; onBa
     }
   }
 
-  useEffect(() => { window.scrollTo(0, 0); setSummary(false); setHistory(false); }, [petId]);
+  useEffect(() => { window.scrollTo(0, 0); setSummary(false); setHistory(false); setEmergency(false); }, [petId]);
 
   if (pet === undefined) return <p className="font-inter text-(--slate-gray)">Loading…</p>;
   if (pet === null) {
@@ -188,6 +194,14 @@ export default function PetPage({ petId, onBack, sitter }: { petId: string; onBa
     );
   }
 
+  if (emergency && !pet.isDeceased && (sitter || user)) {
+    return (
+      <EmergencyCard petId={petId} pet={pet} uid={sitter ? sitter.uid : user!.uid}
+        sitter={sitter ? { ownerId: sitter.ownerId || "", contacts: !!sitter.contacts } : undefined}
+        onClose={() => { setEmergency(false); window.scrollTo(0, 0); }} />
+    );
+  }
+
   return (
     <div className="space-y-5">
       <BackButton onBack={onBack} />
@@ -234,6 +248,9 @@ export default function PetPage({ petId, onBack, sitter }: { petId: string; onBa
             : `Your sit hasn't started yet. You can read ${name}'s routine now; check-offs open when it starts.`}
         </p>
       )}
+
+      {/* The Emergency card (2026-12-13), near the top as in the app: everyone with the pet */}
+      {!pet.isDeceased && (sitter || user) && <EmergencyEntry onOpen={() => setEmergency(true)} />}
 
       {/* Owners and co-owners: one list to read and change (list 75 #10) */}
       {editsHealth && (
@@ -704,6 +721,23 @@ function Sub({ title, children }: { title: string; children: React.ReactNode }) 
 }
 
 // MARK: - Pieces
+
+/** "Emergency" near the top of the pet page, one tap to the card (the app's EmergencyEntryButton) */
+function EmergencyEntry({ onOpen }: { onOpen: () => void }) {
+  return (
+    <button onClick={onOpen} className="w-full flex items-center gap-3 rounded-2xl px-4 py-3 text-left"
+      style={{ background: "var(--pure-white)", border: "1px solid var(--mist-gray)", minHeight: 56 }}
+      aria-label="Emergency: call buttons, notes, first aid kit">
+      <span aria-hidden="true" className="shrink-0 rounded-full flex items-center justify-center font-bold"
+        style={{ width: 34, height: 34, background: "var(--error-red)", color: "#fff", fontSize: 20, lineHeight: 1 }}>+</span>
+      <span className="min-w-0 flex-1 font-inter">
+        <span className="block font-semibold text-(--charcoal)">Emergency</span>
+        <span className="block text-(--slate-gray)" style={{ fontSize: "13px" }}>Call buttons, notes, first aid kit</span>
+      </span>
+      <span aria-hidden="true" className="text-(--slate-gray)">›</span>
+    </button>
+  );
+}
 
 function BackButton({ onBack }: { onBack: () => void }) {
   return <button className="font-inter underline text-(--bindr-navy)" onClick={onBack}>‹ Back to Today</button>;

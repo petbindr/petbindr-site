@@ -356,7 +356,7 @@ function SignedIn({ user }: { user: User }) {
     if (sit) {
       // The app's HealthStore.canAddRecord: "Can Add Health Records" (canEdit) with Health Records on; the rules add a sit that's on
       const canAddRecords = isLive(sit, now) && may(sit, "canEdit") && may(sit, "canViewHealthRecords");
-      return <PetPage petId={openPetId} sitter={{ uid: user.uid, live: isLive(sit, now), ownerName: sit.ownerName, canAddRecords }} onBack={() => { window.location.hash = ""; }} />;
+      return <PetPage petId={openPetId} sitter={{ uid: user.uid, live: isLive(sit, now), ownerName: sit.ownerName, canAddRecords, ownerId: sit.ownerId, contacts: may(sit, "canViewEmergencyContacts") }} onBack={() => { window.location.hash = ""; }} />;
     }
     if (!petsKnown) return <p className="font-inter text-(--slate-gray)">Loading…</p>;
     return <PetPage petId={openPetId} onBack={() => { window.location.hash = ""; }} />;

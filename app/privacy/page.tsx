@@ -133,7 +133,9 @@ const sections: { title: string; body: React.ReactNode }[] = [
       <>
         <p>
           <strong>People you choose.</strong> When you share a pet, the person you invite sees only
-          what you allowed. Your home access details are shown only to people you turn on
+          what you allowed, with one exception: a pet&rsquo;s emergency notes are shown to everyone
+          looking after it (co-owners, sitters, and sitter links, but not helper links), whatever
+          else you turned off. Your home access details are shown only to people you turn on
           &ldquo;Home access&rdquo; for, including a sitter link you turn it on for. See{" "}
           <Link href="/security" className={link}>How we protect your info</Link>.
         </p>
