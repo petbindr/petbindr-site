@@ -14,7 +14,9 @@ import {
 } from "firebase/firestore";
 import { getStorage, connectStorageEmulator, ref, uploadBytes, deleteObject } from "firebase/storage";
 import { feedingLogDoc, medicationLogDoc, doseChangeFields } from "../app/app/today.ts";
-import { toSit, isLive, isUpcoming, isPending, reportDoc, reportPhotoPath } from "../app/app/sitter.ts";
+import { toSit, isLive, isUpcoming, isPending, reportDoc, reportPhotoPath, may } from "../app/app/sitter.ts";
+import { healthRecordDoc, vaccineDoc, weightChanges, dayFromInput } from "../app/app/records.ts";
+import { uploadRecordFiles } from "../app/app/uploads.ts";
 
 const fns = process.argv[2];
 const require = createRequire(fns + "/index.js");
@@ -164,6 +166,49 @@ await admin.doc(`petShares/${rex}_${uid}`).update({ status: "revoked" });
 await denied("turned off: can't check off", setDoc(doc(db, `pets/${rex}/feedingLogs/${feed.id}`), feed.data));
 await denied("turned off: can't read the copy", getDoc(doc(db, "sitterPetViews", uid, "sharedPets", rex)));
 await denied("can't switch it back on", updateDoc(doc(db, "petShares", `${rex}_${uid}`), { status: "active" }));
+
+// Adding health records when the owner allows it (list 75 #11): SignedIn.tsx's
+// canAddRecords (the app's HealthStore.canAddRecord, plus a sit that's on),
+// AddToRecord's writes. Never more than the app: add only, as themselves.
+const sitOf = async (petId: string) => toSit({ ...(await admin.doc(`petShares/${petId}_${uid}`).get()).data(), id: `${petId}_${uid}` })!;
+const canAddRecords = (sit: NonNullable<ReturnType<typeof toSit>>) => isLive(sit, now) && may(sit, "canEdit") && may(sit, "canViewHealthRecords");
+const recDay = dayFromInput("2026-12-10")!;
+const weighIn = () => healthRecordDoc(bo, uid, "Weight", recDay, { title: "Weight", weightData: { weight: 31.2, unit: "lbs" } });
+check("Bo, switches off: no Add to Record", !canAddRecords(await sitOf(bo)));
+let w0 = weighIn();
+await denied("Bo, switches off: can't add a weight", setDoc(doc(db, `pets/${bo}/healthRecords/${w0.id}`), w0.data));
+await admin.doc(`petShares/${bo}_${uid}`).update({ "permissions.canEdit": true, "permissions.canViewHealthRecords": false });
+check("Can Add on but Health Records off: no Add to Record", !canAddRecords(await sitOf(bo)));
+await denied("Can Add on but Health Records off: refused", setDoc(doc(db, `pets/${bo}/healthRecords/${w0.id}`), w0.data));
+await admin.doc(`petShares/${bo}_${uid}`).update({ "permissions.canViewHealthRecords": true });
+check("both on, sit on: Add to Record shows", canAddRecords(await sitOf(bo)));
+await allowed("sitter adds a weight", setDoc(doc(db, `pets/${bo}/healthRecords/${w0.id}`), w0.data));
+const sw = (await admin.doc(`pets/${bo}/healthRecords/${w0.id}`).get()).data();
+check("  in the app's shape, in the sitter's name", sw?.type === "Weight" && sw?.createdBy === uid && sw?.weightData?.weight === 31.2 && sw?.source === "owner");
+// A vet visit with a photo: the file goes up first, as the site does
+const visit = healthRecordDoc(bo, uid, "Vet Visit", recDay, { title: "Limping", vetVisitData: { clinicName: "Oak Vet", reason: "Limping", diagnosis: "Sprain" } });
+const files = await uploadRecordFiles(storage, db, user, bo, visit.id, [{ id: "F1", fileName: "photo_1.jpg", fileType: "image", data: new Blob([new Uint8Array([0xff, 0xd8, 0xff, 1, 2, 3])]) }]);
+check("sitter uploads the visit's photo", files.length === 1 && files[0].storagePath.startsWith(`health-records/${bo}/${visit.id}/`));
+await allowed("sitter adds the vet visit with it", setDoc(doc(db, `pets/${bo}/healthRecords/${visit.id}`), { ...visit.data, attachments: files }));
+const vx = vaccineDoc(bo, uid, { vaccineName: "Bordetella", given: recDay, nextDue: null, administeredBy: "Oak Vet", notes: "" });
+await allowed("sitter adds a vaccine", setDoc(doc(db, `pets/${bo}/healthRecords/${vx.id}`), vx.data));
+check("sitter reads the records (Health Records on)", (await getDocs(collection(db, `pets/${bo}/healthRecords`))).size === 3);
+// Only the owner changes or deletes (the app: canEditRecords / canDeleteRecords)
+await denied("sitter can't change their own weight", updateDoc(doc(db, `pets/${bo}/healthRecords/${w0.id}`),
+  weightChanges({ weight: "31.2", unit: "lbs", day: "2026-12-10", notes: "" }, { weight: "30", unit: "lbs", day: "2026-12-10", notes: "" })!));
+await denied("sitter can't delete their own visit", deleteDoc(doc(db, `pets/${bo}/healthRecords/${visit.id}`)));
+await denied("sitter can't delete the visit's photo", deleteObject(ref(storage, files[0].storagePath)));
+await denied("sitter can't replace the visit's photo", uploadBytes(ref(storage, files[0].storagePath), new Uint8Array([0xff, 0xd8, 0xff, 9]), { contentType: "image/jpeg" }));
+const forged = healthRecordDoc(bo, "dana", "Weight", recDay, { title: "Weight", weightData: { weight: 1, unit: "kg" } });
+await denied("sitter can't add a record in someone else's name", setDoc(doc(db, `pets/${bo}/healthRecords/${forged.id}`), forged.data));
+await denied("sitter can't change the pet's notes", updateDoc(doc(db, `pets/${bo}`), { notes: "x" }));
+// A sit that hasn't started, or has ended: no adding (the copy can be read early)
+for (const [pid, what] of [[mia, "upcoming"], [old, "ended"]] as const) {
+  await admin.doc(`petShares/${pid}_${uid}`).update({ "permissions.canEdit": true, "permissions.canViewHealthRecords": true });
+  check(`${what} sit: no Add to Record`, !canAddRecords(await sitOf(pid)));
+  const r = healthRecordDoc(pid, uid, "Weight", recDay, { title: "Weight", weightData: { weight: 9, unit: "kg" } });
+  await denied(`${what} sit: can't add a record`, setDoc(doc(db, `pets/${pid}/healthRecords/${r.id}`), r.data));
+}
 
 // Clean up what this run made
 for (const id of [rex, mia, old, nope, bo]) {

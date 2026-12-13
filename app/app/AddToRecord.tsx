@@ -7,25 +7,32 @@
 // its reason, source "owner"), so they show up in the app, the Full Record and
 // the Health Summary. The Firestore rules let owners and co-owners write
 // pets/{petId}/healthRecords and change the pet's notes.
+// Sitters with an account whose share has "Can Add Health Records" (canEdit, with
+// Health Records on) and whose sit is on add a weight, a vet visit or a vaccine
+// here (list 75 #11), as the app's Add Health Record lets them: new records in
+// their own name, never changing or deleting one, nor the pet's notes (the rules
+// let them create only, createdBy themselves; files only new ones).
 import { useState } from "react";
 import { doc, setDoc, updateDoc } from "firebase/firestore";
 import { firebase } from "./firebase";
 import { NOT_SAVED, savedText, sendOrQueue } from "./saving";
-import { healthRecordDoc, dayFromInput, notesChangedSinceOpened, parseWeight } from "./records";
+import { healthRecordDoc, dayFromInput, notesChangedSinceOpened, parseWeight, vaccineDoc } from "./records";
 import { WEIGHT_UNITS, type WeightUnit } from "./health";
 import { deleteObject, ref } from "firebase/storage";
 import { PickFiles } from "./RecordFiles";
 import { newId, uploadRecordFiles, UploadRefused, type PendingFile } from "./uploads";
 
-type Mode = null | "weight" | "visit" | "notes";
+type Mode = null | "weight" | "visit" | "vaccine" | "notes";
 
 function todayInput(): string {
   const d = new Date();
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 }
 
-export default function AddToRecord({ petId, petName, uid, regularVet, lastUnit, notes }: {
+export default function AddToRecord({ petId, petName, uid, regularVet, lastUnit, notes, sitter }: {
   petId: string; petName: string; uid: string; regularVet: string; lastUnit: WeightUnit; notes: string;
+  /** A sitter adding (list 75 #11): the owner's name. Adds only; no notes. */
+  sitter?: { ownerName: string };
 }) {
   const [mode, setMode] = useState<Mode>(null);
   const [saving, setSaving] = useState(false);
@@ -44,6 +51,10 @@ export default function AddToRecord({ petId, petName, uid, regularVet, lastUnit,
   // The new record's ID, made when the form opens and kept for every Save until one succeeds, so a
   // retry reuses the same file paths and trial slots (review fl22 #4)
   const [newRecordId, setNewRecordId] = useState(newId);
+  // Vaccine (sitters; owners have the Vaccines card)
+  const [vaccine, setVaccine] = useState("");
+  const [nextDue, setNextDue] = useState("");
+  const [givenBy, setGivenBy] = useState("");
   // Shared
   const [day, setDay] = useState(todayInput());
   const [note, setNote] = useState("");
@@ -69,8 +80,10 @@ export default function AddToRecord({ petId, petName, uid, regularVet, lastUnit,
   const weightValue = parseWeight(weight, unit);
   const weightOk = weightValue !== null;
   const dayValue = dayFromInput(day);
+  const dueValue = nextDue ? dayFromInput(nextDue) : null;
   const canSave = mode === "weight" ? weightOk && !!dayValue
     : mode === "visit" ? !!dayValue && clinic.trim() !== "" && reason.trim() !== ""
+    : mode === "vaccine" ? !!dayValue && vaccine.trim() !== "" && (!nextDue || !!dueValue)
     : mode === "notes" ? petNotes !== notes : false;
 
   async function save() {
@@ -97,6 +110,19 @@ export default function AddToRecord({ petId, petName, uid, regularVet, lastUnit,
         });
         setDone(savedText("Weight saved.", await sendOrQueue(setDoc(doc(db, `pets/${petId}/healthRecords/${rec.id}`), rec.data))));
         setWeight("");
+      } else if (mode === "vaccine") {
+        const rec = vaccineDoc(petId, uid, { vaccineName: vaccine, given: dayValue!, nextDue: dueValue, administeredBy: givenBy, notes: note }, new Date(), newRecordId);
+        const { storage, auth } = firebase();
+        const attached = files.length && auth.currentUser ? await uploadRecordFiles(storage, db, auth.currentUser, petId, rec.id, files) : [];
+        let how: "sent" | "queued";
+        try {
+          how = await sendOrQueue(setDoc(doc(db, `pets/${petId}/healthRecords/${rec.id}`), { ...rec.data, attachments: attached }));
+        } catch (e) {
+          for (const a of attached) await deleteObject(ref(storage, a.storagePath)).catch(() => {});
+          throw e;
+        }
+        setDone(savedText(`${vaccine.trim()} saved.`, how));
+        setVaccine(""); setNextDue(""); setGivenBy(""); setFiles([]);
       } else if (mode === "visit") {
         const rec = healthRecordDoc(petId, uid, "Vet Visit", dayValue!, {
           title: reason.trim(), notes: note,
@@ -135,8 +161,15 @@ export default function AddToRecord({ petId, petName, uid, regularVet, lastUnit,
         <div className="flex flex-wrap gap-2">
           <button className="btn-ghost" style={{ padding: "10px 16px" }} onClick={() => open("weight")}>Log a Weight</button>
           <button className="btn-ghost" style={{ padding: "10px 16px" }} onClick={() => open("visit")}>Add a Vet Visit</button>
-          <button className="btn-ghost" style={{ padding: "10px 16px" }} onClick={() => open("notes")}>{notes ? "Edit Notes" : "Add Notes"}</button>
+          {sitter
+            ? <button className="btn-ghost" style={{ padding: "10px 16px" }} onClick={() => open("vaccine")}>Add a Vaccine</button>
+            : <button className="btn-ghost" style={{ padding: "10px 16px" }} onClick={() => open("notes")}>{notes ? "Edit Notes" : "Add Notes"}</button>}
         </div>
+      )}
+      {sitter && mode === null && (
+        <p className="font-inter text-(--slate-gray) mt-2" style={{ fontSize: "14px" }}>
+          {sitter.ownerName || "The owner"} lets you add to {petName}&apos;s health record, for example after a vet visit. Only {petName}&apos;s family can change or delete records.
+        </p>
       )}
       {done && mode === null && <p className="font-inter mt-3" style={{ fontSize: "15px", color: "var(--success-green)" }} role="status">✓ {done}</p>}
 
@@ -144,7 +177,7 @@ export default function AddToRecord({ petId, petName, uid, regularVet, lastUnit,
         <form className="space-y-3" onSubmit={(e) => { e.preventDefault(); save(); }}>
           {mode !== "notes" && (
             <div>
-              <label className={label} htmlFor="rec-day" style={{ fontSize: "14px" }}>{mode === "weight" ? "Date" : "Visit date"}</label>
+              <label className={label} htmlFor="rec-day" style={{ fontSize: "14px" }}>{mode === "weight" ? "Date" : mode === "vaccine" ? "Date given" : "Visit date"}</label>
               <input id="rec-day" type="date" className={input} style={inputStyle} value={day} max={todayInput()} onChange={(e) => setDay(e.target.value)} />
             </div>
           )}
@@ -160,6 +193,28 @@ export default function AddToRecord({ petId, petName, uid, regularVet, lastUnit,
                 </select>
               </div>
             </div>
+          )}
+
+          {mode === "vaccine" && (
+            <>
+              <div>
+                <label className={label} htmlFor="rec-vx" style={{ fontSize: "14px" }}>Vaccine</label>
+                <input id="rec-vx" maxLength={200} className={input} style={inputStyle} value={vaccine} placeholder="e.g. Rabies, DHPP, Bordetella"
+                  onChange={(e) => setVaccine(e.target.value)} autoFocus />
+              </div>
+              <div>
+                <label className={label} htmlFor="rec-vxdue" style={{ fontSize: "14px" }}>Next due (optional)</label>
+                <input id="rec-vxdue" type="date" className={input} style={inputStyle} value={nextDue} onChange={(e) => setNextDue(e.target.value)} />
+              </div>
+              <div>
+                <label className={label} htmlFor="rec-vxby" style={{ fontSize: "14px" }}>Given by (optional)</label>
+                <input id="rec-vxby" maxLength={200} className={input} style={inputStyle} value={givenBy} placeholder="Vet or clinic" onChange={(e) => setGivenBy(e.target.value)} />
+              </div>
+              <div>
+                <p className={label} style={{ fontSize: "14px" }}>Files (optional: the vaccine certificate)</p>
+                <PickFiles files={files} onChange={setFiles} disabled={saving} />
+              </div>
+            </>
           )}
 
           {mode === "visit" && (

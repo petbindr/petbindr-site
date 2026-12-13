@@ -58,7 +58,11 @@ type Feeding = {
 
 /** Sitter mode: a pet someone shared with me. Read from the server's copy with
  *  only what my share allows (sitterPetViews); the rules decide the rest. */
-export type SitterView = { uid: string; live: boolean; ownerName: string };
+export type SitterView = {
+  uid: string; live: boolean; ownerName: string;
+  /** "Can Add Health Records" on (with Health Records) and the sit is on (list 75 #11) */
+  canAddRecords?: boolean;
+};
 
 export default function PetPage({ petId, onBack, sitter }: { petId: string; onBack: () => void; sitter?: SitterView }) {
   const { db, storage } = firebase();
@@ -408,6 +412,13 @@ export default function PetPage({ petId, onBack, sitter }: { petId: string; onBa
       )}
 
       {pet.notes && <Card title="Notes"><p className="font-inter text-(--charcoal) whitespace-pre-line">{pet.notes}</p></Card>}
+
+      {/* A sitter the owner lets add health records, while the sit is on (list 75 #11) */}
+      {sitter?.canAddRecords && sitter.live && !pet.isDeceased && (
+        <AddToRecord petId={petId} petName={name} uid={sitter.uid} sitter={{ ownerName: sitter.ownerName }}
+          regularVet={pet.primaryVetClinic?.name || ""} notes=""
+          lastUnit={((u) => isWeightUnit(u) ? u : "lbs")(weightSummary(records, new Date())?.latest.unit)} />
+      )}
 
       {!sitter && !pet.isDeceased && firebase().auth.currentUser && (
         <AddToRecord petId={petId} petName={name} uid={firebase().auth.currentUser!.uid}

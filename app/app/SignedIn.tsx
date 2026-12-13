@@ -345,7 +345,11 @@ function SignedIn({ user }: { user: User }) {
     // Back to Today, not "history.back()": opened from a link or after a reload, that left petbindr.com
     // A pet I'm sitting for: read-only, from the server's copy and the share's switches
     const sit = !ownIds.has(openPetId) ? sitPets.find((s) => s.petId === openPetId) : undefined;
-    if (sit) return <PetPage petId={openPetId} sitter={{ uid: user.uid, live: isLive(sit, now), ownerName: sit.ownerName }} onBack={() => { window.location.hash = ""; }} />;
+    if (sit) {
+      // The app's HealthStore.canAddRecord: "Can Add Health Records" (canEdit) with Health Records on; the rules add a sit that's on
+      const canAddRecords = isLive(sit, now) && may(sit, "canEdit") && may(sit, "canViewHealthRecords");
+      return <PetPage petId={openPetId} sitter={{ uid: user.uid, live: isLive(sit, now), ownerName: sit.ownerName, canAddRecords }} onBack={() => { window.location.hash = ""; }} />;
+    }
     if (!petsKnown) return <p className="font-inter text-(--slate-gray)">Loading…</p>;
     return <PetPage petId={openPetId} onBack={() => { window.location.hash = ""; }} />;
   }
