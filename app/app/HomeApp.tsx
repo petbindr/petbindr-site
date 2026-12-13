@@ -34,8 +34,9 @@ export default function HomeApp() {
   const [user, setUser] = useState<User | null | undefined>(undefined);
   const [configured, setConfigured] = useState(true);
 
-  // The service worker (app/app/swSource.ts): notifications (list 75 #13). Same URL
-  // and scope as webPush.ts registerWorker. Not in `next dev`.
+  // The service worker (app/app/swSource.ts): notifications (list 75 #13) and opening
+  // /app with no signal (#14). Same URL and scope as webPush.ts registerWorker. Not in
+  // `next dev`, where it would keep old files.
   useEffect(() => {
     if (process.env.NODE_ENV !== "production" || !("serviceWorker" in navigator)) return;
     navigator.serviceWorker.register("/app-sw.js", { scope: "/app", updateViaCache: "none" }).catch(() => {});
