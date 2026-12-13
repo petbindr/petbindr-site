@@ -15,7 +15,7 @@ import { feedingLogDoc, medicationLogDoc, doseLogId, tasksFor, doseChangeFields,
 import { undoOwnDose, undoOwnMeal, setOwnMealAmount, DOSE_KEPT, MEAL_KEPT } from "../app/app/undo.ts";
 import {
   healthRecordDoc, dayFromInput, vaccineDoc, vaccineChanges, vaccineChangesOn, allergyDoc, allergyChanges, reminderDoc, reminderChanges,
-  nextReminderId, canDeleteReminder, mergeReminders,
+  nextReminderId, canDeleteReminder, mergeReminders, weightChanges, visitChanges, visitChangesOn,
 } from "../app/app/records.ts";
 import { dayAt, linkMessage } from "../app/app/links.ts";
 import { feedingChanges, medicationChanges, newMedication, timeAt } from "../app/app/care.ts";
@@ -152,6 +152,45 @@ await deleteDoc(doc(db, `pets/rex/healthRecords/${vx.id}`));
 check("co-owner deletes a vaccine", !(await getDoc(doc(db, `pets/rex/healthRecords/${vx.id}`))).exists());
 const vxOther = vaccineDoc("other", uid, { vaccineName: "Rabies", given: day, nextDue: null, administeredBy: "", notes: "" });
 await denied("can't add a vaccine to a pet she doesn't co-own", setDoc(doc(db, `pets/other/healthRecords/${vxOther.id}`), vxOther.data));
+
+// Changing and deleting weights and vet visits (list 75 #10, EditRecord.tsx)
+const wOpened = { weight: "12.4", unit: "lbs", day: "2026-11-12", notes: "after a walk" };
+await updateDoc(doc(db, `pets/rex/healthRecords/${w.id}`), weightChanges(wOpened, { ...wOpened, weight: "5600", unit: "g", notes: "vet scale" })!);
+const editedW = (await getDoc(doc(db, `pets/rex/healthRecords/${w.id}`))).data();
+check("co-owner changes a weight to grams", editedW?.weightData?.weight === 5600 && editedW?.weightData?.unit === "g" && editedW?.notes === "vet scale" && editedW?.createdBy === uid);
+await updateDoc(doc(db, `pets/rex/healthRecords/${w.id}`), weightChanges({ ...wOpened, weight: "5600", unit: "g" }, { ...wOpened, weight: "5600", unit: "g", day: "2026-11-10" })!);
+check("co-owner changes a weight's date", (await getDoc(doc(db, `pets/rex/healthRecords/${w.id}`))).data()?.date?.toDate().getDate() === 10);
+const vOpened = { day: "2026-11-12", clinic: "Vet Co", reason: "Ear infection", vet: "", diagnosis: "Otitis", treatment: "", followUp: "", notes: "" };
+// The app added a cost and a lot meanwhile: kept
+await admin.doc(`pets/rex/healthRecords/${v.id}`).update({ "vetVisitData.cost": 85 });
+await updateDoc(doc(db, `pets/rex/healthRecords/${v.id}`), visitChangesOn(savedV?.vetVisitData, visitChanges(vOpened, { ...vOpened, reason: "Ear check", vet: "Dr. Lee", followUp: "2026-11-26" }, "Ear infection")!));
+const editedV = (await getDoc(doc(db, `pets/rex/healthRecords/${v.id}`))).data();
+check("co-owner changes a vet visit (reason, title, vet, follow-up)", editedV?.vetVisitData?.reason === "Ear check" && editedV?.title === "Ear check" &&
+  editedV?.vetVisitData?.veterinarianName === "Dr. Lee" && editedV?.vetVisitData?.followUpDate?.toDate().getDate() === 26);
+check("  the cost the app saved stays", editedV?.vetVisitData?.cost === 85 && editedV?.vetVisitData?.diagnosis === "Otitis");
+await updateDoc(doc(db, `pets/rex/healthRecords/${v.id}`), visitChanges({ ...vOpened, vet: "Dr. Lee", followUp: "2026-11-26" }, { ...vOpened, vet: "", followUp: "" }, "Ear check")!);
+const clearedV = (await getDoc(doc(db, `pets/rex/healthRecords/${v.id}`))).data()?.vetVisitData;
+check("clearing the vet and follow-up saves them empty", clearedV?.veterinarianName === null && clearedV?.followUpDate === null);
+await denied("a visit edit over the rules' caps (written around the web's cut) is refused",
+  updateDoc(doc(db, `pets/rex/healthRecords/${v.id}`), { "vetVisitData.clinicName": "c".repeat(201) }));
+// An older visit whose stored details are over the caps: saved whole, put right
+await admin.doc("pets/rex/healthRecords/oldvisit").set({ id: "oldvisit", petId: "rex", type: "Vet Visit", title: "Checkup", notes: "", date: new Date(),
+  source: "owner", createdBy: "dana", createdAt: new Date(), attachments: [], vetVisitData: { clinicName: "C".repeat(250), reason: "Checkup", cost: 40 } });
+const oldVisitEdit = visitChanges({ ...vOpened, clinic: "C".repeat(250), reason: "Checkup" }, { ...vOpened, clinic: "C".repeat(250), reason: "Checkup", diagnosis: "Healthy" }, "Checkup")!;
+await denied("field-path edit of an older over-cap visit is refused", updateDoc(doc(db, "pets/rex/healthRecords/oldvisit"), oldVisitEdit));
+const oldStored = (await getDoc(doc(db, "pets/rex/healthRecords/oldvisit"))).data()?.vetVisitData;
+await updateDoc(doc(db, "pets/rex/healthRecords/oldvisit"), visitChangesOn(oldStored, oldVisitEdit));
+const oldVisit = (await getDoc(doc(db, "pets/rex/healthRecords/oldvisit"))).data()?.vetVisitData;
+check("the same edit through visitChangesOn saves, the clinic cut to 200, the cost kept", oldVisit?.diagnosis === "Healthy" && oldVisit?.clinicName.length === 200 && oldVisit?.cost === 40);
+await deleteDoc(doc(db, "pets/rex/healthRecords/oldvisit"));
+await deleteDoc(doc(db, `pets/rex/healthRecords/${w.id}`));
+check("co-owner deletes a weight", !(await getDoc(doc(db, `pets/rex/healthRecords/${w.id}`))).exists());
+await deleteDoc(doc(db, `pets/rex/healthRecords/${v.id}`));
+check("co-owner deletes a vet visit", !(await getDoc(doc(db, `pets/rex/healthRecords/${v.id}`))).exists());
+await admin.doc("pets/other/healthRecords/ow").set({ id: "ow", petId: "other", type: "Weight", title: "Weight", notes: "", date: new Date(),
+  source: "owner", createdBy: "stranger", createdAt: new Date(), attachments: [], weightData: { weight: 3, unit: "kg" } });
+await denied("can't change a weight of a pet she doesn't co-own", updateDoc(doc(db, "pets/other/healthRecords/ow"), weightChanges({ ...wOpened, weight: "3", unit: "kg" }, { ...wOpened, weight: "4", unit: "kg" })!));
+await denied("can't delete a weight of a pet she doesn't co-own", deleteDoc(doc(db, "pets/other/healthRecords/ow")));
 
 const al = allergyDoc("rex", { allergenName: " Chicken ", category: "Food", severity: "Severe", symptoms: "Itching", notes: "", isActive: true });
 await setDoc(doc(db, `pets/rex/allergies/${al.id}`), al.data);

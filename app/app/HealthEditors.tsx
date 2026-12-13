@@ -18,7 +18,7 @@ import {
   ALLERGY_CATEGORIES, ALLERGY_SEVERITIES, REMINDER_CATEGORIES, REMINDER_REPEATS,
   type VaccineForm, type AllergyForm, type ReminderForm,
 } from "./records";
-import { toDate, fmtDay, type HealthRecord } from "./health";
+import { toDate, fmtDay, latestVaccines, vaccineStatus, type HealthRecord } from "./health";
 import { fmtDayTime, wallInputs, fromWallInputs, nextOccurrence } from "./today";
 import { Files, PickFiles } from "./RecordFiles";
 import { attachToRecord, deleteRecordWithFiles, newId, ownedRecordPaths, uploadRecordFiles, uploadErrorMessage, UploadRefused, type PendingFile } from "./uploads";
@@ -36,10 +36,11 @@ function dayInput(d: Date | null): string {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 }
 
-function Shell({ title, children }: { title: string; children: React.ReactNode }) {
+function Shell({ title, tone, children }: { title: string; tone?: "alert"; children: React.ReactNode }) {
   return (
-    <section className="rounded-2xl p-5 md:p-6" style={{ background: "var(--pure-white)", border: "1px solid var(--mist-gray)" }}>
-      <h2 className="font-fraunces font-semibold mb-3" style={{ fontSize: "20px", color: "var(--bindr-navy)" }}>{title}</h2>
+    <section className="rounded-2xl p-5 md:p-6"
+      style={{ background: tone === "alert" ? "var(--tone-alert-bg, #FEF1EE)" : "var(--pure-white)", border: "1px solid var(--mist-gray)" }}>
+      <h2 className="font-fraunces font-semibold mb-3" style={{ fontSize: "20px", color: tone === "alert" ? "var(--error-red)" : "var(--bindr-navy)" }}>{title}</h2>
       {children}
     </section>
   );
@@ -178,7 +179,12 @@ export function VaccinesEditor({ petId, uid, records }: { petId: string; uid: st
     } finally { setSaving(false); }
   }
 
-  const shown = showAll ? vaccines : vaccines.slice(0, 6);
+  // The one vaccine list on the pet page (list 75 #10: the Health card listed them too):
+  // each vaccine's latest dose with its status and files, soonest due first;
+  // "Show every dose" adds the earlier ones, to change or delete them too
+  const latest = latestVaccines(records, new Date());
+  const latestIds = new Set(latest.map((l) => l.id));
+  const earlier = vaccines.filter((r) => !latestIds.has(r.id));
   // The record as saved now (files added or removed meanwhile show)
   const live = editing && editing !== "new" ? records.find((r) => r.id === editing.id) || editing : null;
   return (
@@ -186,29 +192,49 @@ export function VaccinesEditor({ petId, uid, records }: { petId: string; uid: st
       {editing === null ? (
         <>
           {vaccines.length === 0 && <p className="font-inter text-(--slate-gray) mb-3">None recorded yet.</p>}
-          {vaccines.length > 0 && (
-            <ul className="space-y-2 mb-3">
-              {shown.map((r) => {
-                const due = toDate(r.vaccinationData?.nextDueDate);
+          {latest.length > 0 && (
+            <ul className="space-y-3 mb-3">
+              {latest.map((l) => {
+                const r = vaccines.find((x) => x.id === l.id)!;
+                const st = vaccineStatus(l.status, l.nextDue);
                 return (
-                  <li key={r.id} className="flex items-start gap-3 font-inter">
-                    <div className="min-w-0 flex-1">
-                      <p className="font-semibold text-(--charcoal)">{r.vaccinationData?.vaccineName || r.title}</p>
-                      <p className="text-(--slate-gray)" style={{ fontSize: "14px" }}>
-                        Given {fmtDay(toDate(r.date))}{due ? ` · next due ${fmtDay(due)}` : ""}
-                      </p>
+                  <li key={l.id} className="font-inter">
+                    <div className="flex items-start gap-3">
+                      <div className="min-w-0 flex-1">
+                        <p className="font-semibold text-(--charcoal)">{l.name}</p>
+                        <p style={{ fontSize: "15px" }}>
+                          <span className="text-(--slate-gray)">Given {fmtDay(l.given)} · </span>
+                          <span style={{ color: st.color, fontWeight: 600 }}>{st.text}</span>
+                        </p>
+                      </div>
+                      <button className="underline text-(--bindr-navy) shrink-0" style={{ fontSize: "15px" }} onClick={() => open(r)}
+                        aria-label={`Edit ${l.name} given ${fmtDay(l.given)}`}>Edit</button>
                     </div>
-                    <button className="underline text-(--bindr-navy) shrink-0" style={{ fontSize: "15px" }} onClick={() => open(r)}
-                      aria-label={`Edit ${r.vaccinationData?.vaccineName || r.title} given ${fmtDay(toDate(r.date))}`}>Edit</button>
+                    <Files files={l.attachments} edit={{ petId, recordId: l.id, label: `the ${l.name} record` }} />
                   </li>
                 );
               })}
             </ul>
           )}
-          {vaccines.length > 6 && (
-            <button className="font-inter underline text-(--bindr-navy) mb-3 block" style={{ fontSize: "15px" }} onClick={() => setShowAll(!showAll)}>
-              {showAll ? "Show fewer" : `Show all ${vaccines.length}`}
-            </button>
+          {earlier.length > 0 && (
+            <>
+              <button className="font-inter underline text-(--bindr-navy) mb-3 block" style={{ fontSize: "15px" }} onClick={() => setShowAll(!showAll)}>
+                {showAll ? "Hide earlier doses" : `Show earlier doses (${earlier.length})`}
+              </button>
+              {showAll && (
+                <ul className="space-y-2 mb-3">
+                  {earlier.map((r) => (
+                    <li key={r.id} className="flex items-start gap-3 font-inter">
+                      <p className="min-w-0 flex-1 text-(--charcoal)" style={{ fontSize: "15px" }}>
+                        {r.vaccinationData?.vaccineName || r.title} <span className="text-(--slate-gray)">· given {fmtDay(toDate(r.date))}</span>
+                      </p>
+                      <button className="underline text-(--bindr-navy) shrink-0" style={{ fontSize: "15px" }} onClick={() => open(r)}
+                        aria-label={`Edit ${r.vaccinationData?.vaccineName || r.title} given ${fmtDay(toDate(r.date))}`}>Edit</button>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </>
           )}
           <button className="btn-ghost" style={{ padding: "10px 16px" }} onClick={() => open(null)}>Add a Vaccine</button>
           <Done text={done} />
@@ -249,8 +275,13 @@ export function VaccinesEditor({ petId, uid, records }: { petId: string; uid: st
 
 export type AllergyDoc = { id: string; allergenName?: string; category?: string; severity?: string; symptoms?: string; notes?: string; isActive?: boolean };
 
-export function AllergiesEditor({ petId, allergies }: { petId: string; allergies: AllergyDoc[] }) {
+/** The pet page's one allergy list for owners and co-owners (list 75 #10: it was
+ * listed twice, once to read and once to edit). `legacy`: names from first-pet
+ * setup stored on the pet before the list existed (shown, not editable here). */
+export function AllergiesEditor({ petId, allergies, legacy = [] }: { petId: string; allergies: AllergyDoc[]; legacy?: string[] }) {
+  const lifeThreatening = (a: AllergyDoc) => a.isActive !== false && a.severity === "Life-Threatening";
   const list = [...allergies].sort((a, b) => Number(b.isActive !== false) - Number(a.isActive !== false) ||
+    Number(lifeThreatening(b)) - Number(lifeThreatening(a)) ||
     (a.allergenName || "").localeCompare(b.allergenName || ""));
   const [editing, setEditing] = useState<null | "new" | AllergyDoc>(null);
   const [opened, setOpened] = useState<AllergyForm | null>(null);
@@ -296,24 +327,34 @@ export function AllergiesEditor({ petId, allergies }: { petId: string; allergies
   }
 
   return (
-    <Shell title="Edit Allergies">
+    <Shell title="Allergies" tone={list.some(lifeThreatening) ? "alert" : undefined}>
       {editing === null ? (
         <>
-          {list.length === 0 && <p className="font-inter text-(--slate-gray) mb-3">None recorded yet.</p>}
+          {list.length === 0 && legacy.length === 0 && <p className="font-inter text-(--slate-gray) mb-3">None recorded yet.</p>}
           {list.length > 0 && (
             <ul className="space-y-2 mb-3">
               {list.map((a) => (
                 <li key={a.id} className="flex items-start gap-3 font-inter">
                   <div className="min-w-0 flex-1">
-                    <p className="font-semibold" style={{ color: a.isActive === false ? "var(--slate-gray)" : "var(--charcoal)" }}>
+                    <p className="font-semibold" style={{ color: a.isActive === false ? "var(--slate-gray)" : lifeThreatening(a) ? "var(--error-red)" : "var(--charcoal)" }}>
                       {a.allergenName}{a.isActive === false ? " (no longer allergic)" : ""}
                     </p>
-                    <p className="text-(--slate-gray)" style={{ fontSize: "14px" }}>{[a.category, a.severity].filter(Boolean).join(" · ")}</p>
+                    <p className="text-(--slate-gray)" style={{ fontSize: "14px" }}>
+                      {[a.category, a.severity && a.severity !== "Not specified" ? a.severity : "", a.symptoms ? `Signs: ${a.symptoms}` : ""].filter(Boolean).join(" · ")}
+                    </p>
                   </div>
                   <button className="underline text-(--bindr-navy) shrink-0" style={{ fontSize: "15px" }} onClick={() => open(a)}
                     aria-label={`Edit ${a.allergenName}`}>Edit</button>
                 </li>
               ))}
+              {legacy.map((n) => (
+                <li key={`legacy-${n}`} className="font-inter font-semibold text-(--charcoal)">{n}</li>
+              ))}
+            </ul>
+          )}
+          {list.length === 0 && legacy.length > 0 && (
+            <ul className="space-y-2 mb-3">
+              {legacy.map((n) => <li key={`legacy-${n}`} className="font-inter font-semibold text-(--charcoal)">{n}</li>)}
             </ul>
           )}
           <button className="btn-ghost" style={{ padding: "10px 16px" }} onClick={() => open(null)}>Add an Allergy</button>

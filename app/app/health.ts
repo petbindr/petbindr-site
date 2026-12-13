@@ -118,3 +118,47 @@ export function fmtWeight(value: number, unit: string): string {
   const shown = unit === "g" && value >= 100 ? Math.round(value) : Number(value.toFixed(1));
   return `${shown.toLocaleString("en-US")} ${unit}`;
 }
+
+export type Weighing = { id: string; date: Date | null; value: number; unit: string; delta: string | null; notes: string };
+
+/** Every weighing, newest first, in the latest one's unit (the app's
+ * WeightTrackerView: "the screen's unit"), each with its change from the one
+ * before ("+0.4", "−12", none under 0.05), as the app's list shows them */
+export function weighings(records: HealthRecord[]): Weighing[] {
+  const all = records.filter((r) => r.type === "Weight" && typeof r.weightData?.weight === "number")
+    .map((r) => ({ id: r.id, date: toDate(r.date), raw: r.weightData!.weight!, rawUnit: r.weightData!.unit || "lbs", notes: r.notes || "" }))
+    .sort((a, b) => (a.date?.getTime() || 0) - (b.date?.getTime() || 0));
+  if (!all.length) return [];
+  const unit = all[all.length - 1].rawUnit;
+  const out: Weighing[] = all.map((w) => ({ id: w.id, date: w.date, value: convertWeight(w.raw, w.rawUnit, unit), unit, delta: null, notes: w.notes }));
+  for (let i = 1; i < out.length; i++) {
+    const diff = out[i].value - out[i - 1].value;
+    if (Math.abs(diff) >= 0.05) out[i].delta = `${diff > 0 ? "+" : "−"}${Number(Math.abs(diff).toFixed(1)).toLocaleString("en-US")}`;
+  }
+  return out.reverse();
+}
+
+/** A vaccine line's status, as words and a color (the pet page and its editor) */
+export function vaccineStatus(status: VaccineStatus, nextDue: Date | null): { text: string; color: string } {
+  switch (status) {
+    case "pastDue": return { text: `Past due (${fmtDay(nextDue)})`, color: "var(--error-red)" };
+    case "dueSoon": return { text: `Due ${fmtDay(nextDue)}`, color: "var(--amber-text, #9C5F0E)" };
+    case "upToDate": return { text: `Up to date, next ${fmtDay(nextDue)}`, color: "var(--success-green)" };
+    default: return { text: "No due date", color: "var(--slate-gray)" };
+  }
+}
+
+export type License = { id?: string; licenseNumber?: string; licenseType?: string; issuingAuthority?: string; expirationDate?: Stamp; renewalReminderDays?: number; notes?: string };
+
+/** A license's line and whether it's expired or due for renewal (the app's
+ * PetLicense.isExpired / isExpiringSoon: from renewalReminderDays, 30 if unset, before it ends) */
+export function licenseLine(l: License, now: Date): { title: string; detail: string; state: "expired" | "soon" | null } {
+  const end = toDate(l.expirationDate);
+  const before = typeof l.renewalReminderDays === "number" ? l.renewalReminderDays : 30;
+  let state: "expired" | "soon" | null = null;
+  if (end && now > end) state = "expired";
+  else if (end && now.getTime() >= end.getTime() - before * DAY) state = "soon";
+  const title = [l.licenseType || "License", (l.licenseNumber || "").trim() && `#${l.licenseNumber!.trim()}`].filter(Boolean).join(" ");
+  const detail = [(l.issuingAuthority || "").trim(), end ? `${state === "expired" ? "Expired" : "Expires"} ${fmtDay(end)}` : ""].filter(Boolean).join(" · ");
+  return { title, detail, state };
+}

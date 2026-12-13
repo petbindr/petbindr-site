@@ -27,7 +27,8 @@ const HealthSummary = dynamic(() => import("./HealthSummary"), { loading: () => 
 // Loaded when "Dose and Feeding History" is tapped (list 75 #8)
 const History = dynamic(() => import("./History"), { loading: () => <p className="font-inter text-(--slate-gray)">Loading…</p> });
 import { frequencyLabel, wallIn, type Medication, type Schedule } from "./care";
-import { latestVaccines, weightSummary, newest, fmtDay, fmtWeight, isWeightUnit, type HealthRecord } from "./health";
+import { latestVaccines, weightSummary, weighings, vaccineStatus, licenseLine, newest, fmtDay, fmtWeight, isWeightUnit, type HealthRecord, type License } from "./health";
+import EditRecord from "./EditRecord";
 
 type Stamp = Parameters<typeof toDate>[0];
 type Vet = { name?: string; veterinarianName?: string; phoneNumber?: string; address?: string; city?: string; state?: string; zipCode?: string };
@@ -37,6 +38,8 @@ type PetData = {
   primaryVetClinic?: Vet | null; emergencyVetClinic?: Vet | null; secondaryEmergencyVetClinic?: Vet | null;
   microchipInfo?: { chipNumber?: string; provider?: string; registryPhone?: string } | null;
   insuranceInfo?: { provider?: string; policyNumber?: string; phone?: string } | null;
+  primaryGroomer?: Groomer | null; additionalGroomers?: Groomer[] | null;
+  licenses?: License[] | null;
   routinesAndBehaviors?: Record<string, string> | null;
   ownerId?: string;
   // The pet's home time zone (Fresh list 16; on the sitter's copy too)
@@ -44,6 +47,7 @@ type PetData = {
   // Sitter's copy only: the owners' reminders due during the sit (Fresh list 16 R2)
   sitReminders?: { id: string; title?: string; date?: Stamp; category?: string; notes?: string; isCompleted?: boolean }[];
 };
+type Groomer = { id?: string; businessName?: string; groomerName?: string; isMobileGroomer?: boolean; phoneNumber?: string; address?: string; city?: string; state?: string; zipCode?: string; notes?: string };
 type Allergy = { id: string; allergenName?: string; severity?: string; symptoms?: string; isActive?: boolean };
 type Feeding = {
   feedingInfo?: { foodName?: string; defaultPortion?: string; specialBowl?: string; feedingLocation?: string; specialInstructions?: string };
@@ -163,6 +167,11 @@ export default function PetPage({ petId, onBack, sitter }: { petId: string; onBa
   const items = [...(feeding?.scheduleItems || [])].sort((a, b) => minutes(mealAt(a), tz) - minutes(mealAt(b), tz));
   const user = firebase().auth.currentUser;
   const owner = !sitter && !!user;
+  // Owners and co-owners change vaccines, allergies, weights and visits here (not for a pet that died)
+  const editsHealth = owner && !pet.isDeceased;
+  const groomers = [pet.primaryGroomer, ...(pet.additionalGroomers || [])].filter((g): g is Groomer => !!g && !!(g.businessName || "").trim());
+  const licenseNow = new Date();
+  const licenses = (pet.licenses || []).filter((l) => (l.licenseNumber || "").trim() || toDate(l.expirationDate));
 
   if (summary && owner) {
     return (
@@ -221,7 +230,12 @@ export default function PetPage({ petId, onBack, sitter }: { petId: string; onBa
         </p>
       )}
 
-      {activeAllergies.length > 0 && (
+      {/* Owners and co-owners: one list to read and change (list 75 #10) */}
+      {editsHealth && (
+        <AllergiesEditor petId={petId} allergies={allergies as AllergyDoc[]}
+          legacy={activeAllergies.filter((a) => a.id.startsWith("legacy-")).map((a) => a.allergenName || "")} />
+      )}
+      {!editsHealth && activeAllergies.length > 0 && (
         <Card title="Allergies" tone={activeAllergies.some((a) => a.severity === "Life-Threatening") ? "alert" : undefined}>
           <ul className="space-y-2">
             {activeAllergies.map((a) => (
@@ -265,7 +279,9 @@ export default function PetPage({ petId, onBack, sitter }: { petId: string; onBa
         </Card>
       )}
 
-      <HealthCard records={records} deceased={!!pet.isDeceased} editPetId={owner && !pet.isDeceased ? petId : undefined} />
+      {editsHealth && <VaccinesEditor petId={petId} uid={user!.uid} records={records} />}
+
+      <HealthCard records={records} deceased={!!pet.isDeceased} editPetId={editsHealth ? petId : undefined} vaccinesElsewhere={editsHealth} />
 
       {(items.length > 0 || info?.foodName || pet.foodInstructions) && (
         <Card title="Feeding">
@@ -294,8 +310,8 @@ export default function PetPage({ petId, onBack, sitter }: { petId: string; onBa
         </Card>
       )}
 
-      {shownVets.length > 0 && (
-        <Card title="Vets">
+      {(shownVets.length > 0 || groomers.length > 0) && (
+        <Card title={groomers.length === 0 ? "Vets" : shownVets.length === 0 ? (groomers.length === 1 ? "Groomer" : "Groomers") : "Vets & Grooming"}>
           <ul className="space-y-4">
             {shownVets.map(([label, v]) => {
               const address = fullAddress(v!);
@@ -312,6 +328,23 @@ export default function PetPage({ petId, onBack, sitter }: { petId: string; onBa
                 </li>
               );
             })}
+            {/* The groomer (list 75 #10; on a sitter's copy when they may see vets, as in the app) */}
+            {groomers.map((g, i) => {
+              const address = fullAddress(g);
+              return (
+                <li key={`groomer-${g.id || i}`} className="font-inter">
+                  <p className="text-(--slate-gray)" style={{ fontSize: "14px" }}>{g.isMobileGroomer ? "Mobile groomer" : "Groomer"}</p>
+                  <p className="font-semibold text-(--charcoal)">{g.businessName}{g.groomerName ? `, ${g.groomerName}` : ""}</p>
+                  <div className="flex flex-wrap gap-x-4 gap-y-1 mt-1">
+                    {g.phoneNumber && (canDial(g.phoneNumber) ? <a className="underline text-(--bindr-navy)" href={telHref(g.phoneNumber)}>Call {g.phoneNumber}</a> : <span>{g.phoneNumber}</span>)}
+                    {address && !g.isMobileGroomer && <a className="underline text-(--bindr-navy)" target="_blank" rel="noreferrer"
+                      href={`https://maps.google.com/?q=${encodeURIComponent(`${g.businessName} ${address}`)}`}>Directions</a>}
+                  </div>
+                  {address && <p className="text-(--slate-gray)" style={{ fontSize: "14px" }}>{address}</p>}
+                  {(g.notes || "").trim() && <p className="text-(--slate-gray) whitespace-pre-line" style={{ fontSize: "14px" }}>{g.notes}</p>}
+                </li>
+              );
+            })}
           </ul>
         </Card>
       )}
@@ -325,8 +358,8 @@ export default function PetPage({ petId, onBack, sitter }: { petId: string; onBa
         </Card>
       )}
 
-      {(pet.microchipInfo?.chipNumber || pet.insuranceInfo?.provider) && (
-        <Card title="ID & Insurance">
+      {(pet.microchipInfo?.chipNumber || pet.insuranceInfo?.provider || licenses.length > 0) && (
+        <Card title={licenses.length ? (pet.microchipInfo?.chipNumber || pet.insuranceInfo?.provider ? "ID, Licenses & Insurance" : "Licenses") : "ID & Insurance"}>
           <div className="space-y-2">
             {pet.microchipInfo?.chipNumber && (
               <Labeled label="Microchip" value={[pet.microchipInfo.chipNumber, pet.microchipInfo.provider].filter(Boolean).join(" · ")} />
@@ -335,6 +368,17 @@ export default function PetPage({ petId, onBack, sitter }: { petId: string; onBa
             {pet.insuranceInfo?.provider && (
               <Labeled label="Insurance" value={[pet.insuranceInfo.provider, pet.insuranceInfo.policyNumber && `policy ${pet.insuranceInfo.policyNumber}`, pet.insuranceInfo.phone].filter(Boolean).join(" · ")} />
             )}
+            {/* Licenses (list 75 #10): on a sitter's copy only with license info allowed, as in the app */}
+            {licenses.map((l, i) => {
+              const line = licenseLine(l, licenseNow);
+              return (
+                <p key={l.id || i} className="font-inter text-(--charcoal)">
+                  <span className="text-(--slate-gray)">{line.title}</span>
+                  {line.detail && <span style={line.state ? { color: line.state === "expired" ? "var(--error-red)" : "var(--amber-text, #9C5F0E)", fontWeight: 600 } : undefined}> · {line.detail}</span>}
+                  {line.state === "soon" && <span className="text-(--slate-gray)"> (renew soon)</span>}
+                </p>
+              );
+            })}
           </div>
         </Card>
       )}
@@ -375,10 +419,8 @@ export default function PetPage({ petId, onBack, sitter }: { petId: string; onBa
         <CareEditor petId={petId} petName={name} schedule={feeding as Schedule} meds={meds as unknown as Medication[]} timeZone={tz} />
       )}
 
-      {owner && !pet.isDeceased && (
+      {editsHealth && (
         <>
-          <VaccinesEditor petId={petId} uid={user!.uid} records={records} />
-          <AllergiesEditor petId={petId} allergies={allergies as AllergyDoc[]} />
           <RemindersEditor petId={petId} uid={user!.uid} petName={name} petOwnerId={String(pet.ownerId || "")} timeZone={validZone(pet.homeTimeZone)} />
         </>
       )}
@@ -456,31 +498,38 @@ function fmtTime(d: Date | null, tz?: string): string { return d ? d.toLocaleTim
 
 // MARK: - Health
 
-const STATUS: Record<string, { text: (d: Date | null) => string; color: string }> = {
-  pastDue: { text: (d) => `Past due (${fmtDay(d)})`, color: "var(--error-red)" },
-  dueSoon: { text: (d) => `Due ${fmtDay(d)}`, color: "var(--amber-text, #9C5F0E)" },
-  upToDate: { text: (d) => `Up to date, next ${fmtDay(d)}`, color: "var(--success-green)" },
-  noDate: { text: () => "No due date", color: "var(--slate-gray)" },
-};
-
-function HealthCard({ records, deceased, editPetId }: { records: HealthRecord[]; deceased: boolean; editPetId?: string }) {
+/** `vaccinesElsewhere`: the vaccines editor lists them (owners), so not here too (list 75 #10) */
+function HealthCard({ records, deceased, editPetId, vaccinesElsewhere }: { records: HealthRecord[]; deceased: boolean; editPetId?: string; vaccinesElsewhere?: boolean }) {
   // Owners and co-owners add and remove files here (Fresh list 22 #9)
   const edit = (id: string, label: string) => (editPetId ? { petId: editPetId, recordId: id, label } : undefined);
   const [now] = useState(() => new Date());
   const [all, setAll] = useState(false);
+  // The weight or visit being changed (list 75 #10), and what the last change did
+  const [editing, setEditing] = useState<string | null>(null);
+  const [done, setDone] = useState<string | null>(null);
   if (records.length === 0) return null;
-  const vaccines = latestVaccines(records, now, deceased);
+  const vaccines = vaccinesElsewhere ? [] : latestVaccines(records, now, deceased);
   const weight = weightSummary(records, now);
   const limit = all ? 50 : 3;
+  const weights = weighings(records);
   const visits = newest(records, "Vet Visit", limit);
+  const editing_ = editing ? records.find((r) => r.id === editing) : undefined;
+  const editLink = (r: HealthRecord, what: string) => editPetId && (
+    <button className="underline text-(--bindr-navy) shrink-0" style={{ fontSize: "15px" }} onClick={() => { setEditing(r.id); setDone(null); }}
+      aria-label={`Edit ${what}`}>Edit</button>
+  );
+  const editor = (r: HealthRecord) => editPetId && editing_ && editing_.id === r.id
+    ? <li key={r.id}><EditRecord petId={editPetId} record={editing_} onClose={(d) => { setEditing(null); if (d) setDone(d); }} /></li> : null;
   const prescriptions = newest(records, "Medication", limit);
   const labs = newest(records, "Lab Result", limit);
   const dental = newest(records, "Dental", limit);
   const documents = newest(records, "Document", limit);
-  const more = ["Vet Visit", "Medication", "Lab Result", "Dental", "Document"].some((t) => records.filter((r) => r.type === t).length > 3);
+  const more = weights.length > 4 || ["Vet Visit", "Medication", "Lab Result", "Dental", "Document"].some((t) => records.filter((r) => r.type === t).length > 3);
+  if (!vaccines.length && !weights.length && records.every((r) => ["Vaccination", "Weight"].includes(r.type || "")) && !done) return null;
   return (
     <Card title="Health">
       <div className="space-y-5 font-inter">
+        {done && <p style={{ fontSize: "15px", color: "var(--success-green)" }} role="status">✓ {done}</p>}
         {vaccines.length > 0 && (
           <Sub title="Vaccines">
             <ul className="space-y-2">
@@ -489,7 +538,7 @@ function HealthCard({ records, deceased, editPetId }: { records: HealthRecord[];
                   <p className="font-semibold text-(--charcoal)">{v.name}</p>
                   <p style={{ fontSize: "15px" }}>
                     <span className="text-(--slate-gray)">Given {fmtDay(v.given)} · </span>
-                    <span style={{ color: STATUS[v.status].color, fontWeight: 600 }}>{STATUS[v.status].text(v.nextDue)}</span>
+                    <span style={{ color: vaccineStatus(v.status, v.nextDue).color, fontWeight: 600 }}>{vaccineStatus(v.status, v.nextDue).text}</span>
                   </p>
                   <Files files={v.attachments} edit={edit(v.id, `the ${v.name} record`)} />
                 </li>
@@ -509,10 +558,24 @@ function HealthCard({ records, deceased, editPetId }: { records: HealthRecord[];
                 {weight.change.amount === 0 ? "No change" : `${weight.change.amount > 0 ? "+" : "−"}${fmtWeight(Math.abs(weight.change.amount), weight.latest.unit)} (${Math.abs(weight.change.percent).toFixed(0)}%)`} since {fmtDay(weight.change.since)}
               </p>
             )}
-            {weight.recent.length > 1 && (
-              <p className="text-(--slate-gray)" style={{ fontSize: "14px" }}>
-                Recent: {weight.recent.slice(1).map((w) => `${fmtWeight(w.value, w.unit)} (${fmtDay(w.date)})`).join(", ")}
-              </p>
+            {/* Every weighing, newest first, in the latest one's unit, as the app's Weight screen (list 75 #10) */}
+            {(weights.length > 1 || editPetId) && (
+              <ul className="mt-2 space-y-1">
+                {weights.slice(0, all ? 200 : 4).map((w) => {
+                  const r = records.find((x) => x.id === w.id)!;
+                  return editor(r) || (
+                    <li key={w.id} className="flex items-baseline gap-3" style={{ fontSize: "15px" }}>
+                      <span className="text-(--slate-gray) shrink-0" style={{ width: "7.5em" }}>{fmtDay(w.date)}</span>
+                      <span className="flex-1 min-w-0">
+                        <span className="text-(--charcoal)">{fmtWeight(w.value, w.unit)}</span>
+                        {w.delta && <span className="text-(--slate-gray)"> ({w.delta})</span>}
+                        {w.notes && <span className="block text-(--slate-gray) truncate" style={{ fontSize: "14px" }}>{w.notes}</span>}
+                      </span>
+                      {editLink(r, `the weight of ${fmtDay(w.date)}`)}
+                    </li>
+                  );
+                })}
+              </ul>
             )}
           </Sub>
         )}
@@ -522,9 +585,12 @@ function HealthCard({ records, deceased, editPetId }: { records: HealthRecord[];
             <ul className="space-y-3">
               {visits.map((r) => {
                 const v = r.vetVisitData || {};
-                return (
+                return editor(r) || (
                   <li key={r.id}>
-                    <p className="text-(--charcoal)"><span className="text-(--slate-gray)">{fmtDay(toDate(r.date))} · </span><span className="font-semibold">{v.reason || r.title}</span></p>
+                    <div className="flex items-start gap-3">
+                      <p className="text-(--charcoal) flex-1 min-w-0"><span className="text-(--slate-gray)">{fmtDay(toDate(r.date))} · </span><span className="font-semibold">{v.reason || r.title}</span></p>
+                      {editLink(r, `the ${v.reason || r.title || "vet visit"} visit of ${fmtDay(toDate(r.date))}`)}
+                    </div>
                     {[v.clinicName, v.veterinarianName].filter(Boolean).length > 0 && <p className="text-(--slate-gray)" style={{ fontSize: "14px" }}>{[v.clinicName, v.veterinarianName].filter(Boolean).join(", ")}</p>}
                     {v.diagnosis && <Labeled label="Diagnosis" value={v.diagnosis} />}
                     {v.treatment && <Labeled label="Treatment" value={v.treatment} />}

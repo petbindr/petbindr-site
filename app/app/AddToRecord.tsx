@@ -11,7 +11,7 @@ import { useState } from "react";
 import { doc, setDoc, updateDoc } from "firebase/firestore";
 import { firebase } from "./firebase";
 import { NOT_SAVED, savedText, sendOrQueue } from "./saving";
-import { healthRecordDoc, dayFromInput, notesChangedSinceOpened } from "./records";
+import { healthRecordDoc, dayFromInput, notesChangedSinceOpened, parseWeight } from "./records";
 import { WEIGHT_UNITS, type WeightUnit } from "./health";
 import { deleteObject, ref } from "firebase/storage";
 import { PickFiles } from "./RecordFiles";
@@ -65,9 +65,9 @@ export default function AddToRecord({ petId, petName, uid, regularVet, lastUnit,
     if (next === "weight") setUnit(lastUnit);
   }
 
-  const weightValue = Number(weight.replace(",", "."));
-  const weightOk = weight.trim() !== "" && Number.isFinite(weightValue) && weightValue > 0
-    && weightValue < (unit === "g" ? 1_000_000 : 1000); // grams: the same 1,000 kg
+  // Above 0, under 1,000 lbs or kg (1,000,000 g), to 0.1 (records.ts parseWeight; editing uses it too)
+  const weightValue = parseWeight(weight, unit);
+  const weightOk = weightValue !== null;
   const dayValue = dayFromInput(day);
   const canSave = mode === "weight" ? weightOk && !!dayValue
     : mode === "visit" ? !!dayValue && clinic.trim() !== "" && reason.trim() !== ""
@@ -93,7 +93,7 @@ export default function AddToRecord({ petId, petName, uid, regularVet, lastUnit,
         setDone(savedText("Notes saved.", await sendOrQueue(updateDoc(doc(db, "pets", petId), { notes: petNotes.trim().slice(0, 5000) }))));
       } else if (mode === "weight") {
         const rec = healthRecordDoc(petId, uid, "Weight", dayValue!, {
-          title: "Weight", notes: note, weightData: { weight: Math.round(weightValue * 10) / 10, unit },
+          title: "Weight", notes: note, weightData: { weight: weightValue!, unit },
         });
         setDone(savedText("Weight saved.", await sendOrQueue(setDoc(doc(db, `pets/${petId}/healthRecords/${rec.id}`), rec.data))));
         setWeight("");

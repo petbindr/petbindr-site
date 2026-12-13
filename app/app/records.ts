@@ -132,15 +132,99 @@ export function vaccineDetailsFixed(stored: unknown): Record<string, unknown> | 
  * refused (review 2026-12-03 #1). Then the edits go into the whole map, cut
  * to the caps. Otherwise the changes as they are. */
 export function vaccineChangesOn(stored: unknown, changes: Record<string, unknown>): Record<string, unknown> {
-  const prefix = "vaccinationData.";
+  return detailChangesOn("vaccinationData", vaccineDetailsFixed(stored), changes);
+}
+
+/** Field-path edits of one detail map put into the whole map `fixed` (the
+ * stored map, put right for the rules) when there is one; otherwise as they are */
+function detailChangesOn(field: string, fixed: Record<string, unknown> | null, changes: Record<string, unknown>): Record<string, unknown> {
+  const prefix = `${field}.`;
   const paths = Object.keys(changes).filter((k) => k.startsWith(prefix));
   if (!paths.length) return changes;
-  const fixed = vaccineDetailsFixed(stored);
   if (!fixed) return changes;
-  const out = { ...changes };
+  const out: Record<string, unknown> = { ...changes };
   for (const p of paths) { fixed[p.slice(prefix.length)] = changes[p]; delete out[p]; }
-  out.vaccinationData = fixed;
+  out[field] = fixed;
   return out;
+}
+
+// ---- Weights and vet visits: edit and delete on petbindr.com/app (list 75 #10) ----
+// As the app's EditHealthRecordView: a weight's value, unit, date and note; a
+// visit's date, clinic, vet, reason, diagnosis, treatment, follow-up date and
+// note (its cost is kept as it is: the website never shows costs). Saved as
+// the fields changed only, like vaccines, so the app's edits meanwhile stay.
+
+/** A typed weight ("12.4", "4,5" as in the app) within the limits of a new one
+ * (AddToRecord): above 0, under 1,000 lbs or kg (1,000,000 g), to 0.1. null otherwise. */
+export function parseWeight(text: string, unit: string): number | null {
+  const t = text.trim();
+  if (!t) return null;
+  const v = Number(t.replace(",", "."));
+  if (!Number.isFinite(v) || v <= 0 || v >= (unit === "g" ? 1_000_000 : 1000)) return null;
+  return Math.round(v * 10) / 10;
+}
+
+export type WeightEdit = { weight: string; unit: string; day: string; notes: string };
+
+/** What a weight edit changes (null: something can't be saved) */
+export function weightChanges(opened: WeightEdit, edited: WeightEdit): Record<string, unknown> | null {
+  const value = parseWeight(edited.weight, edited.unit);
+  const day = dayFromInput(edited.day);
+  if (value === null || !day) return null;
+  const out: Record<string, unknown> = {};
+  // The whole map: it has only these two fields (the rules), so an older map is put right too
+  if (edited.weight.trim() !== opened.weight.trim() || edited.unit !== opened.unit) out.weightData = { weight: value, unit: edited.unit };
+  if (edited.day !== opened.day) out.date = Timestamp.fromDate(day);
+  if (edited.notes.trim() !== opened.notes.trim()) out.notes = edited.notes.trim().slice(0, 5000);
+  return out;
+}
+
+export type VisitEdit = {
+  day: string; clinic: string; reason: string; vet: string; diagnosis: string; treatment: string; followUp: string; notes: string;
+};
+
+/** What a visit edit changes (null: the clinic or reason is empty, or a date can't be read).
+ * The title follows the reason when it was the reason (or empty), as for vaccines. */
+export function visitChanges(opened: VisitEdit, edited: VisitEdit, openedTitle = ""): Record<string, unknown> | null {
+  const day = dayFromInput(edited.day);
+  const followUp = edited.followUp ? dayFromInput(edited.followUp) : null;
+  if (!day || !edited.clinic.trim() || !edited.reason.trim() || (edited.followUp && !followUp)) return null;
+  const a = vetVisitCapped({ clinicName: opened.clinic, reason: opened.reason, veterinarianName: opened.vet, diagnosis: opened.diagnosis, treatment: opened.treatment });
+  const b = vetVisitCapped({ clinicName: edited.clinic, reason: edited.reason, veterinarianName: edited.vet, diagnosis: edited.diagnosis, treatment: edited.treatment });
+  const out: Record<string, unknown> = {};
+  for (const k of ["clinicName", "reason", "veterinarianName", "diagnosis", "treatment"] as const) {
+    // A cleared optional one is removed (null), as the app leaves it out
+    if (a[k] !== b[k]) out[`vetVisitData.${k}`] = b[k] || null;
+  }
+  if (a.reason !== b.reason && (!openedTitle.trim() || openedTitle.trim() === opened.reason.trim())) out.title = b.reason.slice(0, 200);
+  if (edited.followUp !== opened.followUp) out["vetVisitData.followUpDate"] = followUp ? Timestamp.fromDate(followUp) : null;
+  if (edited.day !== opened.day) out.date = Timestamp.fromDate(day);
+  if (edited.notes.trim() !== opened.notes.trim()) out.notes = edited.notes.trim().slice(0, 5000);
+  return out;
+}
+
+const VISIT_KEYS = ["clinicName", "veterinarianName", "reason", "diagnosis", "treatment", "followUpDate", "cost"];
+const VISIT_CAPS: Record<string, number> = { clinicName: 200, veterinarianName: 200, reason: 5000, diagnosis: 5000, treatment: 5000 };
+
+/** Stored visit details the rules would refuse (a field they don't list, a text
+ * over its cap) put right; null when they already pass (vaccineDetailsFixed) */
+export function visitDetailsFixed(stored: unknown): Record<string, unknown> | null {
+  if (!stored || typeof stored !== "object" || Array.isArray(stored)) return null;
+  let changed = false;
+  const out: Record<string, unknown> = {};
+  for (const [k, v] of Object.entries(stored as Record<string, unknown>)) {
+    if (!VISIT_KEYS.includes(k)) { changed = true; continue; }
+    const cap = VISIT_CAPS[k];
+    if (cap && typeof v === "string" && v.length > cap) { out[k] = v.slice(0, cap); changed = true; }
+    else out[k] = v;
+  }
+  return changed ? out : null;
+}
+
+/** visitChanges on a record whose stored details (`stored`) the rules would
+ * refuse: then the edits go into the whole map, put right (vaccineChangesOn) */
+export function visitChangesOn(stored: unknown, changes: Record<string, unknown>): Record<string, unknown> {
+  return detailChangesOn("vetVisitData", visitDetailsFixed(stored), changes);
 }
 
 export const ALLERGY_CATEGORIES = ["Food", "Environmental", "Medication", "Insect/Flea", "Contact", "Other"] as const;
