@@ -1,0 +1,55 @@
+// Checks for app/app/saving.ts (saves on /app with no signal, list 75 #4).
+// Run: node scripts/saving-test.mts (about 5 s: one save waits out the limit)
+import { NOT_SENT_YET, QUEUE_AFTER_MS, clearRefused, onQueuedChange, queuedState, savedText, sendOrQueue } from "../app/app/saving.ts";
+
+let ok = 0, bad = 0;
+const check = (label: string, cond: boolean) => { cond ? ok++ : bad++; console.log(cond ? "ok   " : "WRONG", label); };
+const later = <T,>(ms: number, v: T) => new Promise<T>((r) => setTimeout(() => r(v), ms));
+const setOnline = (on: boolean) => Object.defineProperty(globalThis, "navigator", { value: { onLine: on }, configurable: true });
+let changes = 0;
+onQueuedChange(() => { changes++; });
+
+// Online, the server answers: sent
+setOnline(true);
+check("answered at once: sent", (await sendOrQueue(Promise.resolve())) === "sent");
+check("answered after 50 ms: sent", (await sendOrQueue(later(50, null))) === "sent");
+check("nothing counted as waiting", queuedState().queued === 0 && changes === 0);
+
+// A refusal while the form still waits: thrown to the form, as before
+let thrown = "";
+try { await sendOrQueue(Promise.reject(Object.assign(new Error("no"), { code: "permission-denied" }))); } catch (e) { thrown = (e as { code: string }).code; }
+check("a refusal in time reaches the form", thrown === "permission-denied");
+
+// Offline: no wait, kept on this device, counted until sent
+setOnline(false);
+let send!: () => void;
+const t0 = Date.now();
+const how = await sendOrQueue(new Promise<void>((r) => { send = r; }));
+check("offline: queued at once", how === "queued" && Date.now() - t0 < 500);
+check("one change waiting", queuedState().queued === 1 && changes === 1);
+send();
+await later(10, null);
+check("sent later: nothing waiting", queuedState().queued === 0 && !queuedState().refused);
+
+// Refused once sent: said in the notice until dismissed
+let refuse!: (e: unknown) => void;
+await sendOrQueue(new Promise<void>((_, j) => { refuse = j; }));
+refuse(Object.assign(new Error("no"), { code: "permission-denied" }));
+await later(10, null);
+check("refused after queuing: notice says so", queuedState().refused && queuedState().queued === 0);
+clearRefused();
+check("dismissed", !queuedState().refused);
+
+// Online but the server doesn't answer (weak signal): queued after the limit, not before
+setOnline(true);
+const slow = Date.now();
+check("weak signal: queued", (await sendOrQueue(new Promise(() => {}))) === "queued");
+const waited = Date.now() - slow;
+check(`... after about ${QUEUE_AFTER_MS / 1000} s (${waited} ms)`, waited >= QUEUE_AFTER_MS - 50 && waited < QUEUE_AFTER_MS + 1000);
+
+// Wording
+check("sent: the message as it was", savedText("Weight saved.", "sent") === "Weight saved.");
+check("queued: says it's not sent yet", savedText("Weight saved.", "queued") === `Weight saved. ${NOT_SENT_YET}`);
+
+console.log(`${ok} passed, ${bad} wrong`);
+process.exit(bad ? 1 : 0);

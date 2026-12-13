@@ -9,6 +9,7 @@ import { useEffect, useMemo, useState } from "react";
 import { collection, doc, onSnapshot, query, where, updateDoc, serverTimestamp } from "firebase/firestore";
 import { httpsCallable } from "firebase/functions";
 import { firebase } from "./firebase";
+import { sendOrQueue } from "./saving";
 import { dayAt, linkMessage } from "./links";
 import { dayKey } from "./care";
 
@@ -138,11 +139,13 @@ export default function SitterLinkMaker({ uid, pets }: { uid: string; pets: PetL
     if (!confirm(`Turn off ${row.sitterName}'s link? It stops working right away.`)) return;
     const { db } = firebase();
     try {
-      await Promise.all(row.shareIds.map((id) => updateDoc(doc(db, "petShares", id), {
+      const how = await sendOrQueue(Promise.all(row.shareIds.map((id) => updateDoc(doc(db, "petShares", id), {
         status: "revoked", revokedAt: serverTimestamp(), updatedAt: serverTimestamp(),
-      })));
+      }))));
+      // Kept on this device: the link keeps working until PetBindr has it
+      if (how === "queued") alert(`${row.sitterName}'s link isn't turned off yet: no connection. It turns off when you're back online; keep this page open until then. Until then the link still works.`);
     } catch {
-      alert("Couldn't turn it off. Try again.");
+      alert("Not turned off: couldn't reach PetBindr. The link still works. Check your connection and try again.");
     }
   }
 

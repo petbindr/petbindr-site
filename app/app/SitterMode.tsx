@@ -12,6 +12,7 @@ import { collection, doc, setDoc, updateDoc, serverTimestamp } from "firebase/fi
 import { httpsCallable } from "firebase/functions";
 import { ref, uploadBytes, deleteObject } from "firebase/storage";
 import { firebase } from "./firebase";
+import { NOT_SENT_YET, sendOrQueue } from "./saving";
 import { validZone } from "./today";
 import {
   datesText, telHref, canDial, may, isPending, reportDoc, reportPhotoPath, fitInside, MAX_REPORT_PHOTOS,
@@ -34,9 +35,9 @@ export function SitInvites({ sits, now }: { sits: Sit[]; now: Date }) {
     setError(null);
     try {
       // Only these three fields: the rules let the sitter accept or decline, nothing else
-      await updateDoc(doc(firebase().db, "petShares", sit.shareId), {
+      await sendOrQueue(updateDoc(doc(firebase().db, "petShares", sit.shareId), {
         status: accept ? "active" : "declined", respondedAt: serverTimestamp(), updatedAt: serverTimestamp(),
-      });
+      }));
     } catch {
       setError("Couldn't do that. Check your connection and try again.");
     } finally {
@@ -291,6 +292,7 @@ function VisitReportForm({ client: c, views, uid, sitterName, reportItems, onClo
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [sentAt, setSentAt] = useState<Date | null>(null);
+  const [notSent, setNotSent] = useState(false);
 
   useEffect(() => {
     const urls = photos.map((f) => URL.createObjectURL(f));
@@ -317,10 +319,11 @@ function VisitReportForm({ client: c, views, uid, sitterName, reportItems, onClo
         uploaded.push(`gs://${fileRef.bucket}/${fileRef.fullPath}`);
       }
       // The owners named on the first pet (the rules check them against the pet)
-      await setDoc(reportRef, reportDoc({
+      const how = await sendOrQueue(setDoc(reportRef, reportDoc({
         uid, sitterName, ownerId: firstView.ownerId, coOwnerIds: firstView.coOwnerIds,
         pets: picked, note, items, photoPaths: uploaded,
-      }, serverTimestamp()));
+      }, serverTimestamp())));
+      setNotSent(how === "queued");
       setSentAt(new Date());
     } catch {
       // Don't leave the photos behind (storage.rules let the uploader remove them)
@@ -334,7 +337,10 @@ function VisitReportForm({ client: c, views, uid, sitterName, reportItems, onClo
   if (sentAt) {
     return (
       <div className="mt-4 rounded-xl p-4 font-inter" style={{ background: "var(--warm-cream)" }} role="status">
-        <p className="font-semibold" style={{ color: "var(--success-green)" }}>✓ Report sent to {c.name} at {fmtTime(sentAt)}</p>
+        {notSent ? <>
+          <p className="font-semibold text-(--charcoal)">Report for {c.name} saved on this device at {fmtTime(sentAt)}</p>
+          <p style={{ fontSize: "14px", color: "var(--amber-text, #9C5F0E)" }}>{NOT_SENT_YET}</p>
+        </> : <p className="font-semibold" style={{ color: "var(--success-green)" }}>✓ Report sent to {c.name} at {fmtTime(sentAt)}</p>}
         <button className="underline text-(--slate-gray) mt-1" style={{ fontSize: "14px" }} onClick={onClose}>Close</button>
       </div>
     );

@@ -59,6 +59,9 @@ export default function PetPage({ petId, onBack, sitter }: { petId: string; onBa
   const [feeding, setFeeding] = useState<Feeding>(null);
   const [photo, setPhoto] = useState<string | null>(null);
   const [records, setRecords] = useState<HealthRecord[]>([]);
+  // Lists whose read failed (owners and co-owners): said on the page, not shown as empty
+  // (list 75 #4). A sitter's share can hide lists on purpose, so not for sitters.
+  const [failed, setFailed] = useState<string[]>([]);
   const [summary, setSummary] = useState(false);
   // The pet's photo from the website (Fresh list 22 #9). It's always
   // profile.jpg, so photoURL doesn't change: `photoVersion` loads it again.
@@ -72,15 +75,17 @@ export default function PetPage({ petId, onBack, sitter }: { petId: string; onBa
     // Start empty, and empty again when a read is refused: going from one pet to
     // another kept the first pet's lists where the second's were refused (a
     // sitter whose share hides medications saw the previous pet's medications)
-    setPet(undefined); setAllergies([]); setMeds([]); setFeeding(null); setRecords([]);
+    setPet(undefined); setAllergies([]); setMeds([]); setFeeding(null); setRecords([]); setFailed([]);
+    const fail = (what: string) => { if (!sitter) setFailed((f) => f.includes(what) ? f : [...f, what]); };
     const stops = [
       onSnapshot(sitter ? doc(db, "sitterPetViews", sitter.uid, "sharedPets", petId) : doc(db, base), (s) => setPet(s.exists() ? (s.data() as PetData) : null), () => setPet(null)),
-      onSnapshot(collection(db, `${base}/allergies`), (s) => setAllergies(s.docs.map((d) => ({ ...(d.data() as Allergy), id: d.id }))), () => setAllergies([])),
-      onSnapshot(collection(db, `${base}/medicationSchedules`), (s) => setMeds(s.docs.map((d) => ({ ...(d.data() as MedicationSchedule), id: d.id }))), () => setMeds([])),
-      onSnapshot(doc(db, `${base}/feedingSchedule/schedule`), (s) => setFeeding(s.exists() ? (s.data() as Feeding) : null), () => setFeeding(null)),
-      onSnapshot(collection(db, `${base}/healthRecords`), (s) => setRecords(s.docs.map((d) => ({ ...(d.data() as HealthRecord), id: d.id }))), () => setRecords([])),
+      onSnapshot(collection(db, `${base}/allergies`), (s) => setAllergies(s.docs.map((d) => ({ ...(d.data() as Allergy), id: d.id }))), () => { setAllergies([]); fail("allergies"); }),
+      onSnapshot(collection(db, `${base}/medicationSchedules`), (s) => setMeds(s.docs.map((d) => ({ ...(d.data() as MedicationSchedule), id: d.id }))), () => { setMeds([]); fail("medications"); }),
+      onSnapshot(doc(db, `${base}/feedingSchedule/schedule`), (s) => setFeeding(s.exists() ? (s.data() as Feeding) : null), () => { setFeeding(null); fail("feeding times"); }),
+      onSnapshot(collection(db, `${base}/healthRecords`), (s) => setRecords(s.docs.map((d) => ({ ...(d.data() as HealthRecord), id: d.id }))), () => { setRecords([]); fail("health records"); }),
     ];
     return () => stops.forEach((s) => s());
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [db, petId, sitter?.uid]);
 
   // Photos load through Storage, so storage.rules decide (the files have no
@@ -194,6 +199,11 @@ export default function PetPage({ petId, onBack, sitter }: { petId: string; onBa
             </>
           )}
         </div>
+      )}
+      {failed.length > 0 && (
+        <p className="font-inter" role="alert" style={{ fontSize: "15px", color: "var(--error-red)" }}>
+          Couldn&apos;t load {name}&apos;s {failed.join(", ")}, so {failed.length === 1 ? "it isn't" : "they aren't"} shown below. Reload the page to try again.
+        </p>
       )}
       {owner && photoError && <p className="font-inter" role="alert" style={{ fontSize: "14px", color: "var(--error-red)" }}>{photoError}</p>}
 

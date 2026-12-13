@@ -23,11 +23,13 @@ import { fmtDayTime, wallInputs, fromWallInputs, nextOccurrence } from "./today"
 import { Files, PickFiles } from "./RecordFiles";
 import { attachToRecord, deleteRecordWithFiles, newId, ownedRecordPaths, uploadRecordFiles, uploadErrorMessage, UploadRefused, type PendingFile } from "./uploads";
 import { deleteObject, ref as fileRef } from "firebase/storage";
+import { NOT_DELETED, NOT_SAVED, savedText, sendOrQueue } from "./saving";
 
 const input = "w-full rounded-lg px-3 py-2 font-inter text-(--charcoal)";
 const inputStyle = { border: "1px solid var(--field-border)", background: "var(--input-bg, white)", fontSize: "16px" };
 const labelCls = "block font-inter text-(--slate-gray) mb-1";
-const SAVE_ERROR = "Couldn't save that. Check your connection and try again.";
+const SAVE_ERROR = NOT_SAVED;
+const DELETE_ERROR = NOT_DELETED;
 
 function dayInput(d: Date | null): string {
   if (!d) return "";
@@ -122,16 +124,18 @@ export function VaccinesEditor({ petId, uid, records }: { petId: string; uid: st
         // nothing points to them, so they're removed again
         const files = pending.length && auth.currentUser
           ? await uploadRecordFiles(storage, db, auth.currentUser, petId, rec.id, pending) : [];
+        let how: "sent" | "queued";
         try {
-          await setDoc(doc(db, `pets/${petId}/healthRecords/${rec.id}`), { ...rec.data, attachments: files });
+          how = await sendOrQueue(setDoc(doc(db, `pets/${petId}/healthRecords/${rec.id}`), { ...rec.data, attachments: files }));
         } catch (e) {
           for (const a of files) await deleteObject(fileRef(storage, a.storagePath)).catch(() => {});
           throw e;
         }
-        setDone(`${edited.vaccineName.trim()} saved.`);
+        setDone(savedText(`${edited.vaccineName.trim()} saved.`, how));
       } else {
         const changes = vaccineChanges(opened!, edited, editing.title || "");
         const ref = doc(db, `pets/${petId}/healthRecords/${editing.id}`);
+        let how: "sent" | "queued" = "sent";
         if (Object.keys(changes).some((k) => k.startsWith("vaccinationData."))) {
           // Read the stored details first: an older over-cap map is saved
           // whole, cut, with the edit (review 2026-12-03 #1)
@@ -140,7 +144,7 @@ export function VaccinesEditor({ petId, uid, records }: { petId: string; uid: st
             if (!snap.exists()) throw new Error("gone");
             tx.update(ref, vaccineChangesOn(snap.data().vaccinationData, changes));
           });
-        } else if (Object.keys(changes).length) await updateDoc(ref, changes);
+        } else if (Object.keys(changes).length) how = await sendOrQueue(updateDoc(ref, changes));
         if (pending.length && auth.currentUser) {
           try {
             await attachToRecord(storage, db, auth.currentUser, petId, editing.id, pending);
@@ -149,7 +153,7 @@ export function VaccinesEditor({ petId, uid, records }: { petId: string; uid: st
             throw new UploadRefused(`The changes are saved, but the files weren't attached. ${uploadErrorMessage(e)}`);
           }
         }
-        setDone("Vaccine saved.");
+        setDone(savedText("Vaccine saved.", how));
       }
       setEditing(null); setPending([]);
     } catch (e) { setError(e instanceof UploadRefused ? e.message : SAVE_ERROR); } finally { setSaving(false); }
@@ -165,11 +169,12 @@ export function VaccinesEditor({ petId, uid, records }: { petId: string; uid: st
     setSaving(true); setError(null);
     try {
       const { db, storage } = firebase();
+      let how: "sent" | "queued" = "sent";
       if (files.length) await deleteRecordWithFiles(storage, db, petId, editing.id, files);
-      else await deleteDoc(doc(db, `pets/${petId}/healthRecords/${editing.id}`));
-      setDone("Vaccine deleted."); setEditing(null);
+      else how = await sendOrQueue(deleteDoc(doc(db, `pets/${petId}/healthRecords/${editing.id}`)));
+      setDone(savedText("Vaccine deleted.", how)); setEditing(null);
     } catch (e) {
-      setError(e instanceof UploadRefused ? e.message : "Couldn't delete that. Check your connection and try again.");
+      setError(e instanceof UploadRefused ? e.message : DELETE_ERROR);
     } finally { setSaving(false); }
   }
 
@@ -269,14 +274,15 @@ export function AllergiesEditor({ petId, allergies }: { petId: string; allergies
     setSaving(true); setError(null);
     try {
       const { db } = firebase();
+      let how: "sent" | "queued" = "sent";
       if (editing === "new") {
         const a = allergyDoc(petId, form);
-        await setDoc(doc(db, `pets/${petId}/allergies/${a.id}`), a.data);
+        how = await sendOrQueue(setDoc(doc(db, `pets/${petId}/allergies/${a.id}`), a.data));
       } else {
         const changes = allergyChanges(opened!, form);
-        if (Object.keys(changes).length) await updateDoc(doc(db, `pets/${petId}/allergies/${editing.id}`), changes);
+        if (Object.keys(changes).length) how = await sendOrQueue(updateDoc(doc(db, `pets/${petId}/allergies/${editing.id}`), changes));
       }
-      setDone(`${form.allergenName.trim()} saved.`); setEditing(null);
+      setDone(savedText(`${form.allergenName.trim()} saved.`, how)); setEditing(null);
     } catch { setError(SAVE_ERROR); } finally { setSaving(false); }
   }
   async function remove() {
@@ -284,9 +290,9 @@ export function AllergiesEditor({ petId, allergies }: { petId: string; allergies
     if (!window.confirm(`Delete the ${form.allergenName.trim() || "allergy"} allergy? This can't be undone.`)) return;
     setSaving(true); setError(null);
     try {
-      await deleteDoc(doc(firebase().db, `pets/${petId}/allergies/${editing.id}`));
-      setDone("Allergy deleted."); setEditing(null);
-    } catch { setError("Couldn't delete that. Check your connection and try again."); } finally { setSaving(false); }
+      const how = await sendOrQueue(deleteDoc(doc(firebase().db, `pets/${petId}/allergies/${editing.id}`)));
+      setDone(savedText("Allergy deleted.", how)); setEditing(null);
+    } catch { setError(DELETE_ERROR); } finally { setSaving(false); }
   }
 
   return (
@@ -447,14 +453,15 @@ export function RemindersEditor({ petId, uid, petName, petOwnerId, timeZone }: {
       private: editingMine ? isPrivate : opened?.private === true };
     try {
       const { db } = firebase();
+      let how: "sent" | "queued" = "sent";
       if (editing === "new") {
         const r = reminderDoc(uid, petId, edited);
-        await setDoc(doc(db, `customReminders/${r.id}`), r.data);
+        how = await sendOrQueue(setDoc(doc(db, `customReminders/${r.id}`), r.data));
       } else {
         const changes = reminderChanges(opened!, edited);
-        if (Object.keys(changes).length) await updateDoc(doc(db, `customReminders/${editing.id}`), changes);
+        if (Object.keys(changes).length) how = await sendOrQueue(updateDoc(doc(db, `customReminders/${editing.id}`), changes));
       }
-      setDone(`${title.trim()} saved.`); setEditing(null);
+      setDone(savedText(`${title.trim()} saved.`, how)); setEditing(null);
     } catch { setError(SAVE_ERROR); } finally { setSaving(false); }
   }
 
@@ -500,9 +507,9 @@ export function RemindersEditor({ petId, uid, petName, petOwnerId, timeZone }: {
     if (!window.confirm(`Delete the reminder "${title.trim()}"?`)) return;
     setSaving(true); setError(null);
     try {
-      await deleteDoc(doc(firebase().db, `customReminders/${editing.id}`));
-      setDone("Reminder deleted."); setEditing(null);
-    } catch { setError("Couldn't delete that. Check your connection and try again."); } finally { setSaving(false); }
+      const how = await sendOrQueue(deleteDoc(doc(firebase().db, `customReminders/${editing.id}`)));
+      setDone(savedText("Reminder deleted.", how)); setEditing(null);
+    } catch { setError(DELETE_ERROR); } finally { setSaving(false); }
   }
 
   const now = new Date();

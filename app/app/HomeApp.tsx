@@ -8,7 +8,7 @@
 // are saved the way the app saves them (same IDs and fields), so the app, the
 // alerts and the widget see them like any other.
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { track } from "@vercel/analytics";
 import {
   onAuthStateChanged, signInWithEmailAndPassword, createUserWithEmailAndPassword,
@@ -20,6 +20,7 @@ import {
 } from "firebase/firestore";
 import { httpsCallable } from "firebase/functions";
 import { firebase, webAppConfigured } from "./firebase";
+import { NOT_SAVED, NOT_SENT_YET, clearRefused, onQueuedChange, queuedState, sendOrQueue } from "./saving";
 import { undoOwnDose, undoOwnMeal, setOwnMealAmount, DOSE_KEPT, MEAL_KEPT } from "./undo";
 import { signupSource } from "@/lib/signupSource";
 import { feedingChanges, newId, timeAt } from "./care";
@@ -39,6 +40,9 @@ import {
 // homeTimeZone: the household's zone, kept on the pet by the server (Fresh list 16)
 type Pet = { id: string; name: string; species?: string; breed?: string; isDeceased?: boolean; ownerId?: string; homeTimeZone?: string };
 
+/** A part of a pet's day whose read can fail */
+type ReadPart = "feeding times" | "meals" | "medications" | "doses";
+
 const AMOUNT_TEXT: Record<FeedingAmount, string> = { all: "Ate it all", some: "Ate some", none: "Didn't eat" };
 
 export default function HomeApp() {
@@ -53,7 +57,39 @@ export default function HomeApp() {
     return <Card title="Coming soon"><p className="font-inter">PetBindr in your browser is almost ready.</p></Card>;
   }
   if (user === undefined) return <p className="font-inter text-center text-(--slate-gray)">Loading…</p>;
-  return user ? <SignedIn user={user} /> : <SignedOut />;
+  return user ? <><SignedIn user={user} /><QueuedNotice /></> : <SignedOut />;
+}
+
+// Changes kept on this device with no signal (saving.ts): one notice at the
+// bottom of every signed-in page until they're sent, so nobody enters them again
+let lastQueued = queuedState();
+const queuedSnapshot = () => {
+  const now = queuedState();
+  if (now.queued !== lastQueued.queued || now.refused !== lastQueued.refused) lastQueued = now;
+  return lastQueued;
+};
+const noQueued = { queued: 0, refused: false };
+
+function QueuedNotice() {
+  const { queued, refused } = useSyncExternalStore(onQueuedChange, queuedSnapshot, () => noQueued);
+  if (!queued && !refused) return null;
+  return (
+    <div className="fixed inset-x-0 bottom-0 z-50 px-4 pb-4 print:hidden" role="status">
+      <div className="max-w-xl mx-auto rounded-xl p-3 font-inter shadow-lg" style={{ background: "var(--pure-white)", border: "1px solid var(--amber-text, #9C5F0E)", fontSize: "15px" }}>
+        {queued > 0 && (
+          <p className="text-(--charcoal)">
+            <strong>{queued === 1 ? "A change is" : `${queued} changes are`} saved on this device.</strong> {NOT_SENT_YET} No need to enter {queued === 1 ? "it" : "them"} again.
+          </p>
+        )}
+        {refused && (
+          <p className={queued ? "mt-2" : ""} style={{ color: "var(--error-red)" }}>
+            A change made with no connection wasn&apos;t saved when it was sent: your access may have changed, or someone changed or removed it since. Check it and make the change again if it&apos;s still needed.{" "}
+            <button className="underline" onClick={clearRefused}>OK</button>
+          </p>
+        )}
+      </div>
+    </div>
+  );
 }
 
 // MARK: - Signed out
@@ -187,6 +223,10 @@ function SignedIn({ user }: { user: User }) {
   const [coPets, setCoPets] = useState<Pet[]>([]);
   const [loaded, setLoaded] = useState({ own: false, co: false });
   const [days, setDays] = useState<Record<string, Partial<PetDay>>>({});
+  // Reads that failed, per pet (list 75 #4): said on Today instead of showing
+  // an empty list (a failed log read showed meals and doses as not done)
+  const [readFailed, setReadFailed] = useState<Record<string, ReadPart[]>>({});
+  const [petsFailed, setPetsFailed] = useState(false);
   const [names, setNames] = useState<Record<string, string>>({});
   const [myName, setMyName] = useState(user.displayName || "");
   const [now, setNow] = useState(() => new Date());
@@ -248,14 +288,17 @@ function SignedIn({ user }: { user: User }) {
       const n = d.exists() ? (d.data().displayName as string) : "";
       if (n) setMyName(n);
     }, () => {});
-    const own = onSnapshot(query(collection(db, "pets"), where("ownerId", "==", user.uid)), (s) => {
+    // Not loaded while only this device's empty copy has answered: with no signal on
+    // a first visit that read as "no pets" and offered "Add your pet" (list 75 #4)
+    const known = (s: { metadata: { fromCache: boolean }; empty: boolean }) => !(s.metadata.fromCache && s.empty);
+    const own = onSnapshot(query(collection(db, "pets"), where("ownerId", "==", user.uid)), { includeMetadataChanges: true }, (s) => {
       setOwnPets(s.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<Pet, "id">) })));
-      setLoaded((l) => ({ ...l, own: true }));
-    }, () => setLoaded((l) => ({ ...l, own: true })));
-    const co = onSnapshot(query(collection(db, "pets"), where("coOwnerIds", "array-contains", user.uid)), (s) => {
+      if (known(s)) setLoaded((l) => ({ ...l, own: true }));
+    }, () => { setPetsFailed(true); setLoaded((l) => ({ ...l, own: true })); });
+    const co = onSnapshot(query(collection(db, "pets"), where("coOwnerIds", "array-contains", user.uid)), { includeMetadataChanges: true }, (s) => {
       setCoPets(s.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<Pet, "id">) })));
-      setLoaded((l) => ({ ...l, co: true }));
-    }, () => setLoaded((l) => ({ ...l, co: true })));
+      if (known(s)) setLoaded((l) => ({ ...l, co: true }));
+    }, () => { setPetsFailed(true); setLoaded((l) => ({ ...l, co: true })); });
     // Shares made out to me (any status: invites to accept, sits now and coming up)
     // An invite just accepted here counts once the server has it: listening to the
     // pet's schedule before then was refused, and the listener stopped for good
@@ -343,22 +386,24 @@ function SignedIn({ user }: { user: User }) {
     // Keep what's shown for pets still here (no blank Today at midnight); drop the rest
     const ids = new Set(taskPets.map((p) => p.id));
     setDays((d) => Object.fromEntries(Object.entries(d).filter(([id]) => ids.has(id))));
+    setReadFailed({});
     for (const pet of taskPets) {
       const set = (patch: Partial<PetDay>) =>
         setDays((d) => ({ ...d, [pet.id]: { ...d[pet.id], petId: pet.id, petName: pet.name, ...patch } }));
+      const fail = (part: ReadPart) => setReadFailed((f) => ({ ...f, [pet.id]: [...(f[pet.id] || []).filter((x) => x !== part), part] }));
       const base = `pets/${pet.id}`;
       if (!pet.feeding) set({ feeding: null, feedingLogs: [] });
       if (!pet.meds) set({ medications: [], medicationLogs: [] });
       if (pet.feeding) stops.push(onSnapshot(doc(db, `${base}/feedingSchedule/schedule`),
-        (s) => set({ feeding: s.exists() ? (s.data() as FeedingSchedule) : null }), () => set({ feeding: null })));
+        (s) => set({ feeding: s.exists() ? (s.data() as FeedingSchedule) : null }), () => { set({ feeding: null }); fail("feeding times"); }));
       // With metadata changes: a check-off saved here with no signal shows "Not sent yet"
       // (it looked done; closing the tab then lost it and the owner gave the dose again)
       if (pet.feeding) stops.push(onSnapshot(query(collection(db, `${base}/feedingLogs`), where("date", ">=", since)), { includeMetadataChanges: true },
-        (s) => set({ feedingLogs: s.docs.map((d) => ({ ...(d.data() as FeedingLog), id: d.id, pending: d.metadata.hasPendingWrites })) }), () => set({ feedingLogs: [] })));
+        (s) => set({ feedingLogs: s.docs.map((d) => ({ ...(d.data() as FeedingLog), id: d.id, pending: d.metadata.hasPendingWrites })) }), () => { set({ feedingLogs: [] }); fail("meals"); }));
       if (pet.meds) stops.push(onSnapshot(collection(db, `${base}/medicationSchedules`),
-        (s) => set({ medications: s.docs.map((d) => ({ ...(d.data() as MedicationSchedule), id: d.id })) }), () => set({ medications: [] })));
+        (s) => set({ medications: s.docs.map((d) => ({ ...(d.data() as MedicationSchedule), id: d.id })) }), () => { set({ medications: [] }); fail("medications"); }));
       if (pet.meds) stops.push(onSnapshot(query(collection(db, `${base}/medicationLogs`), where("actualTime", ">=", since)), { includeMetadataChanges: true },
-        (s) => set({ medicationLogs: s.docs.map((d) => ({ ...(d.data() as MedicationLog), id: d.id, pending: d.metadata.hasPendingWrites })) }), () => set({ medicationLogs: [] })));
+        (s) => set({ medicationLogs: s.docs.map((d) => ({ ...(d.data() as MedicationLog), id: d.id, pending: d.metadata.hasPendingWrites })) }), () => { set({ medicationLogs: [] }); fail("doses"); }));
     }
     return () => stops.forEach((s) => s());
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -408,6 +453,11 @@ function SignedIn({ user }: { user: User }) {
   // Per pet: pets can have different home zones (review 2026-12-01 #15)
   const away = awayLabels(taskPets, now);
   const ready = loaded.own && loaded.co && sitsLoaded;
+  const failedLines = taskPets.filter((p) => readFailed[p.id]?.length).map((p) => {
+    const parts = readFailed[p.id];
+    const unsure = parts.includes("meals") || parts.includes("doses");
+    return `Couldn't load ${p.name}'s ${parts.join(", ")}. ${unsure ? "Rows below may look not done when they were: check before doing one again. " : ""}Reload the page to try again.`;
+  });
   const sitting = clients.length > 0;
   const first = (myName || "").split(" ")[0];
 
@@ -438,7 +488,11 @@ function SignedIn({ user }: { user: User }) {
       <SitInvites sits={sits.filter((s) => !ownIds.has(s.petId))} now={now} />
 
       {!ready ? (
-        <p className="font-inter text-(--slate-gray)">Loading your pets…</p>
+        <SlowLoading />
+      ) : petsFailed && pets.length === 0 && !sitting ? (
+        <Card title="Couldn't load your pets">
+          <p className="font-inter text-(--charcoal)" role="alert">Reload the page to try again.</p>
+        </Card>
       ) : pets.length === 0 && !sitting ? (
         <>
         <Card title="Caring for someone else's pet?">
@@ -468,13 +522,16 @@ function SignedIn({ user }: { user: User }) {
                 Times are each pet&apos;s home time.
               </p>
             )}
+            {failedLines.map((line) => (
+              <p key={line} className="font-inter mb-2" style={{ fontSize: "14px", color: "var(--error-red)" }} role="alert">{line}</p>
+            ))}
             {tasks.length === 0 ? (
               <p className="font-inter text-(--charcoal)">No feedings or doses today.</p>
             ) : (
               <ul className="divide-y divide-(--mist-gray)">
                 {tasks.map((t) => (
                   <TaskRow key={t.key} task={t} showPet={taskPets.length > 1} zoneLabel={away.perPet[t.petId]} uid={user.uid} myName={myName || user.email || "Someone"}
-                    ownsPet={ownIds.has(t.petId)} />
+                    ownsPet={ownIds.has(t.petId)} unknown={!!readFailed[t.petId]?.includes(t.kind === "feeding" ? "meals" : "doses")} />
                 ))}
               </ul>
             )}
@@ -519,6 +576,18 @@ function SignedIn({ user }: { user: User }) {
   );
 }
 
+/** "Loading your pets…", and after a while what to expect with no signal */
+function SlowLoading() {
+  const [slow, setSlow] = useState(false);
+  useEffect(() => { const t = setTimeout(() => setSlow(true), 8000); return () => clearTimeout(t); }, []);
+  return (
+    <div className="font-inter text-(--slate-gray)" role="status">
+      <p>Loading your pets…</p>
+      {slow && <p style={{ fontSize: "15px" }}>Still loading. If you have no signal, your pets show here when you&apos;re back online.</p>}
+    </div>
+  );
+}
+
 // MARK: - Add a first pet
 
 // The iPhone app's species (Species raw values in Pet.swift); anything else won't load there
@@ -556,24 +625,25 @@ function AddFirstPet({ uid, more = false, onDone }: { uid: string; more?: boolea
     try {
       const { db } = firebase();
       const id = newId();
-      await setDoc(doc(db, "pets", id), {
+      await sendOrQueue(setDoc(doc(db, "pets", id), {
         id, ownerId: uid, coOwnerIds: [], name: petName.slice(0, 100), species, breed: "",
         ...(born ? { birthday: Timestamp.fromDate(born) } : {}),
         allergies: [], medications: [], foodInstructions: "", quirks: "", notes: "",
         additionalVets: [], additionalGroomers: [], isDeceased: false, licenses: [],
-      });
+      }));
       if (meal) {
         const out = feedingChanges(null, {
           feedingInfo: { foodName: "", defaultPortion: portion.trim() },
           scheduleItems: [{ id: newId(), time: meal, portion: portion.trim() }],
         }, null, deleteField);
-        if (out.create) await setDoc(doc(db, `pets/${id}/feedingSchedule/schedule`), out.create);
+        if (out.create) await sendOrQueue(setDoc(doc(db, `pets/${id}/feedingSchedule/schedule`), out.create));
       }
-      // The pet shows under "Your pet" by itself (the listener on pets)
+      // The pet shows under "Your pet" by itself (the listener on pets); with no
+      // signal it's kept on this device and the notice at the bottom says so
       setName(""); setBirthday(""); setMealTime(""); setPortion(""); setBusy(false); onDone?.();
     } catch (err) {
       const code = (err as { code?: string }).code || "";
-      setError(code.includes("permission-denied") ? "Couldn't save your pet. Sign out and back in, then try again." : "Couldn't save that. Check your connection and try again.");
+      setError(code.includes("permission-denied") ? "Couldn't save your pet. Sign out and back in, then try again." : NOT_SAVED);
       setBusy(false);
     }
   }
@@ -641,7 +711,7 @@ function AddAnotherPet({ uid }: { uid: string }) {
 
 // MARK: - A row on Today
 
-function TaskRow({ task, showPet, zoneLabel, uid, myName, ownsPet }: { task: TodayTask; showPet: boolean; zoneLabel?: string; uid: string; myName: string; ownsPet: boolean }) {
+function TaskRow({ task, showPet, zoneLabel, uid, myName, ownsPet, unknown }: { task: TodayTask; showPet: boolean; zoneLabel?: string; uid: string; myName: string; ownsPet: boolean; unknown?: boolean }) {
   const { db } = firebase();
   const [busy, setBusy] = useState(false);
   const [choosing, setChoosing] = useState(false);
@@ -660,7 +730,9 @@ function TaskRow({ task, showPet, zoneLabel, uid, myName, ownsPet }: { task: Tod
     setBusy(true);
     setError(null);
     try {
-      await work();
+      // With no signal the check-off is kept on this device: the row says "Not sent yet"
+      // (and the notice at the bottom), and the buttons come back after a moment
+      await sendOrQueue(work());
       setChoosing(false);
     } catch (err) {
       const code = (err as { code?: string }).code || "";
@@ -671,7 +743,7 @@ function TaskRow({ task, showPet, zoneLabel, uid, myName, ownsPet }: { task: Tod
         ? `Someone else already logged this ${code === MEAL_KEPT ? "meal" : "dose"} before your check-off was sent, so theirs stays.`
         : code.includes("permission-denied")
         ? (isFeeding && !task.done ? "Someone else just checked this off. It'll update in a moment." : "You can't change this anymore. The owner may have changed who can see this pet.")
-        : "Couldn't save that. Check your connection and try again.");
+        : NOT_SAVED);
     } finally {
       setBusy(false);
     }
@@ -743,6 +815,11 @@ function TaskRow({ task, showPet, zoneLabel, uid, myName, ownsPet }: { task: Tod
             {isFeeding ? "🍽️ " : "💊 "}{showPet ? `${task.petName} · ` : ""}{task.title}
           </p>
           {task.detail && <p className="font-inter text-(--slate-gray)" style={{ fontSize: "14px" }}>{task.detail}</p>}
+          {!done && unknown && (
+            <p className="font-inter" style={{ fontSize: "14px", color: "var(--amber-text, #9C5F0E)" }}>
+              Couldn&apos;t load whether this was done. Check before doing it again.
+            </p>
+          )}
           {!done && task.fedBeforeMove && (
             <p className="font-inter" style={{ fontSize: "14px", color: "var(--amber-text, #9C5F0E)" }}>{task.fedBeforeMove}</p>
           )}
@@ -859,7 +936,7 @@ function Alerts({ uid, email, verified }: { uid: string; email: string; verified
     setSaving(true);
     setError(false);
     try {
-      await setDoc(doc(firebase().db, "users", uid), change, { merge: true });
+      await sendOrQueue(setDoc(doc(firebase().db, "users", uid), change, { merge: true }));
       setSettings((s) => s && { ...s, ...change });
     } catch {
       setError(true);
@@ -904,7 +981,7 @@ function Alerts({ uid, email, verified }: { uid: string; email: string; verified
         </label>
         <p className="text-(--slate-gray)" style={smallStyle}>Missed doses and feedings are the same settings as in the iPhone app.</p>
       </div>
-      {error && <p className="font-inter mt-2" style={{ fontSize: "14px", color: "var(--error-red)" }} role="alert">Couldn&apos;t save that. Try again.</p>}
+      {error && <p className="font-inter mt-2" style={{ fontSize: "14px", color: "var(--error-red)" }} role="alert">{NOT_SAVED}</p>}
     </Card>
   );
 }
@@ -918,6 +995,7 @@ type CoOwnerInvite = {
 
 function CoOwnerInviteOffers({ user }: { user: User }) {
   const [invites, setInvites] = useState<CoOwnerInvite[]>([]);
+  const [checkFailed, setCheckFailed] = useState(false);
   const [working, setWorking] = useState<string | null>(null);
   const [confirmDecline, setConfirmDecline] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -929,7 +1007,7 @@ function CoOwnerInviteOffers({ user }: { user: User }) {
         await user.getIdToken(true); // the confirmed-email flag must be in the token
         const r = await httpsCallable<unknown, { invites: CoOwnerInvite[] }>(firebase().functions, "myCoOwnerInvites")();
         if (!cancelled) setInvites(r.data.invites || []);
-      } catch { /* invites show on the next visit */ }
+      } catch { if (!cancelled) setCheckFailed(true); }
     })();
     return () => { cancelled = true; };
   }, [user]);
@@ -949,7 +1027,7 @@ function CoOwnerInviteOffers({ user }: { user: User }) {
     }
   }
 
-  if (invites.length === 0) return null;
+  if (invites.length === 0) return checkFailed ? <CheckFailed what="invites to co-own a pet" /> : null;
   return (
     <>
       {invites.map((i) => {
@@ -988,8 +1066,18 @@ type TransferOffer = {
   fromName: string; note: string | null; keepAsCoOwner: boolean;
 };
 
+/** An invite or hand-over check that failed (it used to be silent, web review 6.4) */
+function CheckFailed({ what }: { what: string }) {
+  return (
+    <p className="font-inter text-(--slate-gray)" style={{ fontSize: "14px" }} role="status">
+      Couldn&apos;t check for {what}. Reload the page to check again.
+    </p>
+  );
+}
+
 function TransferOffers({ user }: { user: User }) {
   const [offers, setOffers] = useState<TransferOffer[]>([]);
+  const [checkFailed, setCheckFailed] = useState(false);
   const [working, setWorking] = useState<string | null>(null);
   const [confirmDecline, setConfirmDecline] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -1001,7 +1089,7 @@ function TransferOffers({ user }: { user: User }) {
         await user.getIdToken(true); // the confirmed-email flag must be in the token
         const r = await httpsCallable<unknown, { transfers: TransferOffer[] }>(firebase().functions, "myPetTransfers")();
         if (!cancelled) setOffers(r.data.transfers || []);
-      } catch { /* offers show on the next visit */ }
+      } catch { if (!cancelled) setCheckFailed(true); }
     })();
     return () => { cancelled = true; };
   }, [user]);
@@ -1021,7 +1109,7 @@ function TransferOffers({ user }: { user: User }) {
     }
   }
 
-  if (offers.length === 0) return null;
+  if (offers.length === 0) return checkFailed ? <CheckFailed what="pets handed over to you" /> : null;
   return (
     <>
       {offers.map((o) => {

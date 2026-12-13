@@ -7,6 +7,7 @@
 import { useState } from "react";
 import { deleteField, doc, getDoc, setDoc, updateDoc } from "firebase/firestore";
 import { firebase } from "./firebase";
+import { NOT_SAVED, savedText, sendOrQueue } from "./saving";
 import { feedingLogId, mealServedOn, repeatSummary, toDate, type MealRepeat } from "./today";
 import {
   ChangedElsewhere, FREQUENCIES, dayKey, frequencyOf, feedingChanges, instantIn, listZone, mealMoves, mealsOnClock, medicationChanges, newId, stampKeyWrites, newMedication, timesTaken, timeAt, timeInput, timesPerDay, frequencyForTimes,
@@ -22,7 +23,7 @@ const DAY_NAMES = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Frid
 function errorText(e: unknown): string {
   return e instanceof ChangedElsewhere
     ? `${e.message} Close this and open it again to see their change, then make yours.`
-    : "Couldn't save that. Check your connection and try again.";
+    : NOT_SAVED;
 }
 
 // MARK: - Feeding
@@ -105,14 +106,15 @@ export function FeedingEditor({ petId, schedule, onDone, tz }: { petId: string; 
       }
       const out = feedingChanges(openedOn, { feedingInfo: info, scheduleItems: meals, mealDays }, currentOn, deleteField, saveAt, zone,
         (r) => mealServedOn(r, saveAt, tz), fed);
-      if (out.create) await setDoc(ref, { ...out.create, timesZoneRead: zone });
+      let how: "sent" | "queued" = "sent";
+      if (out.create) how = await sendOrQueue(setDoc(ref, { ...out.create, timesZoneRead: zone }));
       else if (out.update && Object.keys(out.update).length) {
         // Moves read on the clock the times were put on (`zone`, what readers use
         // with timesZoneRead), not the pet's: they differ during a home-zone move (review fl35 #2)
-        await updateDoc(ref, "scheduleItems" in out.update
-          ? { ...out.update, timesZoneRead: zone, ...mealMoves(openedOn, meals, currentOn, zone, saveAt) } : out.update);
+        how = await sendOrQueue(updateDoc(ref, "scheduleItems" in out.update
+          ? { ...out.update, timesZoneRead: zone, ...mealMoves(openedOn, meals, currentOn, zone, saveAt) } : out.update));
       }
-      onDone("Feeding schedule saved.");
+      onDone(savedText("Feeding schedule saved.", how));
     } catch (e) {
       setError(errorText(e));
     } finally {
@@ -266,16 +268,16 @@ export function MedicationEditor({ petId, med, onDone, tz }: { petId: string; me
       };
       if (!opened) {
         const m = newMedication(petId, mine);
-        await setDoc(doc(db, `pets/${petId}/medicationSchedules/${m.id}`), { ...m, timesZoneRead: zone });
-        onDone(`${m.medicationName} added.`);
+        const how = await sendOrQueue(setDoc(doc(db, `pets/${petId}/medicationSchedules/${m.id}`), { ...m, timesZoneRead: zone }));
+        onDone(savedText(`${m.medicationName} added.`, how));
       } else {
         const changes = medicationChanges(opened, { ...mine, id: opened.id }, current, deleteField, new Date(), zone);
         if ("scheduledTimes" in changes) changes.timesZoneRead = zone;
         // The stamps key by key: a stale cached copy can't drop another phone's (list 67 #6)
         // and the stamps of the times taken off key by key too where the copy's field isn't a map (list 70 #7)
         const dropped = "scheduledTimes" in changes ? timesTaken(opened, { ...mine, id: opened.id }, zone) : [];
-        if (Object.keys(changes).length) await updateDoc(ref!, stampKeyWrites(changes, current, deleteField, new Date(), dropped));
-        onDone(stop ? `${mine.medicationName} stopped.` : `${mine.medicationName} saved.`);
+        const how = Object.keys(changes).length ? await sendOrQueue(updateDoc(ref!, stampKeyWrites(changes, current, deleteField, new Date(), dropped))) : "sent";
+        onDone(savedText(stop ? `${mine.medicationName} stopped.` : `${mine.medicationName} saved.`, how));
       }
     } catch (e) {
       setError(errorText(e));

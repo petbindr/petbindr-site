@@ -10,6 +10,7 @@
 import { useState } from "react";
 import { doc, setDoc, updateDoc } from "firebase/firestore";
 import { firebase } from "./firebase";
+import { NOT_SAVED, savedText, sendOrQueue } from "./saving";
 import { healthRecordDoc, dayFromInput, notesChangedSinceOpened } from "./records";
 import { WEIGHT_UNITS, type WeightUnit } from "./health";
 import { deleteObject, ref } from "firebase/storage";
@@ -89,14 +90,12 @@ export default function AddToRecord({ petId, petName, uid, regularVet, lastUnit,
             : "Someone else cleared these notes since you opened them. Save again to put yours back, or Cancel to leave them empty.");
           return;
         }
-        await updateDoc(doc(db, "pets", petId), { notes: petNotes.trim().slice(0, 5000) });
-        setDone("Notes saved.");
+        setDone(savedText("Notes saved.", await sendOrQueue(updateDoc(doc(db, "pets", petId), { notes: petNotes.trim().slice(0, 5000) }))));
       } else if (mode === "weight") {
         const rec = healthRecordDoc(petId, uid, "Weight", dayValue!, {
           title: "Weight", notes: note, weightData: { weight: Math.round(weightValue * 10) / 10, unit },
         });
-        await setDoc(doc(db, `pets/${petId}/healthRecords/${rec.id}`), rec.data);
-        setDone("Weight saved.");
+        setDone(savedText("Weight saved.", await sendOrQueue(setDoc(doc(db, `pets/${petId}/healthRecords/${rec.id}`), rec.data))));
         setWeight("");
       } else if (mode === "visit") {
         const rec = healthRecordDoc(petId, uid, "Vet Visit", dayValue!, {
@@ -107,18 +106,19 @@ export default function AddToRecord({ petId, petName, uid, regularVet, lastUnit,
         // can't be saved, nothing points to them, so they're removed again
         const { storage, auth } = firebase();
         const attached = files.length && auth.currentUser ? await uploadRecordFiles(storage, db, auth.currentUser, petId, rec.id, files) : [];
+        let how: "sent" | "queued";
         try {
-          await setDoc(doc(db, `pets/${petId}/healthRecords/${rec.id}`), { ...rec.data, attachments: attached });
+          how = await sendOrQueue(setDoc(doc(db, `pets/${petId}/healthRecords/${rec.id}`), { ...rec.data, attachments: attached }));
         } catch (e) {
           for (const a of attached) await deleteObject(ref(storage, a.storagePath)).catch(() => {});
           throw e;
         }
-        setDone("Vet visit saved.");
+        setDone(savedText("Vet visit saved.", how));
         setReason(""); setVet(""); setDiagnosis(""); setTreatment(""); setFiles([]);
       }
       setMode(null);
     } catch (e) {
-      setError(e instanceof UploadRefused ? e.message : "Couldn't save that. Check your connection and try again.");
+      setError(e instanceof UploadRefused ? e.message : NOT_SAVED);
     } finally {
       setSaving(false);
     }
