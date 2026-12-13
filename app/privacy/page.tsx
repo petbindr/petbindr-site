@@ -15,7 +15,7 @@ export const metadata: Metadata = {
 // PetBindr/PetBindr/PrivacyInfo.xcprivacy. Every statement must be true of the
 // app and website as they ship. Not legal advice: have it reviewed before launch.
 
-const LAST_UPDATED = "December 12, 2026";
+const LAST_UPDATED = "December 13, 2026";
 
 const link = "text-(--bindr-navy) underline";
 
@@ -78,7 +78,8 @@ const sections: { title: string; body: React.ReactNode }[] = [
         <p>
           <strong>Technical information.</strong> An account ID; app and device identifiers used for
           analytics, crash reports, and notifications; a notification token if you allow
-          notifications; and your time zone, so missed-dose and missed-feeding alerts arrive at the
+          notifications; if you turn on notifications in a browser at petbindr.com/app, that
+          browser&rsquo;s notification address (at most five per account); and your time zone, so missed-dose and missed-feeding alerts arrive at the
           right time. Reminders when a feeding or dose is due are scheduled on your phone itself.
         </p>
         <p>
@@ -119,7 +120,7 @@ const sections: { title: string; body: React.ReactNode }[] = [
     body: (
       <ul className="list-disc pl-5 space-y-2">
         <li>To run PetBindr: store your information, show it to you, and show the parts you choose to the people you share with.</li>
-        <li>To send the emails and notifications you&rsquo;d expect: invites, account verification and password resets, reminders, check-off updates, and missed-dose alerts. You can turn notifications off in the app or in iPhone Settings.</li>
+        <li>To send the emails and notifications you&rsquo;d expect: invites, account verification and password resets, reminders, check-off updates, and missed-dose alerts. If you don&rsquo;t use the iPhone app, missed doses and feedings, sitter updates, and visit reports can come by email or as browser notifications instead. You can turn notifications off in the app, in iPhone Settings, or under Alerts at petbindr.com/app. Every alert email has an Unsubscribe link that works without signing in; for it, we keep a random code linked to your account, deleted with your account.</li>
         <li>To keep PetBindr working and secure: fix crashes, prevent abuse, and enforce who can see what.</li>
         <li>To improve PetBindr, using the usage events and crash reports described above.</li>
         <li>For the waitlist: to email you about the launch and occasional product updates. Every one has an unsubscribe link, or you can write to <a href="mailto:hello@petbindr.com" className={link}>hello@petbindr.com</a>.</li>
@@ -145,6 +146,7 @@ const sections: { title: string; body: React.ReactNode }[] = [
           <li><strong>Resend</strong>: sending our emails.</li>
           <li><strong>Vercel</strong>: hosting the petbindr.com website, and counting visits to it.</li>
           <li><strong>Apple</strong>: delivering notifications to your iPhone, and finding vet clinics in Apple Maps when you search for one.</li>
+          <li><strong>Your browser&rsquo;s notification service</strong> (Google, Mozilla, Apple, or Microsoft, depending on your browser): delivering notifications you turn on at petbindr.com/app. Each notification is encrypted, so that service can&rsquo;t read it.</li>
         </ul>
         <p>
           <strong>Legal reasons.</strong> If required by law, or to protect someone&rsquo;s safety.
@@ -181,10 +183,14 @@ const sections: { title: string; body: React.ReactNode }[] = [
       </p>
       <p>
         <strong>On your phone and in your browser.</strong> PetBindr keeps copies of information and photos
-        you&rsquo;ve viewed, so they open quickly and work without a connection. Photos saved by the iPhone app are
-        removed when you sign out. Other saved information can stay on the device after you sign out, until the app or
-        browser data is removed. If you delete your account in the iPhone app, its saved copy is cleared the next time
-        the app opens. On a shared computer, clear your browser&rsquo;s data for petbindr.com when you&rsquo;re done.
+        you&rsquo;ve viewed, so they open quickly and work without a connection. When you sign out, the iPhone app
+        removes saved photos right away and the rest of its saved copy the next time it opens. The website clears its
+        saved copy when you sign out, or on your next visit if another PetBindr tab was still open. If something you
+        changed hasn&rsquo;t been sent yet and you choose Sign Out Anyway, the saved copy stays so it can still be sent.
+        Deleting your account clears the saved copy too (in the iPhone app, the next time it opens). Signing out in a
+        browser also stops notifications to that browser. The website also keeps a copy of the PetBindr page itself,
+        never your pets&rsquo; information, so it can open without a signal. On a shared computer, clear your
+        browser&rsquo;s data for petbindr.com when you&rsquo;re done.
       </p>
       </>
     ),
@@ -194,7 +200,7 @@ const sections: { title: string; body: React.ReactNode }[] = [
     body: (
       <ul className="list-disc pl-5 space-y-2">
         <li><strong>Sharing:</strong> change or remove anyone&rsquo;s access at any time in Sharing &amp; Sits, and turn home access off for anyone on the pet&rsquo;s Home Access screen.</li>
-        <li><strong>Notifications:</strong> turn them off in the app&rsquo;s Notification Settings or in iPhone Settings.</li>
+        <li><strong>Notifications:</strong> turn them off in the app&rsquo;s Notification Settings or in iPhone Settings, under Alerts at petbindr.com/app or in your browser&rsquo;s settings, and stop alert emails with the Unsubscribe link in any of them.</li>
         <li><strong>Your information:</strong> view and edit it in the app. To get a copy, use Account &rarr; Export My Data in the app, or Download My Data at petbindr.com/app. To delete everything, use Account &rarr; Delete Account in the app, or Delete Account at petbindr.com/app: it deletes your account, pets, records, photos, home information, and your own reminders, and ends access for everyone you shared with, except on a pet a co-owner takes over: the shares and sitter links you made for it pass to them, so sitters keep access (a sitter link for pets that go to different people ends), but access to your home details ends because those are deleted. Shares on pets nobody else owns end. Check-offs, updates, and records you added to pets that stay with someone else are kept as part of the pet&rsquo;s history, with &ldquo;Former member&rdquo; in place of your name and your photo removed. Reminders about those pets that you didn&rsquo;t mark private go to the pet&rsquo;s owner. If you cared for someone&rsquo;s pet, they also keep what they typed about you for a sit (such as your name, phone number, and email) and their record of when you viewed their home details. You can also email <a href="mailto:hello@petbindr.com" className={link}>hello@petbindr.com</a> for either.</li>
         <li>Depending on where you live, you may have additional rights to access, correct, or delete your information, or to object to how it&rsquo;s used. Email us and we&rsquo;ll help.</li>
       </ul>
