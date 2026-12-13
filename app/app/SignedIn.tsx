@@ -921,7 +921,8 @@ function fmtTime(d: Date, tz?: string) {
 // the iPhone app (the server sends email when it can't send a notification):
 // users/{uid}.alertEmails, on unless turned off here. Which alerts are the app's
 // own settings (functions/src/alerts.js), so a change shows there too.
-type AlertSettings = { alertEmails: boolean; missedDoseAlerts: boolean; missedFeedingAlerts: string };
+// sitterUpdateEmails (list 75 #12): a sitter's updates and visit reports by email too.
+type AlertSettings = { alertEmails: boolean; missedDoseAlerts: boolean; missedFeedingAlerts: string; sitterUpdateEmails: boolean };
 
 const FEEDING_ALERTS = [
   ["auto", "Automatic"], ["duringSits", "During sits"], ["always", "Always"], ["off", "Off"],
@@ -940,6 +941,7 @@ function Alerts({ uid, email, verified }: { uid: string; email: string; verified
           alertEmails: data.alertEmails !== false,
           missedDoseAlerts: data.missedDoseAlerts !== false,
           missedFeedingAlerts: (data.missedFeedingAlerts as string) || "auto",
+          sitterUpdateEmails: data.sitterUpdateEmails !== false,
         });
       })
       // Not the defaults: they'd read "Automatic" for someone who chose "Off"
@@ -994,10 +996,19 @@ function Alerts({ uid, email, verified }: { uid: string; email: string; verified
           <input type="checkbox" className="mt-1 shrink-0" style={{ width: 20, height: 20 }} checked={settings.alertEmails} disabled={saving}
             onChange={(e) => save({ alertEmails: e.target.checked })} />
           <span className="min-w-0 break-words">
-            Email these alerts to <strong>{email}</strong>
+            Email alerts to <strong>{email}</strong>
             <span className={small} style={smallStyle}>
               Email is only for people without the PetBindr iPhone app, which sends notifications instead.{verified ? "" : " Confirm your email first."}
             </span>
+          </span>
+        </label>
+        <label className="flex items-start gap-3 cursor-pointer pl-8">
+          <input type="checkbox" className="mt-1 shrink-0" style={{ width: 20, height: 20 }} checked={settings.sitterUpdateEmails}
+            disabled={saving || !settings.alertEmails}
+            onChange={(e) => save({ sitterUpdateEmails: e.target.checked })} />
+          <span className="min-w-0 break-words">
+            Sitter updates and visit reports too
+            <span className={small} style={smallStyle}>At most 3 sitter updates a day, so open PetBindr to see them all.</span>
           </span>
         </label>
         <p className="text-(--slate-gray)" style={smallStyle}>Missed doses and feedings are the same settings as in the iPhone app.</p>

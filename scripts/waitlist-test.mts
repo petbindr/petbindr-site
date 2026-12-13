@@ -163,6 +163,25 @@ check("a wrong token unsubscribes nobody", !(await db.doc("waitlist/safe@example
 check("links sent now are token-only, on www", sent.some((m) => /www\.petbindr\.com\/unsubscribe\?t=/.test(m.text || ""))
   && !sent.some((m) => /unsubscribe\?[^\s"]*e=/.test(JSON.stringify(m))));
 
+// Alert emails to people without the iPhone app (list 75 #12): `a` tokens saved by the
+// functions in emailUnsubscribes/{token} turn off that account's switch, no sign-in
+await db.doc("users/priya").set({ displayName: "Priya" });
+await db.doc("emailUnsubscribes/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa").set({ uid: "priya", field: "sitterUpdateEmails" });
+await db.doc("emailUnsubscribes/cccccccccccccccccccccccccccccccc").set({ uid: "priya", field: "alertEmails" });
+await db.doc("emailUnsubscribes/bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb").set({ uid: "priya", field: "foundingMember" });
+await db.doc("emailUnsubscribes/dddddddddddddddddddddddddddddddd").set({ uid: "nobody", field: "alertEmails" });
+const r1 = await post("a=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa");
+check("one-click alert unsubscribe: 200", r1.status === 200);
+check("…turns off sitter update emails only", await db.doc("users/priya").get().then((d) => d.data()?.sitterUpdateEmails === false && d.data()?.alertEmails === undefined));
+const r2 = await post("a=bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb");
+check("a token naming another field changes nothing", r2.status === 400 && await db.doc("users/priya").get().then((d) => d.data()?.foundingMember === undefined));
+check("an unknown token: 400", (await post("a=eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee")).status === 400);
+check("an account that's gone isn't made again", (await post("a=dddddddddddddddddddddddddddddddd")).status === 400 && !(await db.doc("users/nobody").get()).exists);
+const form = new URLSearchParams({ a: "cccccccccccccccccccccccccccccccc", source: "page" });
+const r3 = await unsub.POST(new NextRequest("https://www.petbindr.com/api/unsubscribe", { method: "POST", body: form, headers: { "content-type": "application/x-www-form-urlencoded" } }));
+check("button on the page: redirect to the result", r3.status === 303 && /status=alerts/.test(r3.headers.get("location") || ""));
+check("…and care alert emails are off", await db.doc("users/priya").get().then((d) => d.data()?.alertEmails === false));
+
 // A failed email is logged (it used to be dropped without a word), without the address
 const logged: string[] = [];
 const realError = console.error;

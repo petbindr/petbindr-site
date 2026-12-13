@@ -6,10 +6,10 @@ export const metadata: Metadata = {
   robots: { index: false },
 };
 
-type Props = { searchParams: Promise<{ e?: string; t?: string; status?: string }> };
+type Props = { searchParams: Promise<{ e?: string; t?: string; a?: string; status?: string }> };
 
 export default async function UnsubscribePage({ searchParams }: Props) {
-  const { e = "", t = "", status } = await searchParams;
+  const { e = "", t = "", a = "", status } = await searchParams;
 
   let heading = "Unsubscribe from PetBindr emails";
   let message: React.ReactNode = (
@@ -20,8 +20,30 @@ export default async function UnsubscribePage({ searchParams }: Props) {
   );
   // The token alone is enough (newer links leave the email out)
   let showButton = Boolean(t);
+  // Alert emails for people without the iPhone app (list 75 #12): `a`
+  if (a) {
+    message = (
+      <>
+        Stop these alert emails? You can turn them back on any time in Alerts on{" "}
+        <Link href="/app" className="text-(--bindr-navy) underline">petbindr.com/app</Link>.
+      </>
+    );
+    showButton = true;
+  }
 
-  if (status === "done") {
+  if (status === "alerts" || status === "sitter") {
+    heading = "You're unsubscribed";
+    message = (
+      <>
+        {status === "sitter"
+          ? "You won't get emails about sitter updates and visit reports anymore."
+          : "You won't get emails about missed doses and feedings, sitter updates or visit reports anymore."}
+        {" "}To turn them back on, open Alerts on{" "}
+        <Link href="/app" className="text-(--bindr-navy) underline">petbindr.com/app</Link>.
+      </>
+    );
+    showButton = false;
+  } else if (status === "done") {
     heading = "You're unsubscribed";
     message = "You won't get launch or product update emails from us anymore. Sorry to see you go.";
     showButton = false;
@@ -65,6 +87,7 @@ export default async function UnsubscribePage({ searchParams }: Props) {
           <form method="POST" action="/api/unsubscribe">
             <input type="hidden" name="e" value={e} />
             <input type="hidden" name="t" value={t} />
+            {a && <input type="hidden" name="a" value={a} />}
             <input type="hidden" name="source" value="page" />
             <button type="submit" className="btn-coral">
               Unsubscribe
