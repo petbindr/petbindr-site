@@ -1,6 +1,7 @@
 // Checks for app/app/leftCopy.ts (list 79 #10): a saved copy another tab kept open at
 // sign-out is cleared on a later signed-out visit only with nothing unsent in it.
 // Run: node scripts/sign-out-left-copy-test.mts
+import { readFileSync } from "node:fs";
 import { clearIfNoneQueued, clearLeftCopyWith, countQueuedWrites, savedCopyDbName, whenAllSent } from "../app/app/leftCopy.ts";
 
 let ok = 0, bad = 0;
@@ -96,6 +97,14 @@ function fakeIdb(dbs: Dbs, opts: { failCount?: boolean } = {}) {
   whenAllSent(() => Promise.reject(new Error("user changed")), () => rejected++);
   await tick();
   check("signed out meanwhile (rejects): not told", rejected === 0);
+}
+
+// --- That box doesn't claim a refused change was sent (list 81 S1): the wait also ends then
+{
+  const box = readFileSync(new URL("../app/app/SignedIn.tsx", import.meta.url), "utf8")
+    .split('signingOut === "sent" && (')[1].split("{!verified")[0];
+  check("box says nothing is left to send, keeps Sign Out", box.includes("Nothing Left to Send") && box.includes(">Sign Out</button>"));
+  check("box doesn't say the changes were sent", !/All Sent|have been sent/.test(box));
 }
 
 // --- A plain sign-out clears only with no other account's changes waiting (bug hunt fl80 S1)

@@ -445,9 +445,9 @@ function SignedIn({ user }: { user: User }) {
       {signingOut === "sent" && (
         <div className="rounded-xl px-4 py-3 font-inter space-y-3" role="alertdialog" aria-labelledby="sent-title" aria-describedby="sent-text"
           style={{ background: "var(--pure-white)", border: "2px solid var(--bindr-navy)" }}>
-          <p id="sent-title" className="font-semibold text-(--charcoal)">All Sent</p>
+          <p id="sent-title" className="font-semibold text-(--charcoal)">Nothing Left to Send</p>
           <p id="sent-text" className="text-(--charcoal)" style={{ fontSize: "15px" }}>
-            Your changes have been sent. You can sign out now.
+            No changes are waiting to be sent. You can sign out now.
           </p>
           <div className="flex flex-wrap gap-3">
             <button className="btn-coral" style={{ padding: "8px 16px" }} onClick={startSignOut} autoFocus>Sign Out</button>
