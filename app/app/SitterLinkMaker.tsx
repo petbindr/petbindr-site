@@ -151,7 +151,7 @@ export default function SitterLinkMaker({ uid, pets }: { uid: string; pets: PetL
     }
   }
 
-  const input = "w-full rounded-lg px-3 py-2 font-inter text-(--charcoal)";
+  const input = "w-full min-h-11 rounded-lg px-3 py-2 font-inter text-(--charcoal)";
   const inputStyle = { border: "1px solid var(--field-border)", background: "var(--input-bg, white)", fontSize: "16px" };
   const label = "block font-inter text-(--slate-gray) mb-1";
 
@@ -188,7 +188,7 @@ export default function SitterLinkMaker({ uid, pets }: { uid: string; pets: PetL
               <legend className={label} style={{ fontSize: "14px" }}>Pets</legend>
               <div className="flex flex-wrap gap-x-4 gap-y-2 font-inter text-(--charcoal)">
                 {pets.map((p) => (
-                  <label key={p.id} className="flex items-center gap-2">
+                  <label key={p.id} className="flex items-center gap-2 min-h-11">
                     <input type="checkbox" style={{ width: 18, height: 18 }} checked={chosen.includes(p.id)}
                       onChange={(e) => setChosen((c) => e.target.checked ? [...c, p.id] : c.filter((id) => id !== p.id))} />
                     {p.name || "Pet"}
@@ -202,11 +202,11 @@ export default function SitterLinkMaker({ uid, pets }: { uid: string; pets: PetL
             <input id="sl-name" className={input} style={inputStyle} value={name} onChange={(e) => setName(e.target.value)} autoFocus />
           </div>
           <div className="flex gap-3">
-            <div className="flex-1">
+            <div className="flex-1 min-w-0">
               <label className={label} htmlFor="sl-start" style={{ fontSize: "14px" }}>First day</label>
               <input id="sl-start" type="date" className={input} style={inputStyle} value={start} min={inputDay(new Date(), homeZone)} onChange={(e) => { setDatesPicked(true); setStart(e.target.value); }} />
             </div>
-            <div className="flex-1">
+            <div className="flex-1 min-w-0">
               <label className={label} htmlFor="sl-end" style={{ fontSize: "14px" }}>Last day</label>
               <input id="sl-end" type="date" className={input} style={inputStyle} value={end} min={start} onChange={(e) => { setDatesPicked(true); setEnd(e.target.value); }} />
             </div>
@@ -215,7 +215,7 @@ export default function SitterLinkMaker({ uid, pets }: { uid: string; pets: PetL
             <legend className={label} style={{ fontSize: "14px" }}>What they can see (home codes are never included in a link)</legend>
             <div className="grid grid-cols-2 gap-y-2 gap-x-4 font-inter text-(--charcoal)">
               {SEES.map((s) => (
-                <label key={s.key} className="flex items-center gap-2">
+                <label key={s.key} className="flex items-center gap-2 min-h-11">
                   <input type="checkbox" style={{ width: 18, height: 18 }} checked={!!sees[s.key]}
                     onChange={(e) => setSees((v) => ({ ...v, [s.key]: e.target.checked }))} />
                   {s.label}

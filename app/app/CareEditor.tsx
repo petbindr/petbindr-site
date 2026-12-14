@@ -14,7 +14,7 @@ import {
   type FeedingInfo, type Meal, type Medication, type Schedule,
 } from "./care";
 
-const input = "w-full rounded-lg px-3 py-2 font-inter text-(--charcoal)";
+const input = "w-full min-h-11 rounded-lg px-3 py-2 font-inter text-(--charcoal)";
 const inputStyle = { border: "1px solid var(--field-border)", background: "var(--input-bg, white)", fontSize: "16px" };
 const label = "block font-inter text-(--slate-gray) mb-1";
 const DAY_LETTERS = ["S", "M", "T", "W", "T", "F", "S"];
@@ -140,17 +140,17 @@ export function FeedingEditor({ petId, schedule, onDone, tz }: { petId: string; 
         {rows.length === 0 && <p className="font-inter text-(--slate-gray)" style={{ fontSize: "15px" }}>No feeding times yet.</p>}
         {rows.map((r, i) => (
           <div key={r.id} className="rounded-xl p-3 space-y-2" style={{ border: "1px solid var(--mist-gray)" }}>
-            <div className="flex gap-2 items-center">
-              <input type="time" aria-label="Time" className="rounded-lg px-3 py-2 font-inter" style={inputStyle} value={r.time} required
+            <div className="flex flex-wrap gap-2 items-center">
+              <input type="time" aria-label="Time" className="min-h-11 rounded-lg px-3 py-2 font-inter" style={inputStyle} value={r.time} required
                 onChange={(e) => update(i, { time: e.target.value })} />
-              <input aria-label="Portion" placeholder="Portion" className={input} style={inputStyle} value={r.portion} maxLength={200}
+              <input aria-label="Portion" placeholder="Portion" className="flex-1 min-w-24 min-h-11 rounded-lg px-3 py-2 font-inter text-(--charcoal)" style={inputStyle} value={r.portion} maxLength={200}
                 onChange={(e) => update(i, { portion: e.target.value })} />
               <button type="button" className="btn-ghost" style={{ padding: "8px 12px", minHeight: "44px" }} onClick={() => setRows(rows.filter((_, j) => j !== i))}
                 aria-label={`Remove the ${r.time || "new"} feeding`}>Remove</button>
             </div>
             <div className="flex flex-wrap gap-2 items-center">
               <label className="font-inter text-(--slate-gray)" style={{ fontSize: "14px" }} htmlFor={`rep-${r.id}`}>Repeats</label>
-              <select id={`rep-${r.id}`} className="rounded-lg px-3 py-2 font-inter" style={inputStyle} value={r.every}
+              <select id={`rep-${r.id}`} className="min-h-11 rounded-lg px-3 py-2 font-inter" style={inputStyle} value={r.every}
                 onChange={(e) => update(i, { every: Number(e.target.value) })}>
                 <option value={1}>Every day</option>
                 <option value={2}>Every other day</option>
@@ -310,10 +310,10 @@ export function MedicationEditor({ petId, med, onDone, tz }: { petId: string; me
         <div className="flex flex-wrap gap-2">
           {form.times.map((t, i) => (
             <span key={i} className="flex gap-1 items-center">
-              <input type="time" aria-label={`Time ${i + 1}`} className="rounded-lg px-3 py-2 font-inter" style={inputStyle} value={t} required
+              <input type="time" aria-label={`Time ${i + 1}`} className="min-h-11 rounded-lg px-3 py-2 font-inter" style={inputStyle} value={t} required
                 onChange={(e) => set({ times: form.times.map((x, j) => (j === i ? e.target.value : x)) })} />
               {form.times.length > 1 && (
-                <button type="button" className="btn-ghost" style={{ padding: "8px 10px", minHeight: "44px" }} aria-label={`Remove time ${i + 1}`}
+                <button type="button" className="btn-ghost" style={{ padding: "8px 10px", minHeight: "44px", minWidth: "44px" }} aria-label={`Remove time ${i + 1}`}
                   onClick={() => { const times = form.times.filter((_, j) => j !== i); set({ times, frequency: frequencyForTimes(form.frequency, times.length) }); }}><span aria-hidden="true">✕</span></button>
               )}
             </span>

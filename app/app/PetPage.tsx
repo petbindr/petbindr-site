@@ -358,8 +358,8 @@ export default function PetPage({ petId, onBack, sitter }: { petId: string; onBa
                   <p className="text-(--slate-gray)" style={{ fontSize: "14px" }}>{label}</p>
                   <p className="font-semibold text-(--charcoal)">{v!.name}{v!.veterinarianName ? `, ${v!.veterinarianName}` : ""}</p>
                   <div className="flex flex-wrap gap-x-4 gap-y-1 mt-1">
-                    {v!.phoneNumber && (canDial(v!.phoneNumber) ? <a className="underline text-(--bindr-navy)" href={telHref(v!.phoneNumber)}>Call {v!.phoneNumber}</a> : <span>{v!.phoneNumber}</span>)}
-                    {address && <a className="underline text-(--bindr-navy)" target="_blank" rel="noreferrer"
+                    {v!.phoneNumber && (canDial(v!.phoneNumber) ? <a className="inline-flex items-center min-h-11 underline text-(--bindr-navy)" href={telHref(v!.phoneNumber)}>Call {v!.phoneNumber}</a> : <span>{v!.phoneNumber}</span>)}
+                    {address && <a className="inline-flex items-center min-h-11 underline text-(--bindr-navy)" target="_blank" rel="noreferrer"
                       href={`https://maps.google.com/?q=${encodeURIComponent(`${v!.name} ${address}`)}`}>Directions</a>}
                   </div>
                   {address && <p className="text-(--slate-gray)" style={{ fontSize: "14px" }}>{address}</p>}
@@ -374,8 +374,8 @@ export default function PetPage({ petId, onBack, sitter }: { petId: string; onBa
                   <p className="text-(--slate-gray)" style={{ fontSize: "14px" }}>{g.isMobileGroomer ? "Mobile groomer" : "Groomer"}</p>
                   <p className="font-semibold text-(--charcoal)">{g.businessName}{g.groomerName ? `, ${g.groomerName}` : ""}</p>
                   <div className="flex flex-wrap gap-x-4 gap-y-1 mt-1">
-                    {g.phoneNumber && (canDial(g.phoneNumber) ? <a className="underline text-(--bindr-navy)" href={telHref(g.phoneNumber)}>Call {g.phoneNumber}</a> : <span>{g.phoneNumber}</span>)}
-                    {address && !g.isMobileGroomer && <a className="underline text-(--bindr-navy)" target="_blank" rel="noreferrer"
+                    {g.phoneNumber && (canDial(g.phoneNumber) ? <a className="inline-flex items-center min-h-11 underline text-(--bindr-navy)" href={telHref(g.phoneNumber)}>Call {g.phoneNumber}</a> : <span>{g.phoneNumber}</span>)}
+                    {address && !g.isMobileGroomer && <a className="inline-flex items-center min-h-11 underline text-(--bindr-navy)" target="_blank" rel="noreferrer"
                       href={`https://maps.google.com/?q=${encodeURIComponent(`${g.businessName} ${address}`)}`}>Directions</a>}
                   </div>
                   {address && <p className="text-(--slate-gray)" style={{ fontSize: "14px" }}>{address}</p>}
@@ -616,7 +616,7 @@ function HealthCard({ records, deceased, editPetId, vaccinesElsewhere }: { recor
                       <span className="flex-1 min-w-0">
                         <span className="text-(--charcoal)">{fmtWeight(w.value, w.unit)}</span>
                         {w.delta && <span className="text-(--slate-gray)"> ({w.delta})</span>}
-                        {w.notes && <span className="block text-(--slate-gray) truncate" style={{ fontSize: "14px" }}>{w.notes}</span>}
+                        {w.notes && <span className="block break-words text-(--slate-gray)" style={{ fontSize: "14px" }}>{w.notes}</span>}
                       </span>
                       {editLink(r, `the weight of ${fmtDay(w.date)}`)}
                     </li>

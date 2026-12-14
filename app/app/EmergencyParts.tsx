@@ -97,7 +97,7 @@ export function KitChecklist({ species }: { species: string | null | undefined |
           const on = checked.has(item.id);
           return (
             <li key={item.id}>
-              <label className="flex items-start gap-3 font-inter text-(--charcoal) cursor-pointer" style={{ minHeight: 36, padding: "4px 0" }}>
+              <label className="flex items-start gap-3 font-inter text-(--charcoal) cursor-pointer" style={{ minHeight: 44, padding: "8px 0" }}>
                 <input type="checkbox" checked={on} onChange={() => setChecked(toggleKit(kitStore(), item.id))}
                   className="shrink-0" style={{ width: 20, height: 20, marginTop: 2, accentColor: "var(--success-green)" }} />
                 <span>{item.name}</span>

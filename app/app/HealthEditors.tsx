@@ -25,7 +25,7 @@ import { attachToRecord, deleteRecordWithFiles, newId, ownedRecordPaths, uploadR
 import { deleteObject, ref as fileRef } from "firebase/storage";
 import { notDeleted, notSaved, savedText, sendOrQueue } from "./saving";
 
-const input = "w-full rounded-lg px-3 py-2 font-inter text-(--charcoal)";
+const input = "w-full min-h-11 rounded-lg px-3 py-2 font-inter text-(--charcoal)";
 const inputStyle = { border: "1px solid var(--field-border)", background: "var(--input-bg, white)", fontSize: "16px" };
 const labelCls = "block font-inter text-(--slate-gray) mb-1";
 
@@ -383,7 +383,7 @@ export function AllergiesEditor({ petId, allergies, legacy = [] }: { petId: stri
             <textarea id="al-notes" className={input} style={inputStyle} rows={2} value={form.notes} onChange={(e) => set("notes", e.target.value)} />
           </Field>
           {editing !== "new" && (
-            <label className="flex items-center gap-2 font-inter text-(--charcoal)">
+            <label className="flex items-center gap-2 min-h-11 font-inter text-(--charcoal)">
               <input type="checkbox" checked={!form.isActive} onChange={(e) => set("isActive", !e.target.checked)} />
               No longer allergic (keeps it in the record, hides it from sitters)
             </label>
@@ -621,7 +621,7 @@ export function RemindersEditor({ petId, uid, petName, petOwnerId, timeZone }: {
           </Field>
           {editingMine ? (
             <div className="font-inter">
-              <label className="flex items-center gap-2 text-(--charcoal)">
+              <label className="flex items-center gap-2 min-h-11 text-(--charcoal)">
                 <input type="checkbox" checked={isPrivate} onChange={(e) => setIsPrivate(e.target.checked)} aria-describedby="rm-private-help" />
                 Private
               </label>

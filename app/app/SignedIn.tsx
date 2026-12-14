@@ -495,7 +495,7 @@ function SignedIn({ user }: { user: User }) {
             <ul className="space-y-2">
               {pets.map((p) => (
                 <li key={p.id} className="font-inter">
-                  <a href={`#pet/${p.id}`} className="flex items-center justify-between gap-3 py-1" style={{ textDecoration: "none" }}>
+                  <a href={`#pet/${p.id}`} className="flex items-center justify-between gap-3 min-h-11 py-1" style={{ textDecoration: "none" }}>
                     <span>
                       <span className="font-semibold text-(--bindr-navy) underline">{p.name}</span>
                       <span className="text-(--slate-gray)"> · {[p.species, p.breed].filter((x, i, a) => x && !(i === 1 && x.trim().toLowerCase() === (a[0] || "").trim().toLowerCase())).join(" · ")}</span>
@@ -525,7 +525,7 @@ function SignedIn({ user }: { user: User }) {
         Signed in as {user.email}. Tap a pet for its medications, allergies, records and more.
       </p>
       <p className="font-inter text-center" style={{ fontSize: "14px" }}>
-        <a href="mailto:hello@petbindr.com?subject=PetBindr%20feedback%20(web)" className="text-(--bindr-navy) underline">Send feedback</a>
+        <a href="mailto:hello@petbindr.com?subject=PetBindr%20feedback%20(web)" className="inline-flex items-center min-h-11 text-(--bindr-navy) underline">Send feedback</a>
       </p>
     </div>
   );
@@ -1014,7 +1014,7 @@ function Alerts({ uid, email, verified }: { uid: string; email: string; verified
         </label>
         <div>
           <label className="block" htmlFor="missed-feeding-alerts">Missed feedings</label>
-          <select id="missed-feeding-alerts" className="mt-1 rounded-xl px-3 py-2 text-(--charcoal)" disabled={saving}
+          <select id="missed-feeding-alerts" className="mt-1 min-h-11 rounded-xl px-3 py-2 text-(--charcoal)" disabled={saving}
             style={{ border: "1px solid var(--field-border)", background: "var(--warm-cream)", fontSize: "16px" }}
             value={settings.missedFeedingAlerts} onChange={(e) => save({ missedFeedingAlerts: e.target.value })}>
             {FEEDING_ALERTS.map(([value, text]) => <option key={value} value={value}>{text}</option>)}
