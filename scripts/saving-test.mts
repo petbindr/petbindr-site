@@ -1,6 +1,6 @@
 // Checks for app/app/saving.ts (saves on /app with no signal, list 75 #4).
 // Run: node scripts/saving-test.mts (about 5 s: one save waits out the limit)
-import { NOT_DELETED, NOT_DELETED_REFUSED, NOT_SAVED, NOT_SAVED_REFUSED, NOT_FOUND, NOT_SAVED_OTHER, NOT_DELETED_OTHER, NOT_SENT_YET, QUEUE_AFTER_MS, notDeleted, notSaved, clearRefused, onQueuedChange, queuedState, savedText, sendOrQueue } from "../app/app/saving.ts";
+import { NOT_DELETED, NOT_DELETED_REFUSED, NOT_SAVED, NOT_SAVED_REFUSED, NOT_FOUND, NOT_SAVED_OTHER, NOT_DELETED_OTHER, NOT_SENT_YET, QUEUE_AFTER_MS, notDeleted, notSaved, clearRefused, forgetQueued, onQueuedChange, queuedState, savedText, sendOrQueue } from "../app/app/saving.ts";
 
 let ok = 0, bad = 0;
 const check = (label: string, cond: boolean) => { cond ? ok++ : bad++; console.log(cond ? "ok   " : "WRONG", label); };
@@ -54,6 +54,20 @@ await later(10, null);
 check("refused after queuing: notice says so", queuedState().refused && queuedState().queued === 0);
 clearRefused();
 check("dismissed", !queuedState().refused);
+
+// Signed out with changes waiting (bug hunt fl80 S2): the next account doesn't see them, and
+// the old saves settling later change nothing
+let sendA!: () => void, refuseA!: (e: unknown) => void;
+await sendOrQueue(new Promise<void>((r) => { sendA = r; }));
+await sendOrQueue(new Promise<void>((_, j) => { refuseA = j; }));
+check("two of A's changes waiting", queuedState().queued === 2);
+forgetQueued();
+check("signed out: nothing waiting shown", queuedState().queued === 0 && !queuedState().refused);
+await sendOrQueue(new Promise(() => {}));
+sendA(); refuseA(Object.assign(new Error("no"), { code: "permission-denied" }));
+await later(10, null);
+check("B's one change still counted after A's settle, no refusal shown", queuedState().queued === 1 && !queuedState().refused);
+forgetQueued();
 
 // Online but the server doesn't answer (weak signal): queued after the limit, not before
 setOnline(true);

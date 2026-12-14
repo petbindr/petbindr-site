@@ -639,6 +639,15 @@ check("tel: list 75 ... a country code typed without + unchanged", telHref("UK 4
 check("tel: list 75: short digits before a gap and a + number are a label", telHref("Door 12 +1 859-555-1234") === "tel:+18595551234");
 check("tel: list 75 ... with no word", telHref("12 +1 859-555-1234") === "tel:+18595551234");
 check("tel: list 79: two digits that are no two-digit country code before ten typed whole are a label", telHref("Door 24 859-555-1234") === "tel:8595551234");
+check("phone: bug hunt fl80 P1: a code word's # or : before its digits (Apt #4 859-555-1234)", telHref("Apt #4 859-555-1234") === "tel:8595551234");
+check("phone: bug hunt fl80 P1: a code word's # or : before its digits (Unit #4 859-555-1234)", telHref("Unit #4 859-555-1234") === "tel:8595551234");
+check("phone: bug hunt fl80 P1: a code word's # or : before its digits (Apt#4 859-555-1234)", telHref("Apt#4 859-555-1234") === "tel:8595551234");
+check("phone: bug hunt fl80 P1: a code word's # or : before its digits (Apt: 4 859-555-1234)", telHref("Apt: 4 859-555-1234") === "tel:8595551234");
+check("phone: bug hunt fl80 P1: a code word's # or : before its digits (Room #12 555-1234)", telHref("Room #12 555-1234") === "tel:5551234");
+check("phone: bug hunt fl80 P1: a code word's # or : before its digits (Room #20 859-555-1234)", telHref("Room #20 859-555-1234") === "tel:8595551234");
+check("phone: bug hunt fl80 P1: a code word's # or : before its digits (Apt #4 555 1234)", telHref("Apt #4 555 1234") === "tel:5551234");
+check("phone: bug hunt fl80 P1: a code word's # or : before its digits (Room #205 859-555-1234)", telHref("Room #205 859-555-1234") === "tel:8595551234");
+check("phone: bug hunt fl80 P1: a code word's # or : before its digits (Room #: 205)", !canDial("Room #: 205"));
 check("tel: list 79 ... in brackets", telHref("Door 24 (859) 555-1234") === "tel:8595551234");
 check("tel: list 79 ... spaced", telHref("Door 99 859 555 1234") === "tel:8595551234");
 check("tel: list 79 ... typed as one", telHref("Door 35 8595551234") === "tel:8595551234");

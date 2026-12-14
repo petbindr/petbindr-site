@@ -321,6 +321,7 @@ function digitsPastNote(typed: string[], ran: { ranOff: boolean }): string {
     const found = noteAt(chars, i);
     if (found) {
       notes.push(found);
+      plainBefore(found, chars);
       if (!plainAfter(found, chars)) return "";
       i = found.end;
     } else {
@@ -385,6 +386,16 @@ function noteAt(chars: string[], digit: number): Note | null {
   if (y === gap && chars[gap - 1] !== ",") return null;
   const end = run(y);
   return isYear(y, end) && alone(end) ? { word: start, digits: digit, end, dated: true } : null;
+}
+
+/** A code word's "#", ":" or "=" before its digits reads as a space: the rules below know "Apt 4" as a label, but
+ *  "Apt #4 859-555-1234" and "Apt: 4 859-555-1234" dialed 48595551234 (bug hunt fl80 P1). Not a month's note. As the
+ *  app's PhoneDial `plainBefore` */
+function plainBefore(note: Note, chars: string[]): void {
+  if (note.dated || !codeWordBefore(chars, note.digits)) return;
+  let k = note.word;
+  while (k < note.digits && isLetter(chars[k])) k++;
+  for (let j = k; j < note.digits; j++) if ("#:=".includes(chars[j])) chars[j] = " ";
 }
 
 /** Makes what comes between a note and the next digits plain: a ":" or signs (an arrow, a bullet, a star, an emoji) a

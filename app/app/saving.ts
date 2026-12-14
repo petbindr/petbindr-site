@@ -35,6 +35,8 @@ export function savedText(text: string, how: "sent" | "queued"): string {
 type Listener = () => void;
 let queued = 0;
 let refused = false;
+// Bumped at sign-out: saves queued before it no longer count (bug hunt fl80 S2)
+let generation = 0;
 const listeners = new Set<Listener>();
 const emit = () => listeners.forEach((l) => l());
 
@@ -42,6 +44,9 @@ const emit = () => listeners.forEach((l) => l());
 export function queuedState() { return { queued, refused }; }
 export function onQueuedChange(l: Listener) { listeners.add(l); return () => { listeners.delete(l); }; }
 export function clearRefused() { refused = false; emit(); }
+/** At sign-out (signOut.ts): the notice was that account's, and the page isn't reloaded, so the
+ *  next person signing in here saw "2 changes are saved on this device" (bug hunt fl80 S2) */
+export function forgetQueued() { generation += 1; queued = 0; refused = false; emit(); }
 
 function offline() {
   try { return typeof navigator !== "undefined" && navigator.onLine === false; } catch { return false; }
@@ -59,10 +64,11 @@ export async function sendOrQueue(write: Promise<unknown>): Promise<"sent" | "qu
   if (how === "sent") return "sent";
   queued += 1;
   emit();
+  const mine = generation;
   // A refusal once sent (no one is waiting on the form any more): said in the notice
-  sent.catch(() => { refused = true; });
+  sent.catch(() => { if (mine === generation) { refused = true; emit(); } });
   // The count goes down when everything this device kept has been sent (or refused)
-  const done = () => { queued = Math.max(0, queued - 1); emit(); };
+  const done = () => { if (mine !== generation) return; queued = Math.max(0, queued - 1); emit(); };
   sent.then(done, done);
   return "queued";
 }

@@ -66,3 +66,17 @@ export function whenAllSent(wait: () => Promise<unknown>, onSent: () => void): (
   wait().then(() => { if (!stopped) onSent(); }, () => {});
   return () => { stopped = true; };
 }
+
+/** A sign-out with nothing of this account's unsent (signOut.ts): the copy is cleared only
+ *  when no other account's changes wait in it either. The sign-out check (waitForPendingWrites)
+ *  sees only the account signing out, but the copy holds every account's queue: A's check-offs
+ *  kept by Sign Out Anyway were cleared when B then signed out here (bug hunt fl80 S1). Can't
+ *  tell: kept. "unsent": kept for whoever made them. */
+export async function clearIfNoneQueued(deps: {
+  queuedWrites: () => Promise<number | null>;
+  clear: () => Promise<"cleared" | "otherTabs">;
+}): Promise<"cleared" | "otherTabs" | "unsent"> {
+  const queued = await deps.queuedWrites().catch(() => null);
+  if (queued === null || queued > 0) return "unsent";
+  return deps.clear();
+}

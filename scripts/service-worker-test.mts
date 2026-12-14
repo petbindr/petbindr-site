@@ -63,7 +63,9 @@ function makeWorld(version: string, shared?: { store: Map<string, Map<string, Re
     keys: async () => [...store.keys()],
     delete: async (name: string) => store.delete(name),
   };
-  vm.runInNewContext(serviceWorkerSource(version, pageFor), { self, caches, fetch: fetchFn, URL, Response, Headers, console });
+  vm.runInNewContext(serviceWorkerSource(version, pageFor), { self, caches, fetch: fetchFn, URL, Response, Headers, console,
+    // a hundred times faster: the slow-page wait is 60 ms here
+    setTimeout: (fn: () => void, ms: number) => setTimeout(fn, ms / 100) });
   return world;
 }
 async function message(world: ReturnType<typeof makeWorld>, data: unknown) {
@@ -110,6 +112,18 @@ check("no signal: /app from an email link too", res instanceof Response && /Vers
 res = await request(w, "/_next/static/chunks/main-aaa.js");
 check("no signal: its files come from the copy", res instanceof Response && /main-aaa/.test(await res.text()));
 check("no signal: a file never loaded fails as before", (await request(w, "/_next/static/chunks/never.js")) === "network error");
+// A signal that passes nothing (bug hunt fl80 S5): the saved page after the wait, not never
+w.online = true;
+w.server.set(`${ORIGIN}/app`, () => new Promise<Res>(() => {}) as unknown as Res);
+res = await request(w, "/app", "navigate");
+check("weak signal: /app opens from the copy after the wait", res instanceof Response && /Version 1/.test(await res.text()));
+// A slow but working signal still gets the new page within the wait
+w.server.set(`${ORIGIN}/app`, () => new Promise<Res>((r) => setTimeout(() => r(basic(PAGE_V1.replace("Version 1", "Version 1b"))), 20)) as unknown as Res);
+res = await request(w, "/app", "navigate");
+check("slow signal inside the wait: the page from the network", res instanceof Response && /Version 1b/.test(await res.text()));
+w.server.set(`${ORIGIN}/app`, () => basic(PAGE_V1, { headers: { "Content-Type": "text/html" } }));
+await request(w, "/app", "navigate");
+w.online = false;
 
 // Left to the browser: other pages, the sitter link, sign-in and Firebase, saves, /api
 const before = w.fetched.length;

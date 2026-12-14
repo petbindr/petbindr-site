@@ -167,6 +167,8 @@ function SignedOut() {
         sessionStorage.removeItem(SIGN_OUT_NOTE_KEY);
         setSignOutNote(n === "kept"
           ? "You're signed out. The changes not sent yet stay in this browser and send after you sign in here again."
+          : n === "keptForOthers"
+          ? "You're signed out. This browser keeps its saved copy of pet details: changes another account made here haven't been sent yet. They send when that account signs in here again."
           : "You're signed out. Close any other PetBindr tabs: this browser's saved copy of your pets' details is removed once they're closed and this page opens again.");
       } catch { /* blocked */ }
     };

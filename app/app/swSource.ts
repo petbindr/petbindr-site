@@ -58,15 +58,25 @@ function keep(res) {
     !/no-store|private/i.test(res.headers.get("Cache-Control") || "");
 }
 
+// A signal that passes nothing (one bar): the browser waits a minute or more for the page, so
+// the page's own slow-load card (the saved Emergency card after 4 s) never runs. After this
+// long the saved copy answers; the network's page still updates the copy (bug hunt fl80 S5)
+const SLOW_PAGE_MS = 6000;
+
 async function page(request) {
   const cache = await caches.open(SHELL);
-  try {
-    const res = await fetch(request);
+  const saved = () => cache.match(PAGE, { ignoreVary: true, ignoreSearch: true });
+  const fromNetwork = fetch(request).then(async (res) => {
     if (keep(res)) await cache.put(PAGE, res.clone());
     return res;
+  });
+  fromNetwork.catch(() => {});
+  const slow = new Promise((resolve) => setTimeout(resolve, SLOW_PAGE_MS)).then(async () => (await saved()) || fromNetwork);
+  try {
+    return await Promise.race([fromNetwork, slow]);
   } catch (error) {
-    const saved = await cache.match(PAGE, { ignoreVary: true, ignoreSearch: true });
-    if (saved) return saved;
+    const copy = await saved();
+    if (copy) return copy;
     throw error;
   }
 }

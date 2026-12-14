@@ -12,9 +12,10 @@ import { firebase, forgetFirestore } from "./firebase";
 import { GLUCOSE_SEEN_KEY } from "./glucoseSeen";
 import { forgetPushHere } from "./webPush";
 import { CLEAR_LATER_KEY, SIGN_OUT_NOTE_EVENT, SIGN_OUT_NOTE_KEY } from "./signedInHint";
-import { clearLeftCopyWith, countQueuedWrites, savedCopyDbName, whenAllSent, type LeftCopyResult } from "./leftCopy";
+import { clearIfNoneQueued, clearLeftCopyWith, countQueuedWrites, savedCopyDbName, whenAllSent, type LeftCopyResult } from "./leftCopy";
+import { forgetQueued } from "./saving";
 
-function note(text: "kept" | "otherTabs") {
+function note(text: "kept" | "keptForOthers" | "otherTabs") {
   try { storage("session")?.setItem(SIGN_OUT_NOTE_KEY, text); } catch { /* blocked */ }
   window.dispatchEvent(new Event(SIGN_OUT_NOTE_EVENT));
 }
@@ -53,13 +54,26 @@ export async function signOutHere({ keepSavedCopy }: { keepSavedCopy: boolean })
   // This browser's notifications (list 75 #13): off the account while still signed in
   await forgetPushHere(auth.currentUser?.uid).catch(() => {});
   await signOut(auth).catch(() => {});
+  // The "saved on this device" notice was this account's (saving.ts); the page isn't reloaded
+  forgetQueued();
   if (keepSavedCopy) {
     note("kept");
     return "kept";
   }
-  const result = await clearCopy(db, true);
+  // Stopped first, so nothing more is queued; then cleared only with no other account's
+  // changes waiting in it (leftCopy.ts clearIfNoneQueued)
+  try { await terminate(db); forgetFirestore(); } catch { /* cleared below, or left for later */ }
+  const result = await clearIfNoneQueued({ queuedWrites: () => queuedIn(db), clear: () => clearCopy(db, false) });
+  if (result === "unsent") { note("keptForOthers"); return "kept"; }
   if (result === "otherTabs") note("otherTabs");
   return result;
+}
+
+/** Changes waiting in the saved copy, every account's (leftCopy.ts countQueuedWrites). Given
+ *  the stopped database: firebase() after forgetFirestore() would start a new one */
+function queuedIn(db: Firestore): Promise<number | null> {
+  return countQueuedWrites(typeof indexedDB === "undefined" ? undefined : indexedDB,
+    savedCopyDbName(db.app.name, db.app.options.projectId ?? ""));
 }
 
 async function clearCopy(db: Firestore, started: boolean): Promise<"cleared" | "otherTabs"> {
@@ -81,11 +95,7 @@ async function clearCopy(db: Firestore, started: boolean): Promise<"cleared" | "
 export async function clearLeftCopy(): Promise<LeftCopyResult> {
   return clearLeftCopyWith({
     flagged: () => storage("local")?.getItem(CLEAR_LATER_KEY) === "1",
-    queuedWrites: () => {
-      const { db } = firebase();
-      return countQueuedWrites(typeof indexedDB === "undefined" ? undefined : indexedDB,
-        savedCopyDbName(db.app.name, db.app.options.projectId ?? ""));
-    },
+    queuedWrites: () => queuedIn(firebase().db),
     clear: () => clearCopy(firebase().db, false),
   });
 }

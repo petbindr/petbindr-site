@@ -1,7 +1,7 @@
 // Checks for app/app/leftCopy.ts (list 79 #10): a saved copy another tab kept open at
 // sign-out is cleared on a later signed-out visit only with nothing unsent in it.
 // Run: node scripts/sign-out-left-copy-test.mts
-import { clearLeftCopyWith, countQueuedWrites, savedCopyDbName, whenAllSent } from "../app/app/leftCopy.ts";
+import { clearIfNoneQueued, clearLeftCopyWith, countQueuedWrites, savedCopyDbName, whenAllSent } from "../app/app/leftCopy.ts";
 
 let ok = 0, bad = 0;
 const check = (label: string, cond: boolean) => { cond ? ok++ : bad++; console.log(cond ? "ok   " : "WRONG", label); };
@@ -96,6 +96,19 @@ function fakeIdb(dbs: Dbs, opts: { failCount?: boolean } = {}) {
   whenAllSent(() => Promise.reject(new Error("user changed")), () => rejected++);
   await tick();
   check("signed out meanwhile (rejects): not told", rejected === 0);
+}
+
+// --- A plain sign-out clears only with no other account's changes waiting (bug hunt fl80 S1)
+{
+  let cleared = 0;
+  const run = (queued: number | null | "throws", clearResult: "cleared" | "otherTabs" = "cleared") => clearIfNoneQueued({
+    queuedWrites: async () => { if (queued === "throws") throw new Error("blocked"); return queued; },
+    clear: async () => { cleared++; return clearResult; },
+  });
+  check("sign-out, nothing waiting from anyone: cleared", (await run(0)) === "cleared" && cleared === 1);
+  check("sign-out, another account's check-off waiting: kept", (await run(3)) === "unsent" && cleared === 1);
+  check("sign-out, can't tell: kept", (await run(null)) === "unsent" && (await run("throws")) === "unsent" && cleared === 1);
+  check("sign-out, another tab open: left for later", (await run(0, "otherTabs")) === "otherTabs" && cleared === 2);
 }
 
 console.log(`\n${ok} ok, ${bad} wrong`);
