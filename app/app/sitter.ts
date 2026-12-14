@@ -846,11 +846,21 @@ function oneThenWhole(chars: string[], start: number, rest: string): boolean {
   return k + 1 < chars.length && chars[k] === "1" && !isDigit(chars[k + 1]);
 }
 
+// The two-digit country codes (ITU). Every other two digits start a three-digit code, or none.
+// List 79. As the app's PhoneDial
+const TWO_DIGIT_COUNTRY_CODES = new Set([
+  "20", "27", "30", "31", "32", "33", "34", "36", "39", "40", "41", "43", "44", "45", "46", "47", "48", "49",
+  "51", "52", "53", "54", "55", "56", "57", "58", "60", "61", "62", "63", "64", "65", "66", "81", "82", "84",
+  "86", "90", "91", "92", "93", "94", "95", "98",
+]);
+
 // Whether two digits `out` before ten typed whole from `start` can't be a country code: 1 and 7 are the only
 // one-digit codes, and each takes ten digits after it, so "Door 12 859-555-1234" and "Door 74 859-555-1234" are a
-// label and a North American number (they dialed 128595551234). List 75. As the app's PhoneDial
+// label and a North American number (they dialed 128595551234; list 75). Nor two digits that are no two-digit code
+// ("Door 24 859-555-1234" dialed 248595551234): as a country code's start they would take the first digit of the
+// typed area code (248 is the Seychelles, whose numbers have seven digits). List 79. As the app's PhoneDial
 function noCountryCode(out: string, chars: string[], start: number, rest: string): boolean {
-  return (out.startsWith("1") || out.startsWith("7")) && rest.length === 10 && typedWholeAt(chars, start);
+  return !TWO_DIGIT_COUNTRY_CODES.has(out) && rest.length === 10 && typedWholeAt(chars, start);
 }
 
 // Whether the price's sign at `at` stands apart between two groups: digits, spaces on the same line, the sign, a space
@@ -1139,8 +1149,14 @@ function scan(chars: string[], start: number, st: Scan): [string, number, boolea
       else if (digitCount(out) >= 7) break;
       // ... and after a gap, a "+" number of 7 digits or more after one to six digits that are no short code typed
       // whole ("Door 12 +1 859-555-1234" dialed 1218595551234): those digits are a label (list 75)
-      else if (plusAfterGap(chars, i, out, hasLetters) && !(isShortCode(out) && runAt(chars, firstDigit) === out)
-               && digitCount(digitsFrom(chars, i, st)) >= 7) {
+      else if (plusAfterGap(chars, i, out, hasLetters) && digitCount(digitsFrom(chars, i, st)) >= 7) {
+        // a short code typed whole before it is the first number, as before a comma ("911, +1 859-555-1234"):
+        // "911 +1 859-555-1234" dialed 91118595551234, "112 +44 20 7946 0958" 1124420. Only when the text before
+        // the "+" dials that code on its own: "Code - 911", "Room 205 911", "Office #911" are notes. List 79
+        if (isShortCode(out) && runAt(chars, firstDigit) === out) {
+          if (phoneDigits(chars.slice(0, i).join("")) === out) return [out, chars.length, false];
+          i++; continue;
+        }
         return [digitsFrom(chars, i, st), chars.length, false];
       }
       i++; continue;
