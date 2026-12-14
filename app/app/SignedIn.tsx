@@ -74,9 +74,18 @@ const noQueued = { queued: 0, refused: false };
 
 function QueuedNotice() {
   const { queued, refused } = useSyncExternalStore(onQueuedChange, queuedSnapshot, () => noQueued);
+  // Room under the page's last line while the notice is up, or it covers the
+  // end of the page with no way to scroll past (132 px on a phone, list 80 S2)
+  const makeRoom = useCallback((el: HTMLDivElement | null) => {
+    const main = el?.closest("main");
+    if (!el || !main) return;
+    const watch = new ResizeObserver(() => { main.style.paddingBottom = `${el.offsetHeight}px`; });
+    watch.observe(el);
+    return () => { watch.disconnect(); main.style.paddingBottom = ""; };
+  }, []);
   if (!queued && !refused) return null;
   return (
-    <div className="fixed inset-x-0 bottom-0 z-50 px-4 pb-4 print:hidden" role="status">
+    <div ref={makeRoom} className="fixed inset-x-0 bottom-0 z-50 px-4 pb-4 print:hidden" role="status">
       <div className="max-w-xl mx-auto rounded-xl p-3 font-inter shadow-lg" style={{ background: "var(--pure-white)", border: "1px solid var(--amber-text, #9C5F0E)", fontSize: "15px" }}>
         {queued > 0 && (
           <p className="text-(--charcoal)">
