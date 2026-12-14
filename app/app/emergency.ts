@@ -13,14 +13,12 @@ export const POISON_LINES: readonly { name: string; number: string }[] = [
 ];
 export const POISON_LINE_DETAIL = "24/7. A fee may apply.";
 
-/** The app's Pet.emergencyNotesLimit (the rules allow 4,000, for emoji counted twice) */
+/** The app's Pet.emergencyNotesLimit, and the rules' cap */
 export const EMERGENCY_NOTES_LIMIT = 2000;
 
-/** Characters as the app counts them (Swift's String.count: what a person sees as one) */
+/** UTF-16 units, as the rules' size() and the app's Pet.emergencyNotesLength count (an emoji is 2) */
 export function notesLength(text: string): number {
-  const Seg = (Intl as unknown as { Segmenter?: new (l?: string, o?: { granularity: string }) => { segment: (s: string) => Iterable<unknown> } }).Segmenter;
-  if (Seg) { let n = 0; for (const _ of new Seg(undefined, { granularity: "grapheme" }).segment(text)) n++; return n; }
-  return [...text].length;
+  return text.length;
 }
 
 export type ExpertLink = { organization: string; page: string; url: string };

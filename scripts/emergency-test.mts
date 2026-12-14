@@ -57,7 +57,7 @@ check("a blocked store: no throw", kitChecked({ getItem: () => { throw new Error
 check("no store: empty", kitChecked(null).size === 0);
 
 check("notes limit as the app", EMERGENCY_NOTES_LIMIT === 2000);
-check("an emoji family counts once (as Swift)", notesLength("👨‍👩‍👧") === 1 && notesLength("abc") === 3 && notesLength("é") === 1);
+check("counted as the rules and the app: UTF-16 units", notesLength("abc漢") === 4 && notesLength("🐶") === 2 && notesLength("👨‍👩‍👧") === 8);
 
 // No first aid advice of PetBindr's own: no doses, steps or diagnoses in the shown text
 // (The one line itself says "doesn't give", so it's left out here)
