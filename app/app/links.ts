@@ -49,3 +49,21 @@ export function linkMessage(sitterName: string, petNames: string[], url: string,
   return text;
 }
 
+
+// Why a link wasn't made (list 78 #1). The function's own refusals are written
+// for people ("Links can last up to 30 days."), so they're shown as they are.
+const REFUSALS = ["invalid-argument", "failed-precondition", "permission-denied", "unauthenticated", "not-found", "resource-exhausted"];
+
+export function linkMakeError(e: unknown, offline: boolean): string {
+  const { code, message } = (e ?? {}) as { code?: unknown; message?: unknown };
+  const kind = typeof code === "string" ? code.replace("functions/", "") : "";
+  // The SDK puts " [400]" after the server's message
+  const said = typeof message === "string" ? message.replace(/\s*\[\d+\]$/, "") : "";
+  // A request that never got an answer comes back as "internal [0]"
+  if (offline || kind === "unavailable" || kind === "deadline-exceeded" || (kind === "internal" && /\[0\]$/.test(String(message)))) {
+    return "Link not made: couldn't reach PetBindr. Check your connection and try again.";
+  }
+  // Only a real sentence: a bare "Unauthenticated" (no body) tells nobody anything
+  if (REFUSALS.includes(kind) && said.includes(" ")) return said;
+  return "Link not made: something went wrong. Reload the page and try again.";
+}

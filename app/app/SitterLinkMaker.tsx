@@ -9,8 +9,8 @@ import { useEffect, useMemo, useState } from "react";
 import { collection, doc, onSnapshot, query, where, updateDoc, serverTimestamp } from "firebase/firestore";
 import { httpsCallable } from "firebase/functions";
 import { firebase } from "./firebase";
-import { sendOrQueue } from "./saving";
-import { dayAt, linkMessage } from "./links";
+import { isNotSent, isRefusal, sendOrQueue } from "./saving";
+import { dayAt, linkMakeError, linkMessage } from "./links";
 import { dayKey } from "./care";
 
 type PetLite = { id: string; name?: string; tz?: string };
@@ -117,7 +117,7 @@ export default function SitterLinkMaker({ uid, pets }: { uid: string; pets: PetL
       setMade({ url: result.data.url, message: linkMessage(name, names, result.data.url, notes) });
       setOpen(false);
     } catch (e) {
-      setError((e as Error).message || "Couldn't make the link. Try again.");
+      setError(linkMakeError(e, navigator.onLine === false));
     } finally {
       setSaving(false);
     }
@@ -144,8 +144,10 @@ export default function SitterLinkMaker({ uid, pets }: { uid: string; pets: PetL
       }))));
       // Kept on this device: the link keeps working until PetBindr has it
       if (how === "queued") alert(`${row.sitterName}'s link isn't turned off yet: no connection. It turns off when you're back online; keep this page open until then. Until then the link still works.`);
-    } catch {
-      alert("Not turned off: couldn't reach PetBindr. The link still works. Check your connection and try again.");
+    } catch (e) {
+      alert(isRefusal(e) ? "Not turned off: PetBindr didn't accept this. The link still works. Reload the page and try again."
+        : isNotSent(e) ? "Not turned off: couldn't reach PetBindr. The link still works. Check your connection and try again."
+        : "Not turned off: something went wrong. The link still works. Reload the page and try again.");
     }
   }
 

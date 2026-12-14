@@ -222,5 +222,16 @@ check("mealClockTime: the meal's own mark", mealClockTime(SEVEN_AM_LA, { timesZo
   check("Nuuk -> London: last night's 11:30 PM log doesn't tick today's doses", nuuk.length === 2 && nuuk.every((t) => !t.done));
 }
 
+// Why a sitter link wasn't made (list 78 #1)
+const { linkMakeError } = await import("../app/app/links.ts");
+const fn = (code: string, message: string) => ({ code: `functions/${code}`, message });
+const reach = "Link not made: couldn't reach PetBindr. Check your connection and try again.";
+check("browser offline: couldn't reach", linkMakeError(fn("internal", "INTERNAL [500]"), true) === reach);
+check("request with no answer: couldn't reach", linkMakeError(fn("internal", "internal [0]"), false) === reach);
+check("unavailable: couldn't reach", linkMakeError(fn("unavailable", "unavailable [503]"), false) === reach);
+check("a refusal keeps the function's words", linkMakeError(fn("invalid-argument", "Links can last up to 30 days. [400]"), false) === "Links can last up to 30 days.");
+check("a crash isn't a connection problem", linkMakeError(fn("internal", "INTERNAL [500]"), false).includes("something went wrong"));
+check("a bare code isn't shown", linkMakeError(fn("unauthenticated", "Unauthenticated [401]"), false).includes("something went wrong"));
+
 console.log(`\n${ok} ok, ${bad} wrong`);
 process.exit(bad ? 1 : 0);

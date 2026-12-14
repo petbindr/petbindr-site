@@ -35,7 +35,7 @@ export type HistoryStatus =
   | { kind: "done"; at: Date; by: string; lateMinutes: number | null; amount?: "all" | "some" | "none" }
   | { kind: "skipped"; at: Date; by: string }
   | { kind: "missed" }        // owed, past its time, nothing logged
-  | { kind: "notLogged" }     // nothing logged, before anyone logged this one here
+  | { kind: "notLogged" }     // nothing logged, from before logging of this one started
   | { kind: "overdue" }       // late, under an hour past it, nothing logged yet (Today's "Overdue")
   | { kind: "notYet" };       // today, not late yet
 

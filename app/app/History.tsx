@@ -212,7 +212,7 @@ function Row({ row, tz, unit, canEdit, petId, onSaved }: {
     color = AMBER;
     line = <>Overdue: nothing logged yet</>;
   } else if (s.kind === "notLogged") {
-    line = <>Nothing logged (before anyone logged it here)</>;
+    line = <>Nothing logged (from before logging started)</>;
   } else {
     line = <>Not due yet</>;
   }
