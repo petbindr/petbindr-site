@@ -1,0 +1,81 @@
+// Checks for app/app/leftCopy.ts (list 79 #10): a saved copy another tab kept open at
+// sign-out is cleared on a later signed-out visit only with nothing unsent in it.
+// Run: node scripts/sign-out-left-copy-test.mts
+import { clearLeftCopyWith, countQueuedWrites, savedCopyDbName } from "../app/app/leftCopy.ts";
+
+let ok = 0, bad = 0;
+const check = (label: string, cond: boolean) => { cond ? ok++ : bad++; console.log(cond ? "ok   " : "WRONG", label); };
+
+// --- The rule
+{
+  let cleared = 0;
+  const run = (flagged: boolean, queued: number | null | "throws", clearResult: "cleared" | "otherTabs" = "cleared") => clearLeftCopyWith({
+    flagged: () => flagged,
+    queuedWrites: async () => { if (queued === "throws") throw new Error("blocked"); return queued; },
+    clear: async () => { cleared++; return clearResult; },
+  });
+  check("no mark: nothing done", (await run(false, 0)) === "notFlagged" && cleared === 0);
+  check("marked, nothing unsent: cleared", (await run(true, 0)) === "cleared" && cleared === 1);
+  check("marked, a change queued by the other tab: kept", (await run(true, 2)) === "unsent" && cleared === 1);
+  check("can't tell (unreadable): kept", (await run(true, null)) === "unsent" && cleared === 1);
+  check("reading throws: kept", (await run(true, "throws")) === "unsent" && cleared === 1);
+  check("still open in a tab: left for later", (await run(true, 0, "otherTabs")) === "otherTabs" && cleared === 2);
+}
+
+// --- The database name the Firestore web SDK uses
+check("default database name", savedCopyDbName("[DEFAULT]", "petbindr-2d4bd") === "firestore/[DEFAULT]/petbindr-2d4bd/main");
+check("named database", savedCopyDbName("[DEFAULT]", "p", "other") === "firestore/[DEFAULT]/p.other/main");
+
+// --- Reading the queue straight from IndexedDB (a small stand-in for the browser's)
+type Dbs = Map<string, Record<string, number>>; // name -> store -> row count
+function fakeIdb(dbs: Dbs, opts: { failCount?: boolean } = {}) {
+  const created: string[] = [];
+  const closed: string[] = [];
+  const factory = {
+    open(name: string) {
+      const req: any = { onupgradeneeded: null, onsuccess: null, onerror: null, onblocked: null, transaction: null, result: null };
+      setTimeout(() => {
+        if (!dbs.has(name)) {
+          let aborted = false;
+          req.transaction = { abort: () => { aborted = true; } };
+          req.onupgradeneeded?.();
+          if (aborted) { req.onerror?.(); return; }
+          dbs.set(name, {}); created.push(name);
+        }
+        const stores = dbs.get(name)!;
+        req.result = {
+          objectStoreNames: { contains: (s: string) => s in stores },
+          close: () => closed.push(name),
+          transaction: (s: string) => ({ objectStore: () => ({ count: () => {
+            const c: any = { result: stores[s], onsuccess: null, onerror: null };
+            setTimeout(() => (opts.failCount ? c.onerror?.() : c.onsuccess?.()), 0);
+            return c;
+          } }) }),
+        };
+        req.onsuccess?.();
+      }, 0);
+      return req;
+    },
+  };
+  return { factory: factory as unknown as IDBFactory, created, closed };
+}
+{
+  const name = savedCopyDbName("[DEFAULT]", "p");
+  const f = fakeIdb(new Map([[name, { mutations: 3, remoteDocuments: 40 }]]));
+  check("counts the queued changes", (await countQueuedWrites(f.factory, name)) === 3);
+  check("closes the database after", f.closed.includes(name));
+  const empty = fakeIdb(new Map([[name, { mutations: 0 }]]));
+  check("nothing queued: 0", (await countQueuedWrites(empty.factory, name)) === 0);
+  const none = fakeIdb(new Map());
+  check("no saved copy: 0", (await countQueuedWrites(none.factory, name)) === 0);
+  check("and no empty database is made", none.created.length === 0);
+  const noStore = fakeIdb(new Map([[name, { remoteDocuments: 1 }]]));
+  check("no queue store: 0", (await countQueuedWrites(noStore.factory, name)) === 0);
+  check("count fails: can't tell", (await countQueuedWrites(fakeIdb(new Map([[name, { mutations: 1 }]]), { failCount: true }).factory, name)) === null);
+  check("no IndexedDB at all: can't tell", (await countQueuedWrites(undefined, name)) === null);
+  const throwing = { open: () => { throw new Error("SecurityError"); } } as unknown as IDBFactory;
+  check("opening throws (private mode): can't tell", (await countQueuedWrites(throwing, name)) === null);
+}
+
+console.log(`\n${ok} ok, ${bad} wrong`);
+process.exit(bad ? 1 : 0);

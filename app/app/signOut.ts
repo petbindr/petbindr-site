@@ -4,7 +4,7 @@
 // sent: then the person is warned first (SignedIn.tsx), and if they sign out anyway the
 // copy stays, so those changes send after they sign in here again (as in the app).
 // Another PetBindr tab still open keeps the copy in use: it is cleared on a later visit
-// while signed out (`clearLeftCopy`).
+// while signed out (`clearLeftCopy`), only if nothing in it is still waiting to be sent.
 
 import { signOut } from "firebase/auth";
 import { clearIndexedDbPersistence, terminate, waitForPendingWrites, type Firestore } from "firebase/firestore";
@@ -12,6 +12,7 @@ import { firebase, forgetFirestore } from "./firebase";
 import { GLUCOSE_SEEN_KEY } from "./glucoseSeen";
 import { forgetPushHere } from "./webPush";
 import { CLEAR_LATER_KEY, SIGN_OUT_NOTE_EVENT, SIGN_OUT_NOTE_KEY } from "./signedInHint";
+import { clearLeftCopyWith, countQueuedWrites, savedCopyDbName, type LeftCopyResult } from "./leftCopy";
 
 function note(text: "kept" | "otherTabs") {
   try { storage("session")?.setItem(SIGN_OUT_NOTE_KEY, text); } catch { /* blocked */ }
@@ -68,10 +69,17 @@ async function clearCopy(db: Firestore, started: boolean): Promise<"cleared" | "
   }
 }
 
-/** Signed out, on a later visit: clear a copy another tab kept open at sign-out. Before
- *  anything reads the database (the signed-out page doesn't). */
-export async function clearLeftCopy(): Promise<void> {
-  if (storage("local")?.getItem(CLEAR_LATER_KEY) !== "1") return;
-  const { db } = firebase();
-  await clearCopy(db, false);
+/** Signed out, on a later visit: clear a copy another tab kept open at sign-out, only with
+ *  nothing unsent in it (list 79 #10; leftCopy.ts). Before anything reads the database (the
+ *  signed-out page doesn't). */
+export async function clearLeftCopy(): Promise<LeftCopyResult> {
+  return clearLeftCopyWith({
+    flagged: () => storage("local")?.getItem(CLEAR_LATER_KEY) === "1",
+    queuedWrites: () => {
+      const { db } = firebase();
+      return countQueuedWrites(typeof indexedDB === "undefined" ? undefined : indexedDB,
+        savedCopyDbName(db.app.name, db.app.options.projectId ?? ""));
+    },
+    clear: () => clearCopy(firebase().db, false),
+  });
 }

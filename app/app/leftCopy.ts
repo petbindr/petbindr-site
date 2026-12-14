@@ -1,0 +1,56 @@
+// A saved copy another tab kept open at sign-out (signOut.ts `clearLeftCopy`), cleared on a
+// later visit while signed out, but only with nothing unsent in it (list 79 #10, review
+// fl75): that other tab may have queued a check-off after the sign-out check (offline). As
+// in the app, unsent changes keep the copy, so they send when that account signs in here
+// again. No Firebase imports here, so the rule can be tested in Node
+// (scripts/sign-out-left-copy-test.mts).
+
+export type LeftCopyResult = "notFlagged" | "unsent" | "cleared" | "otherTabs";
+
+/** flagged: the "clear later" mark is set; queuedWrites: changes waiting to be sent (null =
+ *  couldn't tell); clear: clears the copy ("otherTabs" while a tab still has it open) */
+export async function clearLeftCopyWith(deps: {
+  flagged: () => boolean;
+  queuedWrites: () => Promise<number | null>;
+  clear: () => Promise<"cleared" | "otherTabs">;
+}): Promise<LeftCopyResult> {
+  if (!deps.flagged()) return "notFlagged";
+  const queued = await deps.queuedWrites().catch(() => null);
+  // Couldn't tell: keep it (a lost check-off is worse than a copy kept a while longer).
+  // The mark stays, so a later signed-out visit looks again once they've been sent.
+  if (queued === null || queued > 0) return "unsent";
+  return deps.clear();
+}
+
+/** The database's own name for the saved copy (Firestore web SDK: "firestore/<app name>/
+ *  <project>/main", or "<project>.<database>" for a database other than the default) */
+export function savedCopyDbName(appName: string, projectId: string, database = "(default)"): string {
+  return `firestore/${appName}/${database === "(default)" ? projectId : `${projectId}.${database}`}/main`;
+}
+
+/** How many changes the saved copy still has waiting to be sent, read straight from
+ *  IndexedDB without starting the database (its "mutations" store holds every account's
+ *  unsent writes; a sent one is removed). 0 when there is no copy; null when it can't be
+ *  read. Never creates the database. */
+export function countQueuedWrites(idb: IDBFactory | undefined, dbName: string): Promise<number | null> {
+  return new Promise((resolve) => {
+    if (!idb) { resolve(null); return; }
+    let none = false;
+    let request: IDBOpenDBRequest;
+    try { request = idb.open(dbName); } catch { resolve(null); return; }
+    // No such database: opening would make an empty one, so stop the upgrade (nothing saved)
+    request.onupgradeneeded = () => { none = true; try { request.transaction?.abort(); } catch { /* aborted */ } };
+    request.onerror = () => resolve(none ? 0 : null);
+    request.onblocked = () => resolve(null);
+    request.onsuccess = () => {
+      const db = request.result;
+      const done = (n: number | null) => { try { db.close(); } catch { /* closed */ } resolve(n); };
+      if (!db.objectStoreNames.contains("mutations")) { done(0); return; }
+      try {
+        const count = db.transaction("mutations", "readonly").objectStore("mutations").count();
+        count.onsuccess = () => done(count.result);
+        count.onerror = () => done(null);
+      } catch { done(null); }
+    };
+  });
+}
