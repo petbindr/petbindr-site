@@ -1,5 +1,6 @@
 "use client";
 
+import Image from "next/image";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { track } from "@vercel/analytics";
 import { lateRecheckDelay, loadQueue, shouldAutoRefresh } from "./loadQueue";
@@ -430,8 +431,9 @@ function ActiveLink({ data, token, onChanged, onOutcome, pending, onQueued }: {
     <div className="space-y-6">
       <header className="text-center space-y-3">
         <a href="https://www.petbindr.com/?utm_source=sitterlink&utm_medium=sitter-page-logo" className="inline-block" aria-label="PetBindr">
-          {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img src="/logo.png" alt="PetBindr" width={120} height={36} style={{ height: "auto", width: 120 }} />
+          {/* Resized by Next (about 5 KB; the file itself is 1658 wide, 77 KB). The
+              offline worker keeps these too (swSource.ts kindOf) */}
+          <Image src="/logo.png" alt="PetBindr" width={120} height={39} loading="eager" style={{ height: "auto", width: 120 }} />
         </a>
         <div className="flex justify-center -space-x-3">
           {data.pets.map((p) => (

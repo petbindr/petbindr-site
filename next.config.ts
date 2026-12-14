@@ -1,6 +1,9 @@
 import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
+  // Next's usual sizes plus 560: the home page's screenshots are 280 wide, and
+  // on a 2x screen they were fetched at 640 (2026-12-14, Lighthouse)
+  images: { imageSizes: [32, 48, 64, 96, 128, 256, 384, 560] },
   // Tools and older browsers ask for /favicon.ico, which was a 404: the tab
   // icon made by app/icon.tsx (a PNG, which they accept) (2026-11-18 review, item 24)
   async rewrites() {
