@@ -14,7 +14,7 @@ import { httpsCallable } from "firebase/functions";
 import { firebase } from "./firebase";
 import { canDial } from "./sitter";
 import { Disclaimer, CallRow, PoisonLineRows, Footnote, ExpertLinks, KitChecklist } from "./EmergencyParts";
-import { sendOrQueue, savedText, NOT_SAVED } from "./saving";
+import { sendOrQueue, savedText, notSaved } from "./saving";
 import { EMERGENCY_NOTES_LIMIT, notesLength, expertLinks } from "./emergency";
 import { VetsEditor, ContactsEditor } from "./EmergencyEditors";
 import { storedVet, storedContact, stampMillis, type VetClinic, type EmergencyContact } from "./emergencyEdit";
@@ -184,8 +184,8 @@ function NotesEditor({ petId, initial, onDone }: { petId: string; initial: strin
     try {
       const how = await sendOrQueue(updateDoc(doc(firebase().db, "pets", petId), { emergencyNotes: text.trim() }));
       onDone(savedText("Emergency notes saved.", how));
-    } catch {
-      setError(NOT_SAVED);
+    } catch (e) {
+      setError(notSaved(e));
       setBusy(false);
     }
   }

@@ -19,7 +19,7 @@ import {
 } from "firebase/firestore";
 import { httpsCallable } from "firebase/functions";
 import { firebase } from "./firebase";
-import { NOT_SAVED, NOT_SENT_YET, clearRefused, onQueuedChange, queuedState, sendOrQueue } from "./saving";
+import { NOT_SENT_YET, clearRefused, notSaved, onQueuedChange, queuedState, sendOrQueue } from "./saving";
 import { undoOwnDose, undoOwnMeal, setOwnMealAmount, DOSE_KEPT, MEAL_KEPT } from "./undo";
 import { feedingChanges, newId, timeAt } from "./care";
 import { Card } from "./ui";
@@ -596,7 +596,7 @@ function AddFirstPet({ uid, more = false, onDone }: { uid: string; more?: boolea
       setName(""); setBirthday(""); setMealTime(""); setPortion(""); setBusy(false); onDone?.();
     } catch (err) {
       const code = (err as { code?: string }).code || "";
-      setError(code.includes("permission-denied") ? "Couldn't save your pet. Sign out and back in, then try again." : NOT_SAVED);
+      setError(code.includes("permission-denied") ? "Couldn't save your pet. Sign out and back in, then try again." : notSaved(err));
       setBusy(false);
     }
   }
@@ -718,7 +718,7 @@ function TaskRow({ task, showPet, zoneLabel, uid, myName, ownsPet, unknown, over
         ? `Someone else already logged this ${code === MEAL_KEPT ? "meal" : "dose"} before your check-off was sent, so theirs stays.`
         : code.includes("permission-denied")
         ? (isFeeding && !task.done ? "Someone else just checked this off. It'll update in a moment." : "You can't change this anymore. The owner may have changed who can see this pet.")
-        : NOT_SAVED);
+        : notSaved(err));
     } finally {
       setBusy(false);
     }
@@ -963,7 +963,7 @@ function Alerts({ uid, email, verified }: { uid: string; email: string; verified
   const [pushSaved, setPushSaved] = useState<PushEntry[]>([]);
   const [loadFailed, setLoadFailed] = useState(false);
   const [saving, setSaving] = useState(false);
-  const [error, setError] = useState(false);
+  const [error, setError] = useState<string | null>(null);
   useEffect(() => {
     getDoc(doc(firebase().db, "users", uid))
       .then((d) => {
@@ -989,12 +989,12 @@ function Alerts({ uid, email, verified }: { uid: string; email: string; verified
   if (!settings) return null;
   async function save(change: Partial<AlertSettings>) {
     setSaving(true);
-    setError(false);
+    setError(null);
     try {
       await sendOrQueue(setDoc(doc(firebase().db, "users", uid), change, { merge: true }));
       setSettings((s) => s && { ...s, ...change });
-    } catch {
-      setError(true);
+    } catch (e) {
+      setError(notSaved(e));
     } finally {
       setSaving(false);
     }
@@ -1046,7 +1046,7 @@ function Alerts({ uid, email, verified }: { uid: string; email: string; verified
         <p className="text-(--slate-gray)" style={smallStyle}>Missed doses and feedings are the same settings as in the iPhone app.</p>
         <BrowserNotifications uid={uid} saved={pushSaved} />
       </div>
-      {error && <p className="font-inter mt-2" style={{ fontSize: "14px", color: "var(--error-red)" }} role="alert">{NOT_SAVED}</p>}
+      {error && <p className="font-inter mt-2" style={{ fontSize: "14px", color: "var(--error-red)" }} role="alert">{error}</p>}
     </Card>
   );
 }

@@ -15,7 +15,7 @@
 import { useState } from "react";
 import { doc, setDoc, updateDoc } from "firebase/firestore";
 import { firebase } from "./firebase";
-import { NOT_SAVED, savedText, sendOrQueue } from "./saving";
+import { notSaved, savedText, sendOrQueue } from "./saving";
 import { healthRecordDoc, dayFromInput, notesChangedSinceOpened, parseWeight, vaccineDoc } from "./records";
 import { WEIGHT_UNITS, type WeightUnit } from "./health";
 import { deleteObject, ref } from "firebase/storage";
@@ -144,7 +144,7 @@ export default function AddToRecord({ petId, petName, uid, regularVet, lastUnit,
       }
       setMode(null);
     } catch (e) {
-      setError(e instanceof UploadRefused ? e.message : NOT_SAVED);
+      setError(e instanceof UploadRefused ? e.message : notSaved(e));
     } finally {
       setSaving(false);
     }

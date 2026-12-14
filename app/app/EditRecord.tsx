@@ -9,7 +9,7 @@
 import { useState } from "react";
 import { deleteDoc, doc, updateDoc } from "firebase/firestore";
 import { firebase } from "./firebase";
-import { NOT_DELETED, NOT_SAVED, savedText, sendOrQueue } from "./saving";
+import { notDeleted, notSaved, savedText, sendOrQueue } from "./saving";
 import { visitChanges, visitChangesOn, weightChanges, parseWeight, dayFromInput, type VisitEdit, type WeightEdit } from "./records";
 import { WEIGHT_UNITS, fmtDay, fmtWeight, toDate, type HealthRecord } from "./health";
 import { Files, PickFiles } from "./RecordFiles";
@@ -81,7 +81,7 @@ export default function EditRecord({ petId, record, onClose }: { petId: string; 
       }
       onClose(savedText(isWeight ? "Weight saved." : "Vet visit saved.", how));
     } catch (e) {
-      setError(e instanceof UploadRefused ? e.message : NOT_SAVED);
+      setError(e instanceof UploadRefused ? e.message : notSaved(e));
     } finally { setSaving(false); }
   }
 
@@ -98,7 +98,7 @@ export default function EditRecord({ petId, record, onClose }: { petId: string; 
       else how = await sendOrQueue(deleteDoc(doc(db, `pets/${petId}/healthRecords/${record.id}`)));
       onClose(savedText(isWeight ? "Weight deleted." : "Vet visit deleted.", how));
     } catch (e) {
-      setError(e instanceof UploadRefused ? e.message : NOT_DELETED);
+      setError(e instanceof UploadRefused ? e.message : notDeleted(e));
     } finally { setSaving(false); }
   }
 

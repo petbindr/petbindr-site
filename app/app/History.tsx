@@ -20,7 +20,7 @@ import {
   type HistoryRow,
 } from "./logHistory";
 import { glucoseText, glucoseUnitFor, parseGlucose, unitLabel, type GlucoseUnit } from "../s/glucose";
-import { NOT_SAVED, NOT_SENT_YET, sendOrQueue } from "./saving";
+import { NOT_SENT_YET, notSaved, sendOrQueue } from "./saving";
 
 type Props = {
   petId: string; petName: string; timeZone?: string;
@@ -265,8 +265,8 @@ function NoteEditor({ row, unit, petId, onDone, onSaved }: {
       onSaved(row.logId, { notes, glucose });
       if (how === "queued") setMessage(NOT_SENT_YET);
       else onDone();
-    } catch {
-      setMessage(NOT_SAVED);
+    } catch (e) {
+      setMessage(notSaved(e));
     } finally {
       setBusy(false);
     }
@@ -295,7 +295,7 @@ function NoteEditor({ row, unit, petId, onDone, onSaved }: {
         </button>
         <button className="underline text-(--slate-gray)" onClick={onDone}>Cancel</button>
       </div>
-      {message && <p role="status" style={{ color: message === NOT_SAVED ? RED : AMBER }}>{message}</p>}
+      {message && <p role="status" style={{ color: message === NOT_SENT_YET ? AMBER : RED }}>{message}</p>}
     </div>
   );
 }

@@ -69,3 +69,25 @@ export async function sendOrQueue(write: Promise<unknown>): Promise<"sent" | "qu
 
 /** A delete that failed and won't be sent later */
 export const NOT_DELETED = "Not deleted: couldn't reach PetBindr. Check your connection and try again.";
+
+// A save the rules refused reached PetBindr fine: saying "couldn't reach PetBindr"
+// sent people to check a connection that worked (list 77 #8). The rules don't say
+// which check failed, so the message names the two usual causes.
+
+/** True when the server answered and refused the write (the rules, a precondition) */
+export function isRefusal(e: unknown): boolean {
+  const code = (e as { code?: unknown } | null)?.code;
+  return typeof code === "string" && (code.includes("permission-denied") || code.includes("failed-precondition"));
+}
+
+/** A save the server refused */
+export const NOT_SAVED_REFUSED = "Not saved: PetBindr didn't accept this change. You may no longer have edit access to this pet, or a value is outside what's allowed (for example a weight of 0). Reload the page to see what's saved.";
+
+/** A delete the server refused */
+export const NOT_DELETED_REFUSED = "Not deleted: PetBindr didn't accept this. You may no longer have edit access to this pet. Reload the page to see what's saved.";
+
+/** The message for a failed save: refused, or not sent */
+export function notSaved(e: unknown): string { return isRefusal(e) ? NOT_SAVED_REFUSED : NOT_SAVED; }
+
+/** The message for a failed delete: refused, or not sent */
+export function notDeleted(e: unknown): string { return isRefusal(e) ? NOT_DELETED_REFUSED : NOT_DELETED; }

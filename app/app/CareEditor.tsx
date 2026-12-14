@@ -7,7 +7,7 @@
 import { useState } from "react";
 import { deleteField, doc, getDoc, setDoc, updateDoc } from "firebase/firestore";
 import { firebase } from "./firebase";
-import { NOT_SAVED, savedText, sendOrQueue } from "./saving";
+import { notSaved, savedText, sendOrQueue } from "./saving";
 import { feedingLogId, mealServedOn, repeatSummary, toDate, type MealRepeat } from "./today";
 import {
   ChangedElsewhere, FREQUENCIES, dayKey, frequencyOf, feedingChanges, instantIn, listZone, mealMoves, mealsOnClock, medicationChanges, newId, stampKeyWrites, newMedication, timesTaken, timeAt, timeInput, timesPerDay, frequencyForTimes,
@@ -23,7 +23,7 @@ const DAY_NAMES = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Frid
 function errorText(e: unknown): string {
   return e instanceof ChangedElsewhere
     ? `${e.message} Close this and open it again to see their change, then make yours.`
-    : NOT_SAVED;
+    : notSaved(e);
 }
 
 // MARK: - Feeding

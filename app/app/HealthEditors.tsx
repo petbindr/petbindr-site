@@ -23,13 +23,11 @@ import { fmtDayTime, wallInputs, fromWallInputs, nextOccurrence } from "./today"
 import { Files, PickFiles } from "./RecordFiles";
 import { attachToRecord, deleteRecordWithFiles, newId, ownedRecordPaths, uploadRecordFiles, uploadErrorMessage, UploadRefused, type PendingFile } from "./uploads";
 import { deleteObject, ref as fileRef } from "firebase/storage";
-import { NOT_DELETED, NOT_SAVED, savedText, sendOrQueue } from "./saving";
+import { notDeleted, notSaved, savedText, sendOrQueue } from "./saving";
 
 const input = "w-full rounded-lg px-3 py-2 font-inter text-(--charcoal)";
 const inputStyle = { border: "1px solid var(--field-border)", background: "var(--input-bg, white)", fontSize: "16px" };
 const labelCls = "block font-inter text-(--slate-gray) mb-1";
-const SAVE_ERROR = NOT_SAVED;
-const DELETE_ERROR = NOT_DELETED;
 
 function dayInput(d: Date | null): string {
   if (!d) return "";
@@ -157,7 +155,7 @@ export function VaccinesEditor({ petId, uid, records }: { petId: string; uid: st
         setDone(savedText("Vaccine saved.", how));
       }
       setEditing(null); setPending([]);
-    } catch (e) { setError(e instanceof UploadRefused ? e.message : SAVE_ERROR); } finally { setSaving(false); }
+    } catch (e) { setError(e instanceof UploadRefused ? e.message : notSaved(e)); } finally { setSaving(false); }
   }
 
   async function remove() {
@@ -175,7 +173,7 @@ export function VaccinesEditor({ petId, uid, records }: { petId: string; uid: st
       else how = await sendOrQueue(deleteDoc(doc(db, `pets/${petId}/healthRecords/${editing.id}`)));
       setDone(savedText("Vaccine deleted.", how)); setEditing(null);
     } catch (e) {
-      setError(e instanceof UploadRefused ? e.message : DELETE_ERROR);
+      setError(e instanceof UploadRefused ? e.message : notDeleted(e));
     } finally { setSaving(false); }
   }
 
@@ -314,7 +312,7 @@ export function AllergiesEditor({ petId, allergies, legacy = [] }: { petId: stri
         if (Object.keys(changes).length) how = await sendOrQueue(updateDoc(doc(db, `pets/${petId}/allergies/${editing.id}`), changes));
       }
       setDone(savedText(`${form.allergenName.trim()} saved.`, how)); setEditing(null);
-    } catch { setError(SAVE_ERROR); } finally { setSaving(false); }
+    } catch (e) { setError(notSaved(e)); } finally { setSaving(false); }
   }
   async function remove() {
     if (!editing || editing === "new") return;
@@ -323,7 +321,7 @@ export function AllergiesEditor({ petId, allergies, legacy = [] }: { petId: stri
     try {
       const how = await sendOrQueue(deleteDoc(doc(firebase().db, `pets/${petId}/allergies/${editing.id}`)));
       setDone(savedText("Allergy deleted.", how)); setEditing(null);
-    } catch { setError(DELETE_ERROR); } finally { setSaving(false); }
+    } catch (e) { setError(notDeleted(e)); } finally { setSaving(false); }
   }
 
   return (
@@ -503,7 +501,7 @@ export function RemindersEditor({ petId, uid, petName, petOwnerId, timeZone }: {
         if (Object.keys(changes).length) how = await sendOrQueue(updateDoc(doc(db, `customReminders/${editing.id}`), changes));
       }
       setDone(savedText(`${title.trim()} saved.`, how)); setEditing(null);
-    } catch { setError(SAVE_ERROR); } finally { setSaving(false); }
+    } catch (e) { setError(notSaved(e)); } finally { setSaving(false); }
   }
 
   // As the app's completeReminder: a repeating one makes its next one (same ID
@@ -540,7 +538,7 @@ export function RemindersEditor({ petId, uid, petName, petOwnerId, timeZone }: {
         await updateDoc(doc(db, `customReminders/${r.id}`), { isCompleted: true });
       }
       setDone(`${r.title} done.`);
-    } catch { setError(SAVE_ERROR); }
+    } catch (e) { setError(notSaved(e)); }
   }
 
   async function remove() {
@@ -550,7 +548,7 @@ export function RemindersEditor({ petId, uid, petName, petOwnerId, timeZone }: {
     try {
       const how = await sendOrQueue(deleteDoc(doc(firebase().db, `customReminders/${editing.id}`)));
       setDone(savedText("Reminder deleted.", how)); setEditing(null);
-    } catch { setError(DELETE_ERROR); } finally { setSaving(false); }
+    } catch (e) { setError(notDeleted(e)); } finally { setSaving(false); }
   }
 
   const now = new Date();

@@ -12,7 +12,7 @@ import { httpsCallable } from "firebase/functions";
 import { firebase } from "./firebase";
 import { canDial } from "./sitter";
 import { newId } from "./care";
-import { NOT_SAVED, savedText, sendOrQueue } from "./saving";
+import { notSaved, savedText, sendOrQueue } from "./saving";
 import {
   VET_SLOTS, VET_FIELDS, storedVet, vetForm, vetChanges, vetConflictText, type VetForm, type VetSlot,
   CONTACT_LIMITS, CONTACTS_MAX, CONTACTS_NEED_CONNECTION, relationships, contactForm, contactProblem, cleanContact,
@@ -86,8 +86,8 @@ export function VetsEditor({ petId, pet, onDone }: { petId: string; pet: PetWith
     try {
       const how = await sendOrQueue(updateDoc(doc(firebase().db, "pets", petId), changes));
       onDone(savedText("Vets saved.", how));
-    } catch {
-      setError(NOT_SAVED);
+    } catch (e) {
+      setError(notSaved(e));
       setSaving(false);
     }
   }
