@@ -16,7 +16,7 @@ import { telHref, canDial } from "./sitter";
 import { Files } from "./RecordFiles";
 import { petPhotoJpeg, setPetPhoto, requireOnline, uploadErrorMessage } from "./uploads";
 import { firebase } from "./firebase";
-import { toDate, repeatSummary, fmtDayTime, validZone, mealClockTime, type MedicationSchedule, type MealRepeat, type FeedingSchedule } from "./today";
+import { toDate, repeatSummary, fmtDueDay, validZone, mealClockTime, type MedicationSchedule, type MealRepeat, type FeedingSchedule } from "./today";
 import { storagePath } from "./storagePath";
 import { IPHONE_APP_NOT_OUT } from "./iphoneApp";
 import type { AllergyDoc } from "./HealthEditors";
@@ -434,7 +434,7 @@ export default function PetPage({ petId, onBack, sitter }: { petId: string; onBa
                   <p><span className="font-semibold">{r.title || "Reminder"}</span>{r.isCompleted ? <span className="text-(--slate-gray)"> · Done</span> : null}</p>
                   <p className="text-(--slate-gray)" style={{ fontSize: "14px" }}>
                     {/* On the pet's home clock, like the app (review 2026-12-01 #15) */}
-                    {d ? fmtDayTime(d, validZone(pet.homeTimeZone)) : ""}
+                    {d ? fmtDueDay(d, validZone(pet.homeTimeZone)) : ""}
                     {r.category && r.category !== "Custom" ? ` · ${r.category}` : ""}
                   </p>
                   {r.notes && <p className="whitespace-pre-line" style={{ fontSize: "14px" }}>{r.notes}</p>}

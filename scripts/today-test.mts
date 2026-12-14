@@ -1,5 +1,5 @@
 // Checks for app/app/today.ts (web Today list and check-offs). Run: node scripts/today-test.mts
-import { shouldGiveOn, tasksFor, feedingLogDoc, mealServedOn, repeatSummary, logsForSlot, doseLinks, mayChangeDose, doseChangeFields } from "../app/app/today.ts";
+import { shouldGiveOn, tasksFor, feedingLogDoc, mealServedOn, repeatSummary, logsForSlot, doseLinks, mayChangeDose, doseChangeFields, fmtDueDay, isPastDue } from "../app/app/today.ts";
 
 let ok = 0, bad = 0;
 const check = (label: string, cond: boolean) => { cond ? ok++ : bad++; console.log(cond ? "ok   " : "WRONG", label); };
@@ -247,6 +247,17 @@ check("Given After All: time given moves to now", giveFields.actualTime?.getTime
   const without = tasksFor({ petId: "rex", petName: "Rex", feeding: null, feedingLogs: [], medications: [med],
     medicationLogs: [{ id: "l1", scheduleId: "ins", scheduledTime: ts(due), actualTime: ts(new Date(2026, 11, 12, 8, 5)), ownerId: "u1", wasGiven: true, glucose: null }] }, day, { u1: "Priya" });
   check("glucose: none saved, none shown", without[0]?.done !== null && !("glucose" in (without[0]?.done || {})));
+}
+// A reminder with a date and no time (set at midnight) says "All day", not "12:00 AM" (Fresh list 78 #9)
+{
+  const den = "America/Denver";
+  const midnight = new Date("2026-12-10T07:00:00Z"); // 12:00 AM in Denver
+  check("all-day reminder: day and All day, no 12:00 AM", fmtDueDay(midnight, den).endsWith("· All day") && !fmtDueDay(midnight, den).includes("12:00"));
+  check("all-day is midnight in the pet's zone: the same moment in New York is 2:00 AM", fmtDueDay(midnight, "America/New_York").includes("2:00"));
+  check("a reminder at 9 AM keeps its time", fmtDueDay(new Date("2026-12-10T16:00:00Z"), den).includes("9:00"));
+  check("all-day reminder isn't past due on its own day", !isPastDue(midnight, new Date("2026-12-10T22:00:00Z"), den));
+  check("but is the next day", isPastDue(midnight, new Date("2026-12-11T08:00:00Z"), den));
+  check("a timed one is past due right after its time", isPastDue(new Date("2026-12-10T16:00:00Z"), new Date("2026-12-10T16:01:00Z"), den));
 }
 console.log(`\n${ok} ok, ${bad} wrong`);
 process.exit(bad ? 1 : 0);

@@ -11,6 +11,7 @@ import { keepForOffline } from "../app/offlineFiles";
 import { cardVets, emergencyCopyOf, saveCopy, dropCopy, readCopy, sweepCopies, type CopyVet, type CopyContact, type EmergencyCopy } from "./emergencyCopy";
 import { CALL_TIMEOUT_MS, callFunctionAt, isLimitedError, isPassingError } from "./callFunction";
 import { doseCard, earlyDose } from "./doseCard";
+import { isAllDay } from "../app/today";
 import {
   addPending, clearOutcomeNotes, flushNotes, flushPending, outcomeKey, pendingKey, queuedCheckOffs, readOutcome, readPending,
   newTapId, recordOutcome, settleRow, storageKey, undoPending, withFlushLock, withSent, type LocksLike, type Outcome, type PendingCheckOff,
@@ -520,7 +521,8 @@ function ActiveLink({ data, token, onChanged, onOutcome, pending, onQueued }: {
                         {r.done && <span className="text-(--slate-gray)"> · Done</span>}
                       </p>
                       <p className="text-(--slate-gray)" style={{ fontSize: "0.875rem" }}>
-                        {fmtDay(r.due, tz)}, {r.time}{r.category && r.category !== "Custom" ? ` · ${r.category}` : ""}
+                        {/* Set at midnight: a date with no time, "All day" like the app (Fresh list 78 #9) */}
+                        {fmtDay(r.due, tz)}{isAllDay(new Date(r.due), tz) ? " · All day" : `, ${r.time}`}{r.category && r.category !== "Custom" ? ` · ${r.category}` : ""}
                       </p>
                       {r.notes && <p className="whitespace-pre-line" style={{ fontSize: "0.875rem" }}>{r.notes}</p>}
                     </li>

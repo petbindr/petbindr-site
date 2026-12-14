@@ -177,6 +177,25 @@ export function fmtDayTime(d: Date, tz?: string): string {
   return `${d.toLocaleDateString([], { weekday: "short", month: "short", day: "numeric", ...z })}, ${d.toLocaleTimeString([], { hour: "numeric", minute: "2-digit", ...z })}`;
 }
 
+/** A reminder's due day on the pet's home clock: "Mon, Dec 1, 9:00 AM", or
+ *  "Mon, Dec 1 · All day" when it was set at midnight (a date with no time; the
+ *  app's AllDayRule, Fresh list 78 #9) instead of "12:00 AM". */
+export function fmtDueDay(d: Date, tz?: string): string {
+  if (!isAllDay(d, tz)) return fmtDayTime(d, tz);
+  return `${d.toLocaleDateString([], { weekday: "short", month: "short", day: "numeric", ...(tz ? { timeZone: tz } : {}) })} · All day`;
+}
+
+/** A reminder set at midnight (pet's zone) has a date and no time */
+export function isAllDay(d: Date, tz?: string): boolean {
+  const p = partsIn(d, tz);
+  return p.h === 0 && p.mi === 0;
+}
+
+/** Past due: an all-day reminder only once its day is over (the app's rule) */
+export function isPastDue(d: Date, now: Date, tz?: string): boolean {
+  return isAllDay(d, tz) ? d < now && !sameDay(d, now, tz) : d < now;
+}
+
 /** A date and time input's values ("2026-12-01", "09:00") for d on the pet's home clock */
 export function wallInputs(d: Date, tz?: string): { day: string; time: string } {
   const p = partsIn(d, tz);

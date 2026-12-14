@@ -19,7 +19,7 @@ import {
   type VaccineForm, type AllergyForm, type ReminderForm,
 } from "./records";
 import { toDate, fmtDay, latestVaccines, vaccineStatus, type HealthRecord } from "./health";
-import { fmtDayTime, wallInputs, fromWallInputs, nextOccurrence } from "./today";
+import { fmtDueDay, isPastDue, wallInputs, fromWallInputs, nextOccurrence } from "./today";
 import { Files, PickFiles } from "./RecordFiles";
 import { attachToRecord, deleteRecordWithFiles, newId, ownedRecordPaths, uploadRecordFiles, uploadErrorMessage, UploadRefused, type PendingFile } from "./uploads";
 import { deleteObject, ref as fileRef } from "firebase/storage";
@@ -563,14 +563,14 @@ export function RemindersEditor({ petId, uid, petName, petOwnerId, timeZone }: {
             <ul className="space-y-2 mb-3">
               {upcoming.map((r) => {
                 const d = r.date?.toDate();
-                const late = d && d < now;
+                const late = d && isPastDue(d, now, timeZone);
                 const repeatLabel = r.isRecurring ? REMINDER_REPEATS.find(([n]) => n === r.recurringFrequencyDays)?.[1] || `Every ${r.recurringFrequencyDays} days` : "";
                 return (
                   <li key={r.id} className="flex items-start gap-3 font-inter">
                     <div className="min-w-0 flex-1">
                       <p className="font-semibold text-(--charcoal)">{r.title}</p>
                       <p style={{ fontSize: "14px", color: late ? "var(--error-red)" : "var(--slate-gray)" }}>
-                        {d ? `${late ? "Was due " : ""}${fmtDayTime(d, timeZone)}` : ""}
+                        {d ? `${late ? "Was due " : ""}${fmtDueDay(d, timeZone)}` : ""}
                         {repeatLabel ? ` · ${repeatLabel}` : ""}
                         {r.private === true ? " · Private" : ""}
                         {addedBy(r) ? ` · Added by ${addedBy(r)}` : ""}
