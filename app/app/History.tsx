@@ -143,7 +143,7 @@ export default function History({ petId, petName, timeZone, medications, feeding
         const shown = rows.filter((r) => show === "all" || r.kind === show);
         return (
           <section key={day.getTime()} aria-label={dayLabel(day, readAt, tz)}>
-            <h4 className="font-semibold text-(--charcoal)" style={{ fontSize: "15px" }}>{dayLabel(day, readAt, tz)}</h4>
+            <h3 className="font-semibold text-(--charcoal)" style={{ fontSize: "15px" }}>{dayLabel(day, readAt, tz)}</h3>
             {shown.length === 0 ? (
               <p className="text-(--slate-gray)" style={{ fontSize: "14px" }}>{show === "feeding" ? "No meals" : show === "medication" ? "No doses" : "Nothing"} due or logged.</p>
             ) : (

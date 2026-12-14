@@ -314,7 +314,7 @@ export function MedicationEditor({ petId, med, onDone, tz }: { petId: string; me
                 onChange={(e) => set({ times: form.times.map((x, j) => (j === i ? e.target.value : x)) })} />
               {form.times.length > 1 && (
                 <button type="button" className="btn-ghost" style={{ padding: "8px 10px", minHeight: "44px" }} aria-label={`Remove time ${i + 1}`}
-                  onClick={() => { const times = form.times.filter((_, j) => j !== i); set({ times, frequency: frequencyForTimes(form.frequency, times.length) }); }}>✕</button>
+                  onClick={() => { const times = form.times.filter((_, j) => j !== i); set({ times, frequency: frequencyForTimes(form.frequency, times.length) }); }}><span aria-hidden="true">✕</span></button>
               )}
             </span>
           ))}
