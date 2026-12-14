@@ -74,20 +74,52 @@ export const NOT_DELETED = "Not deleted: couldn't reach PetBindr. Check your con
 // sent people to check a connection that worked (list 77 #8). The rules don't say
 // which check failed, so the message names the two usual causes.
 
-/** True when the server answered and refused the write (the rules, a precondition) */
+/** True when the server answered and refused the write (Firestore's or Storage's rules). Not
+ * failed-precondition: Firestore uses it for a missing index or a stopped client, not the rules */
 export function isRefusal(e: unknown): boolean {
+  const code = errorCode(e);
+  return code !== null && (code.includes("permission-denied") || code.includes("unauthorized"));
+}
+
+function errorCode(e: unknown): string | null {
   const code = (e as { code?: unknown } | null)?.code;
-  return typeof code === "string" && (code.includes("permission-denied") || code.includes("failed-precondition"));
+  return typeof code === "string" ? code : null;
+}
+
+// Only these (or no code at all) mean the write never got through; any other coded error
+// reached PetBindr, so "couldn't reach" would send people to check a connection that works.
+const NETWORK_CODES = ["unavailable", "deadline-exceeded", "network-request-failed", "retry-limit-exceeded"];
+
+/** True when the error means the write didn't get through (no signal, a timeout) or says nothing */
+export function isNotSent(e: unknown): boolean {
+  const code = errorCode(e);
+  return code === null || NETWORK_CODES.some((c) => code.includes(c));
 }
 
 /** A save the server refused */
-export const NOT_SAVED_REFUSED = "Not saved: PetBindr didn't accept this change. You may no longer have edit access to this pet, or a value is outside what's allowed (for example a weight of 0). Reload the page to see what's saved.";
+export const NOT_SAVED_REFUSED = "Not saved: PetBindr didn't accept this change. You may no longer have edit access to this pet, or a value is outside what's allowed. Reload the page to see what's saved.";
+
+/** A save or delete of something already deleted elsewhere */
+export const NOT_FOUND = "Not saved: this was deleted on another device. Reload the page to see what's saved.";
+
+/** Any other error PetBindr answered with */
+export const NOT_SAVED_OTHER = "Not saved: something went wrong. Reload the page and try again.";
+
+/** A delete that reached PetBindr and failed for another reason */
+export const NOT_DELETED_OTHER = "Not deleted: something went wrong. Reload the page and try again.";
 
 /** A delete the server refused */
 export const NOT_DELETED_REFUSED = "Not deleted: PetBindr didn't accept this. You may no longer have edit access to this pet. Reload the page to see what's saved.";
 
 /** The message for a failed save: refused, or not sent */
-export function notSaved(e: unknown): string { return isRefusal(e) ? NOT_SAVED_REFUSED : NOT_SAVED; }
+export function notSaved(e: unknown): string {
+  if (isRefusal(e)) return NOT_SAVED_REFUSED;
+  if (isNotSent(e)) return NOT_SAVED;
+  return errorCode(e)?.includes("not-found") ? NOT_FOUND : NOT_SAVED_OTHER;
+}
 
 /** The message for a failed delete: refused, or not sent */
-export function notDeleted(e: unknown): string { return isRefusal(e) ? NOT_DELETED_REFUSED : NOT_DELETED; }
+export function notDeleted(e: unknown): string {
+  if (isRefusal(e)) return NOT_DELETED_REFUSED;
+  return isNotSent(e) ? NOT_DELETED : NOT_DELETED_OTHER;
+}

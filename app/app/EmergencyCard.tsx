@@ -176,7 +176,7 @@ function NotesEditor({ petId, initial, onDone }: { petId: string; initial: strin
   const [text, setText] = useState(initial);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const count = notesLength(text);
+  const count = notesLength(text.trim()); // as saved
   const tooLong = count > EMERGENCY_NOTES_LIMIT;
 
   async function save() {

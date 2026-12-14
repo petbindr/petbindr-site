@@ -1,6 +1,6 @@
 // Checks for app/app/saving.ts (saves on /app with no signal, list 75 #4).
 // Run: node scripts/saving-test.mts (about 5 s: one save waits out the limit)
-import { NOT_DELETED, NOT_DELETED_REFUSED, NOT_SAVED, NOT_SAVED_REFUSED, NOT_SENT_YET, QUEUE_AFTER_MS, notDeleted, notSaved, clearRefused, onQueuedChange, queuedState, savedText, sendOrQueue } from "../app/app/saving.ts";
+import { NOT_DELETED, NOT_DELETED_REFUSED, NOT_SAVED, NOT_SAVED_REFUSED, NOT_FOUND, NOT_SAVED_OTHER, NOT_DELETED_OTHER, NOT_SENT_YET, QUEUE_AFTER_MS, notDeleted, notSaved, clearRefused, onQueuedChange, queuedState, savedText, sendOrQueue } from "../app/app/saving.ts";
 
 let ok = 0, bad = 0;
 const check = (label: string, cond: boolean) => { cond ? ok++ : bad++; console.log(cond ? "ok   " : "WRONG", label); };
@@ -12,11 +12,16 @@ onQueuedChange(() => { changes++; });
 // A refused save names the refusal, not the connection (list 77 #8)
 const fsErr = (code: string) => Object.assign(new Error("x"), { code });
 check("refused save (rules): says refused", notSaved(fsErr("permission-denied")) === NOT_SAVED_REFUSED);
-check("refused save (precondition): says refused", notSaved(fsErr("failed-precondition")) === NOT_SAVED_REFUSED);
+check("precondition (not the rules): not called refused", notSaved(fsErr("failed-precondition")) === NOT_SAVED_OTHER);
 check("refused save (storage-style code): says refused", notSaved(fsErr("firestore/permission-denied")) === NOT_SAVED_REFUSED);
 check("refused delete: says refused", notDeleted(fsErr("permission-denied")) === NOT_DELETED_REFUSED);
 check("no signal: says couldn't reach", notSaved(fsErr("unavailable")) === NOT_SAVED && notDeleted(fsErr("unavailable")) === NOT_DELETED);
 check("no code at all: says couldn't reach", notSaved(new Error("x")) === NOT_SAVED && notSaved(null) === NOT_SAVED && notSaved("x") === NOT_SAVED);
+check("storage refusal: says refused", notSaved(fsErr("storage/unauthorized")) === NOT_SAVED_REFUSED);
+check("timeouts: say couldn't reach", notSaved(fsErr("deadline-exceeded")) === NOT_SAVED && notSaved(fsErr("auth/network-request-failed")) === NOT_SAVED && notSaved(fsErr("storage/retry-limit-exceeded")) === NOT_SAVED);
+check("deleted elsewhere: says so", notSaved(fsErr("not-found")) === NOT_FOUND);
+check("other server answers: not blamed on the connection", notSaved(fsErr("invalid-argument")) === NOT_SAVED_OTHER && notSaved(fsErr("resource-exhausted")) === NOT_SAVED_OTHER && notDeleted(fsErr("not-found")) === NOT_DELETED_OTHER);
+check("other wording doesn't blame the connection", !/reach|connection/i.test(NOT_FOUND + NOT_SAVED_OTHER + NOT_DELETED_OTHER));
 check("refused wording doesn't blame the connection", !/reach|connection/i.test(NOT_SAVED_REFUSED + NOT_DELETED_REFUSED));
 
 // Online, the server answers: sent
