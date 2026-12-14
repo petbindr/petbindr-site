@@ -9,6 +9,7 @@
 // EmergencyEditors.tsx), so the card no longer sends them to the iPhone app.
 
 import { useEffect, useState } from "react";
+import { useFocusOnOpen } from "./focusOnOpen";
 import { doc, onSnapshot, updateDoc } from "firebase/firestore";
 import { httpsCallable } from "firebase/functions";
 import { firebase } from "./firebase";
@@ -190,8 +191,9 @@ function NotesEditor({ petId, initial, onDone }: { petId: string; initial: strin
     }
   }
 
+  const focusRef = useFocusOnOpen<HTMLDivElement>();
   return (
-    <div className="font-inter space-y-2">
+    <div ref={focusRef} className="font-inter space-y-2">
       <label className="block">
         <span className="sr-only">Emergency notes</span>
         <textarea value={text} onChange={(e) => setText(e.target.value)} rows={6}

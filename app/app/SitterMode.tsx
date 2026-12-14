@@ -8,6 +8,7 @@
 // nothing here can show or do more than the share allows.
 
 import { useEffect, useState } from "react";
+import { useFocusOnOpen } from "./focusOnOpen";
 import { collection, doc, setDoc, updateDoc, serverTimestamp } from "firebase/firestore";
 import { httpsCallable } from "firebase/functions";
 import { ref, uploadBytes, deleteObject } from "firebase/storage";
@@ -346,8 +347,9 @@ function VisitReportForm({ client: c, views, uid, sitterName, reportItems, onClo
     );
   }
 
+  const focusRef = useFocusOnOpen<HTMLDivElement>();
   return (
-    <div className="mt-4 rounded-xl p-4 space-y-4 font-inter" style={{ background: "var(--warm-cream)" }}>
+    <div ref={focusRef} className="mt-4 rounded-xl p-4 space-y-4 font-inter" style={{ background: "var(--warm-cream)" }}>
       <p className="font-fraunces font-semibold text-(--bindr-navy)" style={{ fontSize: "18px" }}>Visit report for {c.name}</p>
       {pets.length > 1 && (
         <fieldset>

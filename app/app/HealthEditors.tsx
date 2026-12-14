@@ -10,6 +10,7 @@
 // Edits save only the fields changed, so a change made in the app meanwhile
 // isn't put back (as the app's FieldMerge does).
 import { useEffect, useState } from "react";
+import { useFocusOnOpen } from "./focusOnOpen";
 import { collection, deleteDoc, doc, getDoc, onSnapshot, query, runTransaction, setDoc, updateDoc, where } from "firebase/firestore";
 import { firebase } from "./firebase";
 import {
@@ -185,6 +186,7 @@ export function VaccinesEditor({ petId, uid, records }: { petId: string; uid: st
   const earlier = vaccines.filter((r) => !latestIds.has(r.id));
   // The record as saved now (files added or removed meanwhile show)
   const live = editing && editing !== "new" ? records.find((r) => r.id === editing.id) || editing : null;
+  const focusRef = useFocusOnOpen<HTMLFormElement>(editing !== null);
   return (
     <Shell title="Vaccines">
       {editing === null ? (
@@ -238,7 +240,7 @@ export function VaccinesEditor({ petId, uid, records }: { petId: string; uid: st
           <Done text={done} />
         </>
       ) : (
-        <form className="space-y-3" onSubmit={(e) => { e.preventDefault(); save(); }}>
+        <form ref={focusRef} className="space-y-3" onSubmit={(e) => { e.preventDefault(); save(); }}>
           <Field id="vx-name" label="Vaccine">
             <input id="vx-name" className={input} style={inputStyle} value={name} placeholder="e.g. Rabies, DHPP, Bordetella"
               onChange={(e) => setName(e.target.value)} autoFocus={editing === "new"} />
@@ -324,6 +326,7 @@ export function AllergiesEditor({ petId, allergies, legacy = [] }: { petId: stri
     } catch (e) { setError(notDeleted(e)); } finally { setSaving(false); }
   }
 
+  const focusRef = useFocusOnOpen<HTMLFormElement>(editing !== null);
   return (
     <Shell title="Allergies" tone={list.some(lifeThreatening) ? "alert" : undefined}>
       {editing === null ? (
@@ -359,7 +362,7 @@ export function AllergiesEditor({ petId, allergies, legacy = [] }: { petId: stri
           <Done text={done} />
         </>
       ) : (
-        <form className="space-y-3" onSubmit={(e) => { e.preventDefault(); save(); }}>
+        <form ref={focusRef} className="space-y-3" onSubmit={(e) => { e.preventDefault(); save(); }}>
           <Field id="al-name" label="Allergic to">
             <input id="al-name" className={input} style={inputStyle} value={form.allergenName} placeholder="e.g. Chicken, Penicillin, Fleas"
               onChange={(e) => set("allergenName", e.target.value)} autoFocus={editing === "new"} />
@@ -552,6 +555,7 @@ export function RemindersEditor({ petId, uid, petName, petOwnerId, timeZone }: {
   }
 
   const now = new Date();
+  const focusRef = useFocusOnOpen<HTMLFormElement>(editing !== null);
   return (
     <Shell title="Reminders">
       {editing === null ? (
@@ -590,7 +594,7 @@ export function RemindersEditor({ petId, uid, petName, petOwnerId, timeZone }: {
           <Done text={done} />
         </>
       ) : (
-        <form className="space-y-3" onSubmit={(e) => { e.preventDefault(); save(); }}>
+        <form ref={focusRef} className="space-y-3" onSubmit={(e) => { e.preventDefault(); save(); }}>
           <Field id="rm-title" label="Reminder">
             <input id="rm-title" className={input} style={inputStyle} value={title} placeholder="e.g. Flea and tick dose"
               onChange={(e) => setTitle(e.target.value)} autoFocus={editing === "new"} />

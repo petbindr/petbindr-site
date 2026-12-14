@@ -7,6 +7,7 @@
 // the saveMyHousehold function, as the app's: that needs a connection, and says so.
 
 import { useState } from "react";
+import { useFocusOnOpen } from "./focusOnOpen";
 import { deleteField, doc, updateDoc } from "firebase/firestore";
 import { httpsCallable } from "firebase/functions";
 import { firebase } from "./firebase";
@@ -92,8 +93,9 @@ export function VetsEditor({ petId, pet, onDone }: { petId: string; pet: PetWith
     }
   }
 
+  const focusRef = useFocusOnOpen<HTMLFormElement>();
   return (
-    <form onSubmit={save} className="font-inter space-y-5" aria-label="Edit vets">
+    <form ref={focusRef} onSubmit={save} className="font-inter space-y-5" aria-label="Edit vets">
       {VET_SLOTS.map((slot) => (
         <fieldset key={slot.key} className="space-y-3">
           <legend className="font-semibold text-(--bindr-navy)" style={{ fontSize: "16px" }}>{slot.title}</legend>
@@ -174,8 +176,9 @@ export function ContactsEditor({ uid, mainOwner, petName, initial, basedOn, onSa
     );
   }
 
+  const focusRef = useFocusOnOpen<HTMLFormElement>();
   return (
-    <form onSubmit={save} className="font-inter space-y-3" aria-label="Edit emergency contacts">
+    <form ref={focusRef} onSubmit={save} className="font-inter space-y-3" aria-label="Edit emergency contacts">
       <p className="text-(--slate-gray)" style={{ fontSize: "14px" }}>
         {coOwner
           ? `These are the main owner's contacts for ${petName}. Everyone who owns ${petName} shares this one list and can change it. Sitters see it based on sharing permissions.`
@@ -220,8 +223,9 @@ function ContactEditor({ form: start, saved, isNew, onCancel, onDone }: {
   const problem = contactProblem(f, saved);
   const set = (k: keyof ContactForm) => (v: string) => setF((x) => ({ ...x, [k]: v }));
 
+  const focusRef = useFocusOnOpen<HTMLFormElement>();
   return (
-    <form className="font-inter space-y-3" aria-label={isNew ? "Add emergency contact" : "Edit emergency contact"}
+    <form ref={focusRef} className="font-inter space-y-3" aria-label={isNew ? "Add emergency contact" : "Edit emergency contact"}
       onSubmit={(e) => { e.preventDefault(); setTried(true); if (!problem) onDone(cleanContact(f)); }}>
       <h3 className="font-semibold text-(--bindr-navy)" style={{ fontSize: "16px" }}>{isNew ? "Add Emergency Contact" : "Edit Contact"}</h3>
       <Text id="contact-name" label="Name" value={f.name} onChange={set("name")} maxLength={CONTACT_LIMITS.name} autoComplete="off" />

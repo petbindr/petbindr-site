@@ -5,6 +5,7 @@
 // in care.ts; this is the form. The Firestore rules already let owners and
 // co-owners write the feeding schedule and medications (sitters can't).
 import { useState } from "react";
+import { useFocusOnOpen } from "./focusOnOpen";
 import { deleteField, doc, getDoc, setDoc, updateDoc } from "firebase/firestore";
 import { firebase } from "./firebase";
 import { notSaved, savedText, sendOrQueue } from "./saving";
@@ -122,8 +123,9 @@ export function FeedingEditor({ petId, schedule, onDone, tz }: { petId: string; 
     }
   }
 
+  const focusRef = useFocusOnOpen<HTMLFormElement>();
   return (
-    <form className="space-y-4" onSubmit={(e) => { e.preventDefault(); save(); }}>
+    <form ref={focusRef} className="space-y-4" onSubmit={(e) => { e.preventDefault(); save(); }}>
       <div className="grid gap-3 sm:grid-cols-2">
         <div>
           <label className={label} htmlFor="feed-food" style={{ fontSize: "14px" }}>Food</label>
@@ -286,8 +288,9 @@ export function MedicationEditor({ petId, med, onDone, tz }: { petId: string; me
     }
   }
 
+  const focusRef = useFocusOnOpen<HTMLFormElement>();
   return (
-    <form className="space-y-3" onSubmit={(e) => { e.preventDefault(); save(); }}>
+    <form ref={focusRef} className="space-y-3" onSubmit={(e) => { e.preventDefault(); save(); }}>
       <div className="grid gap-3 sm:grid-cols-2">
         <div>
           <label className={label} htmlFor="med-name" style={{ fontSize: "14px" }}>Medication</label>

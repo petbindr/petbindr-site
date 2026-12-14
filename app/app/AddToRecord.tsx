@@ -13,6 +13,7 @@
 // their own name, never changing or deleting one, nor the pet's notes (the rules
 // let them create only, createdBy themselves; files only new ones).
 import { useState } from "react";
+import { useFocusOnOpen } from "./focusOnOpen";
 import { doc, setDoc, updateDoc } from "firebase/firestore";
 import { firebase } from "./firebase";
 import { notSaved, savedText, sendOrQueue } from "./saving";
@@ -154,6 +155,7 @@ export default function AddToRecord({ petId, petName, uid, regularVet, lastUnit,
   const inputStyle = { border: "1px solid var(--field-border)", background: "var(--input-bg, white)", fontSize: "16px" };
   const label = "block font-inter text-(--slate-gray) mb-1";
 
+  const focusRef = useFocusOnOpen<HTMLFormElement>(mode !== null);
   return (
     <section className="rounded-2xl p-5 md:p-6" style={{ background: "var(--pure-white)", border: "1px solid var(--mist-gray)" }}>
       <h2 className="font-fraunces font-semibold mb-3" style={{ fontSize: "20px", color: "var(--bindr-navy)" }}>Add to {petName}&apos;s Record</h2>
@@ -174,7 +176,7 @@ export default function AddToRecord({ petId, petName, uid, regularVet, lastUnit,
       {done && mode === null && <p className="font-inter mt-3" style={{ fontSize: "15px", color: "var(--success-green)" }} role="status">✓ {done}</p>}
 
       {mode !== null && (
-        <form className="space-y-3" onSubmit={(e) => { e.preventDefault(); save(); }}>
+        <form ref={focusRef} className="space-y-3" onSubmit={(e) => { e.preventDefault(); save(); }}>
           {mode !== "notes" && (
             <div>
               <label className={label} htmlFor="rec-day" style={{ fontSize: "14px" }}>{mode === "weight" ? "Date" : mode === "vaccine" ? "Date given" : "Visit date"}</label>

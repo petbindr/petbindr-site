@@ -7,6 +7,7 @@
 // record's own files with it (HealthStore.deleteRecord: the record, then each
 // file). The rules let owners and co-owners update and delete health records.
 import { useState } from "react";
+import { useFocusOnOpen } from "./focusOnOpen";
 import { deleteDoc, doc, updateDoc } from "firebase/firestore";
 import { firebase } from "./firebase";
 import { notDeleted, notSaved, savedText, sendOrQueue } from "./saving";
@@ -107,8 +108,9 @@ export default function EditRecord({ petId, record, onClose }: { petId: string; 
   const today = dayInput(new Date());
   const weightBad = isWeight && w.weight.trim() !== "" && parseWeight(w.weight, w.unit) === null;
 
+  const focusRef = useFocusOnOpen<HTMLFormElement>();
   return (
-    <form className="space-y-3 rounded-xl p-4" style={{ border: "1px solid var(--mist-gray)" }} onSubmit={(e) => { e.preventDefault(); save(); }}
+    <form ref={focusRef} className="space-y-3 rounded-xl p-4" style={{ border: "1px solid var(--mist-gray)" }} onSubmit={(e) => { e.preventDefault(); save(); }}
       aria-label={`Edit ${label}`}>
       <Field id={id("day")} label={isWeight ? "Date" : "Visit date"}>
         <input id={id("day")} type="date" className={input} style={inputStyle} value={isWeight ? w.day : v.day} max={today}

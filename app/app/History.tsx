@@ -8,6 +8,7 @@
 // What it shows is decided in history.ts.
 
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { useFocusOnOpen } from "./focusOnOpen";
 import {
   collection, deleteField, doc, getDoc, getDocsFromServer, limit, orderBy, query, Timestamp, updateDoc, where,
   type QueryConstraint,
@@ -272,8 +273,9 @@ function NoteEditor({ row, unit, petId, onDone, onSaved }: {
     }
   }
 
+  const focusRef = useFocusOnOpen<HTMLDivElement>();
   return (
-    <div className="mt-2 space-y-2" style={{ fontSize: "14px" }}>
+    <div ref={focusRef} className="mt-2 space-y-2" style={{ fontSize: "14px" }}>
       <label className="block">
         <span className="text-(--charcoal)">Note</span>
         <textarea className="w-full rounded-lg px-2 py-1 mt-1" rows={2} maxLength={500} value={note} placeholder="e.g. Gave 2 units, ate well"
