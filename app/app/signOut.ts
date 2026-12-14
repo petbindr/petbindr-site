@@ -76,6 +76,10 @@ async function signOutRunning(keepSavedCopy: boolean): Promise<"cleared" | "kept
     // signed-out visit clear it once they've been sent, or once 30 days have passed. The clock starts now
     keptClock.set(Date.now());
     markLater();
+    // Stopped as on a clean sign-out (the waiting changes are already in the copy): left running signed out, it
+    // still shared the copy with this browser's other PetBindr tabs, and one signed in again there had every pet's
+    // reads refused ("Couldn't load …") until a reload (list 81 O2, two tabs in a real browser)
+    try { await terminate(db); forgetFirestore(); } catch { /* stopped on the next page load */ }
     note("kept");
     return "kept";
   }

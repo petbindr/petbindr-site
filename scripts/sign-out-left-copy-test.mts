@@ -171,7 +171,11 @@ function fakeIdb(dbs: Dbs, opts: { failCount?: boolean } = {}) {
   const so = readFileSync(new URL("../app/app/signOut.ts", import.meta.url), "utf8");
   const keep = so.slice(so.indexOf("if (keepSavedCopy) {"), so.indexOf('return "kept";\n  }'));
   check("D35: Sign Out Anyway starts the clock and marks the copy", keep.includes("keptClock.set(Date.now())") && keep.includes("markLater()"));
-  check("D35: both clears pass the clock", (so.match(/kept: keptClock/g) ?? []).length === 2);
+  // List 81 O2 (two tabs in a real browser): left running signed out, this tab's database had the other tab's
+  // reads refused after it signed in again, until a reload
+  const stop = keep.indexOf("await terminate(db); forgetFirestore();");
+  check("Sign Out Anyway stops this tab's database too, after the marks", stop > keep.indexOf("markLater()") && stop < keep.indexOf('note("kept")'));
+  check("D35: both clears pass the clock",(so.match(/kept: keptClock/g) ?? []).length === 2);
   check("D35: signOutHere says while it runs", so.includes("signOutHereState.running = true") && so.includes("signOutHereState.running = false"));
   const home = readFileSync(new URL("../app/app/HomeApp.tsx", import.meta.url), "utf8");
   const look = home.indexOf("m.clearLeftCopy()"), mark = home.indexOf("wasSignedIn && !signedIn && !signOutHereState.running");
