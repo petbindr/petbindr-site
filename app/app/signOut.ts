@@ -12,7 +12,7 @@ import { firebase, forgetFirestore } from "./firebase";
 import { GLUCOSE_SEEN_KEY } from "./glucoseSeen";
 import { forgetPushHere } from "./webPush";
 import { CLEAR_LATER_KEY, SIGN_OUT_NOTE_EVENT, SIGN_OUT_NOTE_KEY } from "./signedInHint";
-import { clearLeftCopyWith, countQueuedWrites, savedCopyDbName, type LeftCopyResult } from "./leftCopy";
+import { clearLeftCopyWith, countQueuedWrites, savedCopyDbName, whenAllSent, type LeftCopyResult } from "./leftCopy";
 
 function note(text: "kept" | "otherTabs") {
   try { storage("session")?.setItem(SIGN_OUT_NOTE_KEY, text); } catch { /* blocked */ }
@@ -32,6 +32,12 @@ export async function hasUnsentChanges(timeoutMs = 1500): Promise<boolean> {
     new Promise<boolean>((resolve) => setTimeout(() => resolve(false), timeoutMs)),
   ]);
   return !sent;
+}
+
+/** The Not Sent Yet box: `onSent` once everything waiting has been sent (leftCopy.ts
+ *  `whenAllSent`). Returns a stop function. */
+export function watchUntilSent(onSent: () => void): () => void {
+  return whenAllSent(() => waitForPendingWrites(firebase().db), onSent);
 }
 
 /**

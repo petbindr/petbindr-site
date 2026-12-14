@@ -1,7 +1,7 @@
 // Checks for app/app/leftCopy.ts (list 79 #10): a saved copy another tab kept open at
 // sign-out is cleared on a later signed-out visit only with nothing unsent in it.
 // Run: node scripts/sign-out-left-copy-test.mts
-import { clearLeftCopyWith, countQueuedWrites, savedCopyDbName } from "../app/app/leftCopy.ts";
+import { clearLeftCopyWith, countQueuedWrites, savedCopyDbName, whenAllSent } from "../app/app/leftCopy.ts";
 
 let ok = 0, bad = 0;
 const check = (label: string, cond: boolean) => { cond ? ok++ : bad++; console.log(cond ? "ok   " : "WRONG", label); };
@@ -75,6 +75,27 @@ function fakeIdb(dbs: Dbs, opts: { failCount?: boolean } = {}) {
   check("no IndexedDB at all: can't tell", (await countQueuedWrites(undefined, name)) === null);
   const throwing = { open: () => { throw new Error("SecurityError"); } } as unknown as IDBFactory;
   check("opening throws (private mode): can't tell", (await countQueuedWrites(throwing, name)) === null);
+}
+
+// --- The Not Sent Yet box hears when the changes have gone (list 80 O2, 9b)
+{
+  const tick = () => new Promise((r) => setTimeout(r, 0));
+  let sent = 0;
+  let release!: () => void;
+  whenAllSent(() => new Promise<void>((r) => { release = r; }), () => sent++);
+  await tick();
+  check("still waiting: box unchanged", sent === 0);
+  release(); await tick();
+  check("sent: box told once", sent === 1);
+  let late = 0;
+  let release2!: () => void;
+  const stop = whenAllSent(() => new Promise<void>((r) => { release2 = r; }), () => late++);
+  stop(); release2(); await tick();
+  check("box closed first: not told", late === 0);
+  let rejected = 0;
+  whenAllSent(() => Promise.reject(new Error("user changed")), () => rejected++);
+  await tick();
+  check("signed out meanwhile (rejects): not told", rejected === 0);
 }
 
 console.log(`\n${ok} ok, ${bad} wrong`);

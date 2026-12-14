@@ -175,7 +175,18 @@ function SignedIn({ user }: { user: User }) {
   // warning if changes are still waiting to be sent (signOut.ts)
   // ("failed": its code couldn't load, e.g. with no signal after a new version of the site;
   // it stayed on "Signing Out…" for good. List 75 review)
-  const [signingOut, setSigningOut] = useState<null | "busy" | "unsent" | "failed">(null);
+  // ("sent": the box was up and the changes then sent; it said "haven't been sent" for good
+  // before, list 80 S2. Its Sign Out checks again, for a change made meanwhile)
+  const [signingOut, setSigningOut] = useState<null | "busy" | "unsent" | "sent" | "failed">(null);
+  useEffect(() => {
+    if (signingOut !== "unsent") return;
+    let stop = () => {};
+    let closed = false;
+    import("./signOut").then(({ watchUntilSent }) => {
+      if (!closed) stop = watchUntilSent(() => setSigningOut((s) => (s === "unsent" ? "sent" : s)));
+    }, () => {});
+    return () => { closed = true; stop(); };
+  }, [signingOut]);
   async function startSignOut() {
     setSigningOut("busy");
     try {
@@ -405,7 +416,7 @@ function SignedIn({ user }: { user: User }) {
         <h1 className="font-fraunces font-semibold text-(--bindr-navy)" style={{ fontSize: "clamp(24px, 6vw, 32px)" }}>
           {first ? `Hi, ${first}` : "PetBindr"}
         </h1>
-        <button className="btn-ghost" style={{ padding: "8px 14px", fontSize: "15px" }} disabled={signingOut === "busy" || signingOut === "unsent"} onClick={startSignOut}>
+        <button className="btn-ghost" style={{ padding: "8px 14px", fontSize: "15px" }} disabled={signingOut === "busy" || signingOut === "unsent" || signingOut === "sent"} onClick={startSignOut}>
           {signingOut === "busy" ? "Signing Out…" : "Sign Out"}
         </button>
       </header>
@@ -427,6 +438,20 @@ function SignedIn({ user }: { user: User }) {
           <div className="flex flex-wrap gap-3">
             <button className="btn-coral" style={{ padding: "8px 16px" }} onClick={() => setSigningOut(null)} autoFocus>Stay Signed In</button>
             <button className="btn-ghost" style={{ padding: "8px 16px", color: "var(--error-red)" }} onClick={() => finishSignOut(true)}>Sign Out Anyway</button>
+          </div>
+        </div>
+      )}
+
+      {signingOut === "sent" && (
+        <div className="rounded-xl px-4 py-3 font-inter space-y-3" role="alertdialog" aria-labelledby="sent-title" aria-describedby="sent-text"
+          style={{ background: "var(--pure-white)", border: "2px solid var(--bindr-navy)" }}>
+          <p id="sent-title" className="font-semibold text-(--charcoal)">All Sent</p>
+          <p id="sent-text" className="text-(--charcoal)" style={{ fontSize: "15px" }}>
+            Your changes have been sent. You can sign out now.
+          </p>
+          <div className="flex flex-wrap gap-3">
+            <button className="btn-coral" style={{ padding: "8px 16px" }} onClick={startSignOut} autoFocus>Sign Out</button>
+            <button className="btn-ghost" style={{ padding: "8px 16px" }} onClick={() => setSigningOut(null)}>Stay Signed In</button>
           </div>
         </div>
       )}

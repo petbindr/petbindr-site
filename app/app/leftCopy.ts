@@ -56,3 +56,13 @@ export function countQueuedWrites(idb: IDBFactory | undefined, dbName: string): 
     };
   });
 }
+
+/** While the Not Sent Yet box shows (SignedIn.tsx): calls `onSent` once the changes that
+ *  were waiting have been sent, so the box stops saying they haven't (list 80 S2 finding,
+ *  fixed in O2). `wait` is Firestore's waitForPendingWrites: it rejects when the user
+ *  changes, which counts as not sent. Returns a stop function (box closed first). */
+export function whenAllSent(wait: () => Promise<unknown>, onSent: () => void): () => void {
+  let stopped = false;
+  wait().then(() => { if (!stopped) onSent(); }, () => {});
+  return () => { stopped = true; };
+}
