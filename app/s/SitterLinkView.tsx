@@ -521,8 +521,9 @@ function ActiveLink({ data, token, onChanged, onOutcome, pending, onQueued }: {
                         {r.done && <span className="text-(--slate-gray)"> · Done</span>}
                       </p>
                       <p className="text-(--slate-gray)" style={{ fontSize: "0.875rem" }}>
-                        {/* Set at midnight: a date with no time, "All day" like the app (Fresh list 78 #9) */}
-                        {fmtDay(r.due, tz)}{isAllDay(new Date(r.due), tz) ? " · All day" : `, ${r.time}`}{r.category && r.category !== "Custom" ? ` · ${r.category}` : ""}
+                        {/* Set at midnight: a date with no time, "All day" like the app (Fresh list 78 #9).
+                            In the pet's own zone, the one the server wrote r.time in (fl78 review #1) */}
+                        {fmtDay(r.due, pet.timeZone || tz)}{isAllDay(new Date(r.due), pet.timeZone || tz) ? " · All day" : `, ${r.time}`}{r.category && r.category !== "Custom" ? ` · ${r.category}` : ""}
                       </p>
                       {r.notes && <p className="whitespace-pre-line" style={{ fontSize: "0.875rem" }}>{r.notes}</p>}
                     </li>
