@@ -12,7 +12,7 @@ import { firebase, forgetFirestore } from "./firebase";
 import { GLUCOSE_SEEN_KEY } from "./glucoseSeen";
 import { forgetPushHere } from "./webPush";
 import { CLEAR_LATER_KEY, KEPT_SINCE_KEY, SIGN_OUT_NOTE_EVENT, SIGN_OUT_NOTE_KEY, signOutHereState } from "./signedInHint";
-import { clearIfNoneQueued, clearLeftCopyWith, countQueuedWrites, savedCopyDbName, whenAllSent, type KeptClock, type LeftCopyResult } from "./leftCopy";
+import { clearIfNoneQueued, clearLeftCopyWith, countQueuedWrites, forgetClockIfNoneQueued, savedCopyDbName, whenAllSent, type KeptClock, type LeftCopyResult } from "./leftCopy";
 import { forgetQueued } from "./saving";
 
 function note(text: "kept" | "keptForOthers" | "otherTabs") {
@@ -43,6 +43,16 @@ export async function hasUnsentChanges(timeoutMs = 1500): Promise<boolean> {
     new Promise<boolean>((resolve) => setTimeout(() => resolve(false), timeoutMs)),
   ]);
   return !sent;
+}
+
+/** Signed in (HomeApp): once this account's changes have been sent and none of any account's wait in the copy,
+ *  the 30-day clock of an older Sign Out Anyway stops (leftCopy.ts `forgetClockIfNoneQueued`, review fl81 c-3) */
+export function forgetKeptClockOnceSent(): void {
+  if (keptClock.since() === null) return;
+  const { db } = firebase();
+  whenAllSent(() => waitForPendingWrites(db), () => {
+    queuedIn(db).then((n) => forgetClockIfNoneQueued(n, keptClock), () => {});
+  });
 }
 
 /** The Not Sent Yet box: `onSent` once everything waiting has been sent (leftCopy.ts

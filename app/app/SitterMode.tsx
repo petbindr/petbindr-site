@@ -335,6 +335,8 @@ function VisitReportForm({ client: c, views, uid, sitterName, reportItems, onClo
     }
   }
 
+  // Before the early return: a hook after it ran one fewer time once the report was sent, and React threw (review fl81 c-1)
+  const focusRef = useFocusOnOpen<HTMLDivElement>(!sentAt);
   if (sentAt) {
     return (
       <div className="mt-4 rounded-xl p-4 font-inter" style={{ background: "var(--warm-cream)" }} role="status">
@@ -347,7 +349,6 @@ function VisitReportForm({ client: c, views, uid, sitterName, reportItems, onClo
     );
   }
 
-  const focusRef = useFocusOnOpen<HTMLDivElement>();
   return (
     <div ref={focusRef} className="mt-4 rounded-xl p-4 space-y-4 font-inter" style={{ background: "var(--warm-cream)" }}>
       <p className="font-fraunces font-semibold text-(--bindr-navy)" style={{ fontSize: "18px" }}>Visit report for {c.name}</p>

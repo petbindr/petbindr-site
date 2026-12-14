@@ -2,7 +2,7 @@
 // sign-out is cleared on a later signed-out visit only with nothing unsent in it.
 // Run: node scripts/sign-out-left-copy-test.mts
 import { readFileSync } from "node:fs";
-import { clearIfNoneQueued, clearLeftCopyWith, countQueuedWrites, FORGET_AFTER_MS, keepsCopy, savedCopyDbName, whenAllSent, type KeptClock } from "../app/app/leftCopy.ts";
+import { clearIfNoneQueued, clearLeftCopyWith, countQueuedWrites, FORGET_AFTER_MS, forgetClockIfNoneQueued, keepsCopy, savedCopyDbName, whenAllSent, type KeptClock } from "../app/app/leftCopy.ts";
 
 let ok = 0, bad = 0;
 const check = (label: string, cond: boolean) => { cond ? ok++ : bad++; console.log(cond ? "ok   " : "WRONG", label); };
@@ -140,6 +140,12 @@ function fakeIdb(dbs: Dbs, opts: { failCount?: boolean } = {}) {
   k.c.now = t0 + 30 * day;
   check("D35: 30 days later: no longer kept", !keepsCopy(2, k.kept));
   check("D35: nothing queued: not kept", !keepsCopy(0, clock(t0, t0).kept));
+  // Review fl81 c-3: an old clock stops once nothing waits, so later changes get their own 30 days
+  check("c-3: nothing queued stops an old clock", (() => { const x = clock(t0 - 40 * 24 * 3600 * 1000, t0); keepsCopy(0, x.kept); return x.c.value === null; })());
+  check("c-3: signed in, all sent, none queued: clock stopped", (() => { const x = clock(t0 - 40 * 24 * 3600 * 1000, t0); forgetClockIfNoneQueued(0, x.kept); return x.c.value === null; })());
+  check("c-3: ... another account's changes still queued: clock kept", (() => { const x = clock(t0 - 5, t0); forgetClockIfNoneQueued(2, x.kept); return x.c.value === t0 - 5; })());
+  check("c-3: ... can't tell: clock kept", (() => { const x = clock(t0 - 5, t0); forgetClockIfNoneQueued(null, x.kept); return x.c.value === t0 - 5; })());
+  check("c-3: then changes left 40 days after the old Sign Out Anyway: kept, a new 30 days", (() => { const x = clock(t0 - 40 * 24 * 3600 * 1000, t0); forgetClockIfNoneQueued(0, x.kept); return keepsCopy(3, x.kept) && x.c.value === t0; })());
   check("D35: can't tell: kept, clock untouched", (() => { const x = clock(null, t0); return keepsCopy(null, x.kept) && x.c.value === null; })());
   check("D35: no clock given (older callers): kept as before", keepsCopy(3));
   check("D35: an unreadable stored time restarts the clock", (() => { const x = clock(NaN, t0); return keepsCopy(1, x.kept) && x.c.value === t0; })());

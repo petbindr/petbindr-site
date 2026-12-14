@@ -20,7 +20,7 @@ import type { User } from "firebase/auth";
 import { track } from "@vercel/analytics";
 import { signupSource } from "@/lib/signupSource";
 import { Card, Field, LinkButton } from "./ui";
-import { SIGNED_IN_HINT, CLEAR_LATER_KEY, SIGN_OUT_NOTE_KEY, SIGN_OUT_NOTE_EVENT, signOutHereState } from "./signedInHint";
+import { SIGNED_IN_HINT, CLEAR_LATER_KEY, KEPT_SINCE_KEY, SIGN_OUT_NOTE_KEY, SIGN_OUT_NOTE_EVENT, signOutHereState } from "./signedInHint";
 
 
 const loadSignedIn = () => import("./SignedIn");
@@ -64,6 +64,8 @@ export default function HomeApp() {
         // is marked to clear on a later signed-out visit, kept only while changes wait in it, 30 days at most (D35 a).
         // After the look above, so it doesn't clear a copy this tab's database still has open
         try { if (wasSignedIn && !signedIn && !signOutHereState.running) localStorage.setItem(CLEAR_LATER_KEY, "1"); } catch {}
+        // An older Sign Out Anyway's 30 days stop once everything is sent (review fl81 c-3)
+        try { if (signedIn && localStorage.getItem(KEPT_SINCE_KEY) !== null) import("./signOut").then((m) => m.forgetKeptClockOnceSent()).catch(() => {}); } catch {}
         wasSignedIn = signedIn;
         setUser(signedIn ? u : null);
       });

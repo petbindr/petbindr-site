@@ -19,12 +19,20 @@ export type KeptClock = { since: () => number | null; set: (ms: number | null) =
 /** Whether `queued` changes still keep the copy: can't tell (null) keeps it; queued ones keep it for 30 days from
  *  when they were first seen (the clock starts at the first look that finds them). D35 a */
 export function keepsCopy(queued: number | null, kept?: KeptClock): boolean {
-  if (queued === 0) return false;
+  // Nothing waits: the clock is stopped, so changes left later start their own 30 days (review fl81 c-3)
+  if (queued === 0) { kept?.set(null); return false; }
   if (queued === null || !kept) return true;
   const now = kept.now ? kept.now() : Date.now();
   const since = kept.since();
   if (since === null || !Number.isFinite(since)) { kept.set(now); return true; }
   return now - since < FORGET_AFTER_MS;
+}
+
+/** Signed in and everything sent (signOut.ts `forgetKeptClockOnceSent`): with no account's changes left in the
+ *  copy the clock stops. It kept running from an older Sign Out Anyway, so changes left unsent by a later
+ *  sign-out the server made were cleared at once instead of kept 30 days (review fl81 c-3). */
+export function forgetClockIfNoneQueued(queued: number | null, kept: KeptClock): void {
+  if (queued === 0) kept.set(null);
 }
 
 /** Clears and, once cleared, stops the clock */

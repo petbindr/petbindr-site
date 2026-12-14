@@ -43,5 +43,32 @@ const health = readFileSync(join(dir, "HealthEditors.tsx"), "utf8");
 check("HealthEditors: on opening an editor, not when the list shows", (health.match(/useFocusOnOpen<HTMLFormElement>\(editing !== null\)/g) || []).length === 3);
 check("AddToRecord: on choosing what to add", readFileSync(join(dir, "AddToRecord.tsx"), "utf8").includes("useFocusOnOpen<HTMLFormElement>(mode !== null)"));
 
+// Review fl81 c-1/c-2: a hook after an early return runs a different number of times from one draw to the next,
+// and React throws (the visit report once sent; a contact's editor in the emergency contacts). Every call comes
+// before any return of its component (a component: a top-level function; a return at its own depth, 2 spaces,
+// or inside one of its if blocks, 4 spaces; a cleanup's `return () =>` doesn't count)
+function hookAfterReturn(src: string): string[] {
+  const lines = src.split("\n");
+  const found: string[] = [];
+  let returned: number | null = null;
+  let opener = "";
+  lines.forEach((line, i) => {
+    if (/^(export )?(default )?function /.test(line)) { returned = null; opener = ""; return; }
+    // the component's own block that a 4-space line is in: an if counts, a helper function or callback doesn't
+    if (/^ {2}\S/.test(line)) opener = line;
+    const ownReturn = /^ {2}return\b/.test(line) || (/^ {4}return\b/.test(line) && /^ {2}(\} else|if \()/.test(opener));
+    if (ownReturn && !/return \(\) =>/.test(line)) returned ??= i + 1;
+    if (line.includes("useFocusOnOpen<") && returned !== null) found.push(`line ${i + 1} after the return on ${returned}`);
+  });
+  return found;
+}
+for (const file of Object.keys(uses)) {
+  const late = hookAfterReturn(readFileSync(join(dir, file), "utf8"));
+  check(`${file}: no focus hook after an early return${late.length ? ` (${late.join("; ")})` : ""}`, late.length === 0);
+}
+check("the check finds one (the sent visit report as it was)", hookAfterReturn("function F() {\n  if (sentAt) {\n    return (<p/>);\n  }\n  const focusRef = useFocusOnOpen<HTMLDivElement>();\n}").length === 1);
+check("SitterMode: the visit report's hook knows when it's sent", readFileSync(join(dir, "SitterMode.tsx"), "utf8").includes("useFocusOnOpen<HTMLDivElement>(!sentAt)"));
+check("EmergencyEditors: the contacts list's hook knows when a contact is open", readFileSync(join(dir, "EmergencyEditors.tsx"), "utf8").includes("useFocusOnOpen<HTMLFormElement>(!editing)"));
+
 console.log(`\n${ok} ok, ${bad} wrong`);
 process.exit(bad ? 1 : 0);

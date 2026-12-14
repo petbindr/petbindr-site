@@ -164,6 +164,8 @@ export function ContactsEditor({ uid, mainOwner, petName, initial, basedOn, onSa
     }
   }
 
+  // Before the early return (review fl81 c-2: React threw when a contact's editor opened or closed)
+  const focusRef = useFocusOnOpen<HTMLFormElement>(!editing);
   if (editing) {
     const saved = editing.index === null ? null : list[editing.index];
     return (
@@ -176,7 +178,6 @@ export function ContactsEditor({ uid, mainOwner, petName, initial, basedOn, onSa
     );
   }
 
-  const focusRef = useFocusOnOpen<HTMLFormElement>();
   return (
     <form ref={focusRef} onSubmit={save} className="font-inter space-y-3" aria-label="Edit emergency contacts">
       <p className="text-(--slate-gray)" style={{ fontSize: "14px" }}>
