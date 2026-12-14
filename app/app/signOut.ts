@@ -11,8 +11,8 @@ import { clearIndexedDbPersistence, terminate, waitForPendingWrites, type Firest
 import { firebase, forgetFirestore } from "./firebase";
 import { GLUCOSE_SEEN_KEY } from "./glucoseSeen";
 import { forgetPushHere } from "./webPush";
-import { CLEAR_LATER_KEY, SIGN_OUT_NOTE_EVENT, SIGN_OUT_NOTE_KEY } from "./signedInHint";
-import { clearIfNoneQueued, clearLeftCopyWith, countQueuedWrites, savedCopyDbName, whenAllSent, type LeftCopyResult } from "./leftCopy";
+import { CLEAR_LATER_KEY, KEPT_SINCE_KEY, SIGN_OUT_NOTE_EVENT, SIGN_OUT_NOTE_KEY, signOutHereState } from "./signedInHint";
+import { clearIfNoneQueued, clearLeftCopyWith, countQueuedWrites, savedCopyDbName, whenAllSent, type KeptClock, type LeftCopyResult } from "./leftCopy";
 import { forgetQueued } from "./saving";
 
 function note(text: "kept" | "keptForOthers" | "otherTabs") {
@@ -22,6 +22,16 @@ function note(text: "kept" | "keptForOthers" | "otherTabs") {
 
 function storage(kind: "local" | "session"): Storage | null {
   try { return kind === "local" ? window.localStorage : window.sessionStorage; } catch { return null; }
+}
+
+/** When changes were first seen left unsent in the copy (D35 a, leftCopy.ts `keepsCopy`) */
+const keptClock: KeptClock = {
+  since: () => { try { const v = storage("local")?.getItem(KEPT_SINCE_KEY); return v ? Number(v) : null; } catch { return null; } },
+  set: (ms) => { try { if (ms === null) storage("local")?.removeItem(KEPT_SINCE_KEY); else storage("local")?.setItem(KEPT_SINCE_KEY, String(ms)); } catch { /* blocked */ } },
+};
+
+function markLater() {
+  try { storage("local")?.setItem(CLEAR_LATER_KEY, "1"); } catch { /* blocked */ }
 }
 
 /** Whether changes made in this browser haven't reached PetBindr yet: everything sent
@@ -47,6 +57,11 @@ export function watchUntilSent(onSent: () => void): () => void {
  * another tab has it open, left to clear later ("otherTabs").
  */
 export async function signOutHere({ keepSavedCopy }: { keepSavedCopy: boolean }): Promise<"cleared" | "kept" | "otherTabs"> {
+  signOutHereState.running = true;
+  try { return await signOutRunning(keepSavedCopy); } finally { signOutHereState.running = false; }
+}
+
+async function signOutRunning(keepSavedCopy: boolean): Promise<"cleared" | "kept" | "otherTabs"> {
   const { auth, db } = firebase();
   window.location.hash = "";
   // Which medications take glucose readings: pet details too (glucoseSeen.ts)
@@ -57,6 +72,10 @@ export async function signOutHere({ keepSavedCopy }: { keepSavedCopy: boolean })
   // The "saved on this device" notice was this account's (saving.ts); the page isn't reloaded
   forgetQueued();
   if (keepSavedCopy) {
+    // Kept for 30 days at most, and only while changes are still waiting in it (D35 a): the mark has a later
+    // signed-out visit clear it once they've been sent, or once 30 days have passed. The clock starts now
+    keptClock.set(Date.now());
+    markLater();
     note("kept");
     return "kept";
   }
@@ -66,7 +85,8 @@ export async function signOutHere({ keepSavedCopy }: { keepSavedCopy: boolean })
   const result = await clearIfNoneQueued({
     queuedWrites: () => queuedIn(db),
     clear: () => clearCopy(db, false),
-    markLater: () => { try { storage("local")?.setItem(CLEAR_LATER_KEY, "1"); } catch { /* blocked */ } },
+    markLater,
+    kept: keptClock,
   });
   if (result === "unsent") { note("keptForOthers"); return "kept"; }
   if (result === "otherTabs") note("otherTabs");
@@ -101,5 +121,6 @@ export async function clearLeftCopy(): Promise<LeftCopyResult> {
     flagged: () => storage("local")?.getItem(CLEAR_LATER_KEY) === "1",
     queuedWrites: () => queuedIn(firebase().db),
     clear: () => clearCopy(firebase().db, false),
+    kept: keptClock,
   });
 }

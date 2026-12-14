@@ -7,19 +7,48 @@
 
 export type LeftCopyResult = "notFlagged" | "unsent" | "cleared" | "otherTabs";
 
+/** How long changes left unsent in the saved copy keep it (D35 a, Richard 2026-12-14; list 81 O1): after that a
+ *  clean sign-out or a signed-out visit clears it, so other people's pet details don't stay in a shared browser
+ *  for good. As the app's SignOutCopyRule.forgetAfter */
+export const FORGET_AFTER_MS = 30 * 24 * 3600 * 1000;
+
+/** When changes were first seen left unsent in the copy (localStorage, signedInHint.ts KEPT_SINCE_KEY). `now`
+ *  for the tests */
+export type KeptClock = { since: () => number | null; set: (ms: number | null) => void; now?: () => number };
+
+/** Whether `queued` changes still keep the copy: can't tell (null) keeps it; queued ones keep it for 30 days from
+ *  when they were first seen (the clock starts at the first look that finds them). D35 a */
+export function keepsCopy(queued: number | null, kept?: KeptClock): boolean {
+  if (queued === 0) return false;
+  if (queued === null || !kept) return true;
+  const now = kept.now ? kept.now() : Date.now();
+  const since = kept.since();
+  if (since === null || !Number.isFinite(since)) { kept.set(now); return true; }
+  return now - since < FORGET_AFTER_MS;
+}
+
+/** Clears and, once cleared, stops the clock */
+async function clearAndForget(clear: () => Promise<"cleared" | "otherTabs">, kept?: KeptClock): Promise<"cleared" | "otherTabs"> {
+  const result = await clear();
+  if (result === "cleared") kept?.set(null);
+  return result;
+}
+
 /** flagged: the "clear later" mark is set; queuedWrites: changes waiting to be sent (null =
  *  couldn't tell); clear: clears the copy ("otherTabs" while a tab still has it open) */
 export async function clearLeftCopyWith(deps: {
   flagged: () => boolean;
   queuedWrites: () => Promise<number | null>;
   clear: () => Promise<"cleared" | "otherTabs">;
+  /** D35 a: changes unsent for 30 days no longer keep it */
+  kept?: KeptClock;
 }): Promise<LeftCopyResult> {
   if (!deps.flagged()) return "notFlagged";
   const queued = await deps.queuedWrites().catch(() => null);
   // Couldn't tell: keep it (a lost check-off is worse than a copy kept a while longer).
   // The mark stays, so a later signed-out visit looks again once they've been sent.
-  if (queued === null || queued > 0) return "unsent";
-  return deps.clear();
+  if (keepsCopy(queued, deps.kept)) return "unsent";
+  return clearAndForget(deps.clear, deps.kept);
 }
 
 /** The database's own name for the saved copy (Firestore web SDK: "firestore/<app name>/
@@ -78,8 +107,10 @@ export async function clearIfNoneQueued(deps: {
   /** Sets the "clear later" mark: a kept copy is cleared on a later signed-out visit once
    *  nothing waits in it (clearLeftCopyWith); without it the copy stayed for good (review fl80) */
   markLater: () => void;
+  /** D35 a: changes unsent for 30 days no longer keep it */
+  kept?: KeptClock;
 }): Promise<"cleared" | "otherTabs" | "unsent"> {
   const queued = await deps.queuedWrites().catch(() => null);
-  if (queued === null || queued > 0) { deps.markLater(); return "unsent"; }
-  return deps.clear();
+  if (keepsCopy(queued, deps.kept)) { deps.markLater(); return "unsent"; }
+  return clearAndForget(deps.clear, deps.kept);
 }

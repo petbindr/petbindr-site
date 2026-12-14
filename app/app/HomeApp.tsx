@@ -20,7 +20,7 @@ import type { User } from "firebase/auth";
 import { track } from "@vercel/analytics";
 import { signupSource } from "@/lib/signupSource";
 import { Card, Field, LinkButton } from "./ui";
-import { SIGNED_IN_HINT, CLEAR_LATER_KEY, SIGN_OUT_NOTE_KEY, SIGN_OUT_NOTE_EVENT } from "./signedInHint";
+import { SIGNED_IN_HINT, CLEAR_LATER_KEY, SIGN_OUT_NOTE_KEY, SIGN_OUT_NOTE_EVENT, signOutHereState } from "./signedInHint";
 
 
 const loadSignedIn = () => import("./SignedIn");
@@ -51,6 +51,7 @@ export default function HomeApp() {
       const [{ firebase, webAppConfigured }, { onAuthStateChanged }] = await Promise.all([import("./firebase"), import("firebase/auth")]);
       if (cancelled) return;
       if (!webAppConfigured) { setConfigured(false); return; }
+      let wasSignedIn = false;
       stop = onAuthStateChanged(firebase().auth, (u) => {
         const signedIn = !!u && !u.isAnonymous;
         try { if (signedIn) localStorage.setItem(SIGNED_IN_HINT, "1"); else localStorage.removeItem(SIGNED_IN_HINT); } catch {}
@@ -59,6 +60,11 @@ export default function HomeApp() {
         if (!signedIn) import("./saving").then((m) => m.forgetQueued()).catch(() => {});
         // A saved copy another tab kept from being cleared at sign-out (list 75 #9)
         try { if (!signedIn && localStorage.getItem(CLEAR_LATER_KEY) === "1") import("./signOut").then((m) => m.clearLeftCopy()).catch(() => {}); } catch {}
+        // Signed out by the server (account disabled, sign-in revoked) or in another tab, with no check first: the copy
+        // is marked to clear on a later signed-out visit, kept only while changes wait in it, 30 days at most (D35 a).
+        // After the look above, so it doesn't clear a copy this tab's database still has open
+        try { if (wasSignedIn && !signedIn && !signOutHereState.running) localStorage.setItem(CLEAR_LATER_KEY, "1"); } catch {}
+        wasSignedIn = signedIn;
         setUser(signedIn ? u : null);
       });
     })();
@@ -168,7 +174,7 @@ function SignedOut() {
         if (!n) return;
         sessionStorage.removeItem(SIGN_OUT_NOTE_KEY);
         setSignOutNote(n === "kept"
-          ? "You're signed out. The changes not sent yet stay in this browser and send after you sign in here again."
+          ? "You're signed out. The changes not sent yet stay in this browser and send after you sign in here again (within 30 days)."
           : n === "keptForOthers"
           ? "You're signed out. This browser keeps its saved copy of pet details: some changes made here haven't been sent yet (from another tab or account). They send when that account signs in here again; the copy is removed after that."
           : "You're signed out. Close any other PetBindr tabs: this browser's saved copy of your pets' details is removed once they're closed and this page opens again.");

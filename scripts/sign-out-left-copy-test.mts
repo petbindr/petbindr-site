@@ -2,7 +2,7 @@
 // sign-out is cleared on a later signed-out visit only with nothing unsent in it.
 // Run: node scripts/sign-out-left-copy-test.mts
 import { readFileSync } from "node:fs";
-import { clearIfNoneQueued, clearLeftCopyWith, countQueuedWrites, savedCopyDbName, whenAllSent } from "../app/app/leftCopy.ts";
+import { clearIfNoneQueued, clearLeftCopyWith, countQueuedWrites, FORGET_AFTER_MS, keepsCopy, savedCopyDbName, whenAllSent, type KeptClock } from "../app/app/leftCopy.ts";
 
 let ok = 0, bad = 0;
 const check = (label: string, cond: boolean) => { cond ? ok++ : bad++; console.log(cond ? "ok   " : "WRONG", label); };
@@ -121,6 +121,61 @@ function fakeIdb(dbs: Dbs, opts: { failCount?: boolean } = {}) {
   check("sign-out, another tab open: left for later", (await run(0, "otherTabs")) === "otherTabs" && cleared === 2);
   // Review fl80: a kept copy is marked, so a later signed-out visit clears it once sent
   check("kept copies marked for a later clear (3 kept, 2 cleared unmarked)", marked === 3);
+}
+
+// --- D35 a (list 81 O1): changes left unsent keep the copy for 30 days, from when they were first seen
+{
+  const day = 24 * 3600 * 1000;
+  const t0 = Date.UTC(2027, 0, 1);
+  const clock = (since: number | null, now: number) => {
+    const c = { value: since, now };
+    const kept: KeptClock = { since: () => c.value, set: (ms) => { c.value = ms; }, now: () => c.now };
+    return { c, kept };
+  };
+  check("D35: 30 days", FORGET_AFTER_MS === 30 * day);
+  let k = clock(null, t0);
+  check("D35: queued, no clock yet: kept, the clock starts now", keepsCopy(2, k.kept) && k.c.value === t0);
+  k.c.now = t0 + 29.9 * day;
+  check("D35: 29.9 days later: still kept", keepsCopy(2, k.kept) && k.c.value === t0);
+  k.c.now = t0 + 30 * day;
+  check("D35: 30 days later: no longer kept", !keepsCopy(2, k.kept));
+  check("D35: nothing queued: not kept", !keepsCopy(0, clock(t0, t0).kept));
+  check("D35: can't tell: kept, clock untouched", (() => { const x = clock(null, t0); return keepsCopy(null, x.kept) && x.c.value === null; })());
+  check("D35: no clock given (older callers): kept as before", keepsCopy(3));
+  check("D35: an unreadable stored time restarts the clock", (() => { const x = clock(NaN, t0); return keepsCopy(1, x.kept) && x.c.value === t0; })());
+
+  // a clean sign-out by someone else, then a signed-out visit
+  let cleared = 0, marked = 0;
+  const signOut = (queued: number, kept: KeptClock) => clearIfNoneQueued({
+    queuedWrites: async () => queued, clear: async () => { cleared++; return "cleared"; }, markLater: () => { marked++; }, kept });
+  k = clock(t0, t0 + 10 * day);
+  check("D35: B signs out clean 10 days after A's Sign Out Anyway: kept for A, marked", (await signOut(2, k.kept)) === "unsent" && cleared === 0 && marked === 1);
+  k.c.now = t0 + 31 * day;
+  check("D35: ... 31 days after: cleared, the clock stops", (await signOut(2, k.kept)) === "cleared" && cleared === 1 && k.c.value === null);
+  k = clock(null, t0);
+  check("D35: a server sign-out's queue, first seen at a sign-out: kept, the clock starts", (await signOut(1, k.kept)) === "unsent" && k.c.value === t0);
+  check("D35: nothing queued: cleared, the clock stops", (await signOut(0, clock(t0, t0 + day).kept)) === "cleared");
+  const visit = (queued: number, kept: KeptClock, result: "cleared" | "otherTabs" = "cleared") => clearLeftCopyWith({
+    flagged: () => true, queuedWrites: async () => queued, clear: async () => { cleared++; return result; }, kept });
+  k = clock(t0, t0 + 5 * day);
+  check("D35: a signed-out visit 5 days after Sign Out Anyway, still queued: kept", (await visit(1, k.kept)) === "unsent");
+  k.c.now = t0 + 30 * day;
+  check("D35: ... 30 days after: cleared", (await visit(1, k.kept)) === "cleared" && k.c.value === null);
+  k = clock(t0, t0 + 40 * day);
+  check("D35: ... a tab still has it open: left for later, the clock kept", (await visit(1, k.kept, "otherTabs")) === "otherTabs" && k.c.value === t0);
+  check("D35: Sign Out Anyway with the changes sent by the next visit: cleared", (await visit(0, clock(t0, t0 + day).kept)) === "cleared");
+}
+
+// --- D35 a: the site keeps the copy only with a mark and a clock (source checks)
+{
+  const so = readFileSync(new URL("../app/app/signOut.ts", import.meta.url), "utf8");
+  const keep = so.slice(so.indexOf("if (keepSavedCopy) {"), so.indexOf('return "kept";\n  }'));
+  check("D35: Sign Out Anyway starts the clock and marks the copy", keep.includes("keptClock.set(Date.now())") && keep.includes("markLater()"));
+  check("D35: both clears pass the clock", (so.match(/kept: keptClock/g) ?? []).length === 2);
+  check("D35: signOutHere says while it runs", so.includes("signOutHereState.running = true") && so.includes("signOutHereState.running = false"));
+  const home = readFileSync(new URL("../app/app/HomeApp.tsx", import.meta.url), "utf8");
+  const look = home.indexOf("m.clearLeftCopy()"), mark = home.indexOf("wasSignedIn && !signedIn && !signOutHereState.running");
+  check("D35: a sign-out the tab didn't start marks the copy, after the look", look > 0 && mark > look);
 }
 
 console.log(`\n${ok} ok, ${bad} wrong`);

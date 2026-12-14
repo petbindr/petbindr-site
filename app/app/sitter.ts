@@ -503,6 +503,14 @@ function dateEnd(chars: string[], start: number): number | null {
   return end;
 }
 
+/** Where the comma is when only words, spaces on the same line, "." or "'" come from `start` up to it: "Elm," in
+ * "1234 Elm, 859-555-1234". D34 a, list 81 O1. As the app's PhoneDial */
+function commaAfterWords(chars: string[], start: number): number | null {
+  let k = start;
+  while (k < chars.length && (isLetter(chars[k]) || (isSpace(chars[k]) && !isLineBreak(chars[k])) || ".'\u2019".includes(chars[k]))) k++;
+  return chars[k] === "," ? k : null;
+}
+
 /** Whether no digit comes before `at` in the text (list 70) */
 function noDigitBefore(chars: string[], at: number): boolean {
   for (let k = 0; k < at; k++) if (isDigit(chars[k])) return false;
@@ -564,6 +572,22 @@ function readFrom(chars: string[], start: number, st: Scan): string {
     if (digitCount(rest) >= 7) return rest;
     if (!time && n < 3 && !out.startsWith("+") && digitCount(rest) >= 3) return rest;
     return time ? "" : out;
+  }
+  // three to six digits, words on the same line, then a comma and a whole number: the digits are a label ("Order
+  // 4521, 859-555-1234", "Born 2019, …", "1234 Elm, …" dialed 4521, 2019, 1234; without the comma the number was
+  // already read). Not a short code ("911, 555-1234") or another three-digit emergency or crisis line ("110, …",
+  // "988, …"), and only digits typed as one before a number typed whole ("555-1234", "5551234", "+44 20 …").
+  // D34 a, list 81 O1. As the app's PhoneDial
+  if (n >= 3 && n <= 6 && !out.startsWith("+") && !isShortCode(out) && !LINE_CODES.includes(out)) {
+    const comma = commaAfterWords(chars, end);
+    let first = start;
+    while (first < chars.length && !isDigit(chars[first])) first++;
+    if (comma !== null && runAt(chars, first) === out
+      && (typedWholeAt(chars, comma + 1, true) || sevenRunAt(chars, comma + 1) || plusNext(chars, comma + 1))) {
+      const rest = digitsFrom(chars, comma + 1, st);
+      // (that number as read: seven digits, a whole North American one or a "+" one; "555 1234 9" reads as eight)
+      if (rest.startsWith("+") ? digitCount(rest) >= 7 : digitCount(rest) === 7 || isWhole(rest)) return rest;
+    }
   }
   if (n < 3 && !out.startsWith("+")) {
     // "24/7 859-555-1234": the "/7" belongs to the label too (it dialed 78595551234).
@@ -950,6 +974,9 @@ function joinedLabelsEnd(chars: string[], sep: number): number | null {
 function isShortCode(s: string): boolean {
   return s.length === 3 && ((s[0] >= "2" && s[1] === "1" && s[2] === "1") || ["112", "999", "000"].includes(s));
 }
+/** Three-digit emergency and crisis lines that `isShortCode` doesn't dial on its own rules (Germany's and Japan's 110, 119,
+ * India's 100-102 and 108, the US 988): before a comma they stay the number (D34 a, list 81 O1). As the app's PhoneDial */
+const LINE_CODES = ["100", "101", "102", "108", "110", "119", "988"];
 /** Words that may come right before a short code that is meant to be dialed ("Call 911 +1 ..."). List 79 O4 */
 const CODE_LEAD_WORDS = ["call", "dial", "phone", "ring", "text", "tel", "or", "and", "then", "emergency"];
 /** Whether a word that names a place or a code comes right before the digits at `at` (over spaces and "#", ".",
@@ -1129,6 +1156,30 @@ function wordNext(chars: string[], start: number): string {
   return chars.slice(k, e).join("").toLowerCase();
 }
 
+/** Whether the number from `first` to `end` is seven digits typed "555 1234" (one space; no 0 or 1 first). D34 a, list 81 O1 */
+function spacedSeven(chars: string[], out: string, hasLetters: boolean, first: number, end: number): boolean {
+  if (hasLetters || out.length !== 7 || end - first !== 8 || out.startsWith("+") || out.startsWith("0") || out.startsWith("1")
+    || chars[first + 3] !== " ") return false;
+  for (let k = first; k < end; k++) if (k !== first + 3 && !isDigit(chars[k])) return false;
+  return true;
+}
+
+/** Whether a group of exactly three digits comes next after spaces on the same line, and no more of a number after it
+ * (the end, or anything but a digit, a dash, a "." or a space). D34 a, list 81 O1 */
+function lastGroupOfThree(chars: string[], start: number): boolean {
+  let k = start;
+  while (k < chars.length && isSpace(chars[k]) && !isLineBreak(chars[k])) k++;
+  let g = k;
+  while (isDigit(chars[g])) g++;
+  if (g - k !== 3 || k === start) return false;
+  return g === chars.length || !(isDigit(chars[g]) || isSpace(chars[g]) || (DASHES + ".").includes(chars[g]));
+}
+
+/** Whether `out` is "00" or "011" and a country code of one to three digits. List 81 O1 */
+function intlPrefixAndCode(out: string): boolean {
+  return out.startsWith("011") ? out.length >= 4 && out.length <= 6 : out.startsWith("00") && out.length >= 3 && out.length <= 5;
+}
+
 /** Whether a digit comes next, after spaces on the same line */
 function digitNext(chars: string[], start: number): boolean {
   let k = start;
@@ -1194,6 +1245,10 @@ function scan(chars: string[], start: number, st: Scan): [string, number, boolea
         }
         return [digitsFrom(chars, i, st), chars.length, false];
       }
+      // a short code typed whole before a gap and a "+" group too short for a number: the code, when the text before
+      // the "+" dials it on its own ("Door 911 +12 3456" dialed 911123456; bug hunt fl80 P5, list 81 O1)
+      if (plusAfterGap(chars, i, out, hasLetters) && isShortCode(out) && runAt(chars, firstDigit) === out
+        && phoneDigits(chars.slice(0, i).join("")) === out) return [out, chars.length, false];
       i++; continue;
     }
     // a price is no number: "$45 859 555 1234" dialed 458595551234, "859-555-1234 $45" 859555123445 (list 67, review fl66 ii-6)
@@ -1375,8 +1430,10 @@ function scan(chars: string[], start: number, st: Scan): [string, number, boolea
       if (hasLetters && !vanityWhole(out)) return nothing;
       return [out, i, true];
     }
-    if (ch === "(" && out.startsWith("+") && digitCount(out) >= 1 && digitCount(out) <= 3 && chars[i + 1] === "0" && chars[i + 2] === ")") {
-      // "+44 (0)20 7946 0958": the trunk 0 is left out after a country code
+    if (ch === "(" && ((out.startsWith("+") && digitCount(out) >= 1 && digitCount(out) <= 3) || intlPrefixAndCode(out))
+      && chars[i + 1] === "0" && chars[i + 2] === ")") {
+      // "+44 (0)20 7946 0958": the trunk 0 is left out after a country code; also after "00" or "011" and one
+      // ("0044 (0)20 7946 0958" dialed 004402079460958; bug hunt fl80 P6, list 81 O1)
       i += 3; continue;
     }
     if ((ch === ")" || ch === "]" || (ch === "." && isSpace(chars[i + 1]))) && !hasLetters && !opened && (out.length === 1 || out.length === 2)
@@ -1531,6 +1588,15 @@ function scan(chars: string[], start: number, st: Scan): [string, number, boolea
         // (only with no digit before it in the text: after a short label an empty read let the label be dialed ("12 Rm 911 20" dialed 12))
         if (digitCount(rest) < 7 && noDigitBefore(chars, firstDigit)) return nothing;
       }
+      // one or two digits the text's digits start with, before ten typed whole, with no word before them: a label when
+      // they can't be a country code, as after a word ("24 859-555-1234", "Mom: 24 …", "2 859-555-1234" dialed
+      // 248595551234, 28595551234). 1 and 7 and the two-digit codes still join ("44 859-555-1234"). D34 a, list 81 O1
+      if (space && !hasLetters && (out.length === 1 || out.length === 2) && !out.startsWith("+") && !out.startsWith("0")
+        && i - firstDigit === out.length && noDigitBefore(chars, firstDigit) && typedWholeAt(chars, i)
+        && (out.length === 2 ? !TWO_DIGIT_COUNTRY_CODES.has(out) : out !== "1" && out !== "7")) {
+        const rest = digitsFrom(chars, i, st);
+        if (rest.length === 10 && isWhole(rest)) return [rest, chars.length, false];
+      }
       // A word and one or two digits before a gap are a label ("Line 2 911", "Apt 4 555-1234": they
       // dialed 2911 and 45551234) when a number of 3 digits or more follows; a 1 before ten digits
       // stays the country code ("Phone 1 859 555 1234", review fl62 iii-4)
@@ -1614,6 +1680,9 @@ function scan(chars: string[], start: number, st: Scan): [string, number, boolea
         while (isDigit(chars[g])) g++;
         if (g - j >= 3) break;
       }
+      // ... nor three after seven typed "555 1234" ("555 1234 205" dialed 5551234205). Only three that end the digits:
+      // "138 1234 5678" is a number. D34 a, list 81 O1. As the app's PhoneDial
+      if (spacedSeven(chars, out, hasLetters, firstDigit, i) && !codeWordBefore(chars, firstDigit) && lastGroupOfThree(chars, i)) break;
       // after another country's number of 11 digits or more, a lone digit in a gap is a note ("+44 20 7946 0958 1 2"
       // dialed +44207946095812; list 67, review fl66 ii-3)
       // Not after a group of three ("+62 21 1234 567 8" dropped its last digit; list 68, review fl67 iii-8): the lone

@@ -433,7 +433,8 @@ function SignedIn({ user }: { user: User }) {
           <p id="unsent-title" className="font-semibold text-(--charcoal)">Not Sent Yet</p>
           <p id="unsent-text" className="text-(--charcoal)" style={{ fontSize: "15px" }}>
             Some changes haven&apos;t been sent yet (no connection). If you sign out now, they stay in this browser and only
-            send after you sign in here again. Your pets&apos; details saved for offline use stay here until then too.
+            send after you sign in here again. Your pets&apos; details saved for offline use stay here until then too. If
+            you don&apos;t sign in here within 30 days, they may be cleared.
           </p>
           <div className="flex flex-wrap gap-3">
             <button className="btn-coral" style={{ padding: "8px 16px" }} onClick={() => setSigningOut(null)} autoFocus>Stay Signed In</button>
