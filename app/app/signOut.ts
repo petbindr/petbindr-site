@@ -63,7 +63,11 @@ export async function signOutHere({ keepSavedCopy }: { keepSavedCopy: boolean })
   // Stopped first, so nothing more is queued; then cleared only with no other account's
   // changes waiting in it (leftCopy.ts clearIfNoneQueued)
   try { await terminate(db); forgetFirestore(); } catch { /* cleared below, or left for later */ }
-  const result = await clearIfNoneQueued({ queuedWrites: () => queuedIn(db), clear: () => clearCopy(db, false) });
+  const result = await clearIfNoneQueued({
+    queuedWrites: () => queuedIn(db),
+    clear: () => clearCopy(db, false),
+    markLater: () => { try { storage("local")?.setItem(CLEAR_LATER_KEY, "1"); } catch { /* blocked */ } },
+  });
   if (result === "unsent") { note("keptForOthers"); return "kept"; }
   if (result === "otherTabs") note("otherTabs");
   return result;

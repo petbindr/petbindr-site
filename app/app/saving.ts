@@ -58,13 +58,15 @@ function offline() {
  * After that: "queued" (kept on this device, sent when the signal's back).
  */
 export async function sendOrQueue(write: Promise<unknown>): Promise<"sent" | "queued"> {
+  // Taken before the wait: a sign-out during it means this save was the old account's (review fl80)
+  const mine = generation;
   const sent = write.then(() => "sent" as const);
   const waited = new Promise<"queued">((resolve) => setTimeout(() => resolve("queued"), offline() ? 0 : QUEUE_AFTER_MS));
   const how = await Promise.race([sent, waited]);
   if (how === "sent") return "sent";
+  if (mine !== generation) return "queued";
   queued += 1;
   emit();
-  const mine = generation;
   // A refusal once sent (no one is waiting on the form any more): said in the notice
   sent.catch(() => { if (mine === generation) { refused = true; emit(); } });
   // The count goes down when everything this device kept has been sent (or refused)

@@ -69,6 +69,15 @@ await later(10, null);
 check("B's one change still counted after A's settle, no refusal shown", queuedState().queued === 1 && !queuedState().refused);
 forgetQueued();
 
+// Review fl80: a save still in its wait when the account signs out isn't counted for the next one
+setOnline(true);
+const inWait = sendOrQueue(new Promise(() => {}));
+await later(50, null);
+forgetQueued();
+check("save waiting at sign-out: queued for the old account", (await inWait) === "queued");
+check("... and not shown to the next one", queuedState().queued === 0);
+setOnline(false);
+
 // Online but the server doesn't answer (weak signal): queued after the limit, not before
 setOnline(true);
 const slow = Date.now();

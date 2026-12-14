@@ -55,6 +55,8 @@ export default function HomeApp() {
         const signedIn = !!u && !u.isAnonymous;
         try { if (signedIn) localStorage.setItem(SIGNED_IN_HINT, "1"); else localStorage.removeItem(SIGNED_IN_HINT); } catch {}
         if (!signedIn) delete document.documentElement.dataset.pbSignedIn;
+        // Every tab, not only the one that signed out: the count was the old account's (review fl80)
+        if (!signedIn) import("./saving").then((m) => m.forgetQueued()).catch(() => {});
         // A saved copy another tab kept from being cleared at sign-out (list 75 #9)
         try { if (!signedIn && localStorage.getItem(CLEAR_LATER_KEY) === "1") import("./signOut").then((m) => m.clearLeftCopy()).catch(() => {}); } catch {}
         setUser(signedIn ? u : null);
@@ -168,7 +170,7 @@ function SignedOut() {
         setSignOutNote(n === "kept"
           ? "You're signed out. The changes not sent yet stay in this browser and send after you sign in here again."
           : n === "keptForOthers"
-          ? "You're signed out. This browser keeps its saved copy of pet details: changes another account made here haven't been sent yet. They send when that account signs in here again."
+          ? "You're signed out. This browser keeps its saved copy of pet details: some changes made here haven't been sent yet (from another tab or account). They send when that account signs in here again; the copy is removed after that."
           : "You're signed out. Close any other PetBindr tabs: this browser's saved copy of your pets' details is removed once they're closed and this page opens again.");
       } catch { /* blocked */ }
     };

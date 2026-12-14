@@ -75,8 +75,11 @@ export function whenAllSent(wait: () => Promise<unknown>, onSent: () => void): (
 export async function clearIfNoneQueued(deps: {
   queuedWrites: () => Promise<number | null>;
   clear: () => Promise<"cleared" | "otherTabs">;
+  /** Sets the "clear later" mark: a kept copy is cleared on a later signed-out visit once
+   *  nothing waits in it (clearLeftCopyWith); without it the copy stayed for good (review fl80) */
+  markLater: () => void;
 }): Promise<"cleared" | "otherTabs" | "unsent"> {
   const queued = await deps.queuedWrites().catch(() => null);
-  if (queued === null || queued > 0) return "unsent";
+  if (queued === null || queued > 0) { deps.markLater(); return "unsent"; }
   return deps.clear();
 }

@@ -63,7 +63,7 @@ function keep(res) {
 // long the saved copy answers; the network's page still updates the copy (bug hunt fl80 S5)
 const SLOW_PAGE_MS = 6000;
 
-async function page(request) {
+async function page(request, keepAlive) {
   const cache = await caches.open(SHELL);
   const saved = () => cache.match(PAGE, { ignoreVary: true, ignoreSearch: true });
   const fromNetwork = fetch(request).then(async (res) => {
@@ -71,6 +71,8 @@ async function page(request) {
     return res;
   });
   fromNetwork.catch(() => {});
+  // Answered from the saved copy: the worker stays up until the network's page has updated it (review fl80)
+  try { keepAlive(fromNetwork.catch(() => {})); } catch (e) { /* no longer allowed: the copy updates next time */ }
   const slow = new Promise((resolve) => setTimeout(resolve, SLOW_PAGE_MS)).then(async () => (await saved()) || fromNetwork);
   try {
     return await Promise.race([fromNetwork, slow]);
@@ -124,7 +126,7 @@ self.addEventListener("fetch", (event) => {
   let url;
   try { url = new URL(request.url); } catch (error) { return; }
   const kind = kindOf(url, request.mode);
-  if (kind === "page") event.respondWith(page(request));
+  if (kind === "page") event.respondWith(page(request, (p) => event.waitUntil(p)));
   else if (kind === "file") event.respondWith(file(request));
 });
 

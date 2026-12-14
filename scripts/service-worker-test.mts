@@ -78,9 +78,11 @@ async function lifecycle(world: ReturnType<typeof makeWorld>, type: "install" | 
   world.listeners.get(type)!({ waitUntil: (x: Promise<unknown>) => { p = x; } });
   await p;
 }
+const keptAlive: Promise<unknown>[] = [];
 async function request(world: ReturnType<typeof makeWorld>, url: string, mode = "no-cors", method = "GET") {
   let p: Promise<Res> | null = null;
-  world.listeners.get("fetch")!({ request: { url: new URL(url, ORIGIN).href, mode, method }, respondWith: (x: Promise<Res>) => { p = x; } });
+  world.listeners.get("fetch")!({ request: { url: new URL(url, ORIGIN).href, mode, method }, respondWith: (x: Promise<Res>) => { p = x; },
+    waitUntil: (x: Promise<unknown>) => { keptAlive.push(x); } });
   if (!p) return null; // left to the browser
   try { return await p; } catch { return "network error" as const; }
 }
@@ -121,6 +123,14 @@ check("weak signal: /app opens from the copy after the wait", res instanceof Res
 w.server.set(`${ORIGIN}/app`, () => new Promise<Res>((r) => setTimeout(() => r(basic(PAGE_V1.replace("Version 1", "Version 1b"))), 20)) as unknown as Res);
 res = await request(w, "/app", "navigate");
 check("slow signal inside the wait: the page from the network", res instanceof Response && /Version 1b/.test(await res.text()));
+// Review fl80: answered from the copy, the worker is kept up until the late network page updates it
+keptAlive.length = 0;
+w.server.set(`${ORIGIN}/app`, () => new Promise<Res>((r) => setTimeout(() => r(basic(PAGE_V1.replace("Version 1", "Version 1c"))), 150)) as unknown as Res);
+res = await request(w, "/app", "navigate");
+check("late network page: the copy answers first", res instanceof Response && /Version 1b/.test(await res.text()));
+check("... the worker is kept up for the network page", keptAlive.length === 1);
+await Promise.all(keptAlive);
+check("... which then updates the copy", /Version 1c/.test(await (await w.store.get("pb-shell-v1")!.get(`${ORIGIN}/app`)!.clone()).text()));
 w.server.set(`${ORIGIN}/app`, () => basic(PAGE_V1, { headers: { "Content-Type": "text/html" } }));
 await request(w, "/app", "navigate");
 w.online = false;

@@ -100,15 +100,18 @@ function fakeIdb(dbs: Dbs, opts: { failCount?: boolean } = {}) {
 
 // --- A plain sign-out clears only with no other account's changes waiting (bug hunt fl80 S1)
 {
-  let cleared = 0;
+  let cleared = 0, marked = 0;
   const run = (queued: number | null | "throws", clearResult: "cleared" | "otherTabs" = "cleared") => clearIfNoneQueued({
     queuedWrites: async () => { if (queued === "throws") throw new Error("blocked"); return queued; },
     clear: async () => { cleared++; return clearResult; },
+    markLater: () => { marked++; },
   });
   check("sign-out, nothing waiting from anyone: cleared", (await run(0)) === "cleared" && cleared === 1);
   check("sign-out, another account's check-off waiting: kept", (await run(3)) === "unsent" && cleared === 1);
   check("sign-out, can't tell: kept", (await run(null)) === "unsent" && (await run("throws")) === "unsent" && cleared === 1);
   check("sign-out, another tab open: left for later", (await run(0, "otherTabs")) === "otherTabs" && cleared === 2);
+  // Review fl80: a kept copy is marked, so a later signed-out visit clears it once sent
+  check("kept copies marked for a later clear (3 kept, 2 cleared unmarked)", marked === 3);
 }
 
 console.log(`\n${ok} ok, ${bad} wrong`);
