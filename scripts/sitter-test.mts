@@ -653,6 +653,15 @@ check("tel: list 79 ... after a dial word", telHref("Call 911 +1 859-555-1234") 
 check("tel: list 79 ... as with a comma", telHref("911, +1 859-555-1234") === "tel:911");
 check("tel: list 79 ... a room's 911 is a note: the + number", telHref("Room 205 911 +1 859-555-1234") === "tel:+18595551234");
 check("tel: list 79 ... a code's 911 is a note: the + number", telHref("Code 911 +1 859-555-1234") === "tel:+18595551234");
+check("tel: list 79 O4: a place's word right before the code makes it a note: the + number", telHref("Door 911 +1 859-555-1234") === "tel:+18595551234");
+check("tel: list 79 O4 ... a box", telHref("Box 911 +1 859-555-1234") === "tel:+18595551234");
+check("tel: list 79 O4 ... after No.", telHref("No. 911 +1 859-555-1234") === "tel:+18595551234");
+check("tel: list 79 O4 ... a code and a dash", telHref("Code - 911 +1 859-555-1234") === "tel:+18595551234");
+check("tel: list 79 O4 ... an office's #911", telHref("Office #911 +1 859-555-1234") === "tel:+18595551234");
+check("tel: list 79 O4 ... a dial word still dials the code", telHref("Dial 911 then +1 859-555-1234") === "tel:911");
+check("tel: list 79 O4 ... a field's name and a colon still dials the code", telHref("Vet: 911 +1 859-555-1234") === "tel:911");
+check("tel: list 79 O4: only before a + group of 7 digits or more", telHref("911 +12 +1 859-555-1234") === "tel:+18595551234");
+check("tel: list 79 O4 ... a + short code after it", telHref("911 +911 +1 859-555-1234") === "tel:+18595551234");
 check("tel: list 79 ... short digits before still a label", telHref("Door 12 +1 859-555-1234") === "tel:+18595551234");
 check("tel: list 75 ... three digits", telHref("555 +1 859-555-1234") === "tel:+18595551234");
 check("tel: list 75 ... after a month and day", telHref("Dec 12 12345 +44 20 7946 0958") === "tel:+442079460958");

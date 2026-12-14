@@ -45,6 +45,8 @@ export function countQueuedWrites(idb: IDBFactory | undefined, dbName: string): 
     request.onsuccess = () => {
       const db = request.result;
       const done = (n: number | null) => { try { db.close(); } catch { /* closed */ } resolve(n); };
+      // A newer Firestore in another tab upgrading its database mustn't wait on this look (list 79 O4 review)
+      db.onversionchange = () => done(null);
       if (!db.objectStoreNames.contains("mutations")) { done(0); return; }
       try {
         const count = db.transaction("mutations", "readonly").objectStore("mutations").count();

@@ -939,6 +939,25 @@ function joinedLabelsEnd(chars: string[], sep: number): number | null {
 function isShortCode(s: string): boolean {
   return s.length === 3 && ((s[0] >= "2" && s[1] === "1" && s[2] === "1") || ["112", "999", "000"].includes(s));
 }
+/** Words that may come right before a short code that is meant to be dialed ("Call 911 +1 ..."). List 79 O4 */
+const CODE_LEAD_WORDS = ["call", "dial", "phone", "ring", "text", "tel", "or", "and", "then", "emergency"];
+/** Whether a word that names a place or a code comes right before the digits at `at` (over spaces and "#", ".",
+ *  "-"; no ":" between): "Door 911", "Box 911", "No. 911", "Code - 911", "Office #911". A dial word doesn't count.
+ *  List 79 O4. As the app's PhoneDial */
+function labelWordBefore(chars: string[], at: number): boolean {
+  let k = at - 1;
+  while (k >= 0 && ((isSpace(chars[k]) && !isLineBreak(chars[k])) || "#.-".includes(chars[k]))) k--;
+  const end = k + 1;
+  while (k >= 0 && isLetter(chars[k])) k--;
+  if (end <= k + 1) return false;
+  return !CODE_LEAD_WORDS.includes(chars.slice(k + 1, end).join("").toLowerCase());
+}
+/** How many digits the "+" number at `at` has up to the next "+" or line break: "+12 +1 859-555-1234" has 2. List 79 O4 */
+function plusGroupDigits(chars: string[], at: number): number {
+  let n = 0;
+  for (let k = at + 1; k < chars.length && chars[k] !== "+" && !isLineBreak(chars[k]); k++) if (isDigit(chars[k])) n++;
+  return n;
+}
 /** The short code typed whole at the first group from `start` (after spaces on the same line): an N11 code
  *  (911, 211...), 112, 999 or 000, with no digit, or a dash or "." and a digit, after it ("911", "911/555-1234",
  *  "911 9"); else null. What may be dialed after joined labels (list 67). As the app's PhoneDial */
@@ -1152,9 +1171,14 @@ function scan(chars: string[], start: number, st: Scan): [string, number, boolea
       else if (plusAfterGap(chars, i, out, hasLetters) && digitCount(digitsFrom(chars, i, st)) >= 7) {
         // a short code typed whole before it is the first number, as before a comma ("911, +1 859-555-1234"):
         // "911 +1 859-555-1234" dialed 91118595551234, "112 +44 20 7946 0958" 1124420. Only when the text before
-        // the "+" dials that code on its own: "Code - 911", "Room 205 911", "Office #911" are notes. List 79
+        // the "+" dials that code on its own: "Room 205 911", "Code 911" are notes. List 79. Only before a "+" group
+        // of 7 digits or more ("911 +12 +1 859-555-1234" is the + number), and a place's or code's word right
+        // before it makes it a note too: "Door 911", "Code - 911", "Office #911" → the + number (list 79 O4)
         if (isShortCode(out) && runAt(chars, firstDigit) === out) {
-          if (phoneDigits(chars.slice(0, i).join("")) === out) return [out, chars.length, false];
+          if (plusGroupDigits(chars, i) >= 7) {
+            if (labelWordBefore(chars, firstDigit)) return [digitsFrom(chars, i, st), chars.length, false];
+            if (phoneDigits(chars.slice(0, i).join("")) === out) return [out, chars.length, false];
+          }
           i++; continue;
         }
         return [digitsFrom(chars, i, st), chars.length, false];
