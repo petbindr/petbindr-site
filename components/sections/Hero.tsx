@@ -10,7 +10,7 @@ export default function Hero() {
       className="min-h-screen flex flex-col"
     >
       {/* Nav */}
-      <nav className="flex items-center justify-between px-6 md:px-12 py-6">
+      <nav aria-label="Site" className="flex items-center justify-between px-6 md:px-12 py-6">
         <Image
           src="/logo.png"
           alt="PetBindr"

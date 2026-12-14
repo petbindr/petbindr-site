@@ -744,12 +744,12 @@ function Sub({ title, children }: { title: string; children: React.ReactNode }) 
 function EmergencyEntry({ onOpen }: { onOpen: () => void }) {
   return (
     <button onClick={onOpen} className="w-full flex items-center gap-3 rounded-2xl px-4 py-3 text-left"
-      style={{ background: "var(--pure-white)", border: "1px solid var(--mist-gray)", minHeight: 56 }}
-      aria-label="Emergency: call buttons, notes, first aid kit">
+      style={{ background: "var(--pure-white)", border: "1px solid var(--mist-gray)", minHeight: 56 }}>
+      {/* Named by its words, as shown (no aria-label, which didn't match them: axe label-content-name-mismatch) */}
       <span aria-hidden="true" className="shrink-0 rounded-full flex items-center justify-center font-bold"
         style={{ width: 34, height: 34, background: "var(--error-red)", color: "#fff", fontSize: 20, lineHeight: 1 }}>+</span>
       <span className="min-w-0 flex-1 font-inter">
-        <span className="block font-semibold text-(--charcoal)">Emergency</span>
+        <span className="block font-semibold text-(--charcoal)">Emergency</span>{" "}
         <span className="block text-(--slate-gray)" style={{ fontSize: "13px" }}>Call buttons, notes, first aid kit</span>
       </span>
       <span aria-hidden="true" className="text-(--slate-gray)">›</span>

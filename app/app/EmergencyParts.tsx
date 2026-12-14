@@ -27,16 +27,18 @@ function PhoneIcon() {
 /** One number to call: the whole row dials. Nothing to dial: no row (as the app). */
 export function CallRow({ title, number, detail }: { title: string; number: string; detail?: string | null }) {
   if (!canDial(number)) return null;
-  const label = ["Call " + title, detail || null, number].filter(Boolean).join(", ");
+  // In the order shown (name, number, detail), and spaces between the lines below, so the words seen are
+  // in the spoken name (axe label-content-name-mismatch; Voice Control users say what they see)
+  const label = ["Call " + title, number, detail || null].filter(Boolean).join(", ");
   return (
     <li>
       <a href={telHref(number)} aria-label={label} className="flex items-center gap-3 font-inter rounded-xl"
         style={{ textDecoration: "none", padding: "6px 0", minHeight: 44 }}>
         <PhoneIcon />
         <span className="min-w-0">
-          <span className="block font-semibold text-(--charcoal)">{title}</span>
+          <span className="block font-semibold text-(--charcoal)">{title}</span>{" "}
           <span className="block text-(--bindr-navy) underline" style={{ fontSize: "15px" }}>{number}</span>
-          {detail && <span className="block text-(--slate-gray)" style={{ fontSize: "13px" }}>{detail}</span>}
+          {detail && <>{" "}<span className="block text-(--slate-gray)" style={{ fontSize: "13px" }}>{detail}</span></>}
         </span>
       </a>
     </li>
@@ -63,13 +65,18 @@ export function ExpertLinks({ links }: { links: ExpertLink[] }) {
         {links.map((l) => (
           <li key={l.url}>
             <a href={l.url} target="_blank" rel="noopener noreferrer" className="flex items-center gap-3 font-inter"
-              style={{ textDecoration: "none", minHeight: 44, padding: "4px 0" }}
-              aria-label={`${l.organization}, ${l.page}. Opens their website; needs a connection.`}>
+              style={{ textDecoration: "none", minHeight: 44, padding: "4px 0" }}>
+              {/* The words shown are the link's name (no aria-label: Voice Control users say what they see; axe
+                  label-content-name-mismatch), the spaces keep the lines apart, the rest is for screen readers */}
               <span className="min-w-0 flex-1">
-                <span className="block text-(--charcoal)">{l.organization}</span>
+                <span className="block text-(--charcoal)">{l.organization}</span>{" "}
                 <span className="block text-(--slate-gray)" style={{ fontSize: "13px" }}>{l.page}</span>
+                <span className="sr-only">. Opens their website; needs a connection.</span>
               </span>
-              <span aria-hidden="true" className="text-(--bindr-navy)">↗</span>
+                            <svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5"
+                strokeLinecap="round" strokeLinejoin="round" className="shrink-0 text-(--bindr-navy)">
+                <path d="M7 17 17 7M9 7h8v8" />
+              </svg>
             </a>
           </li>
         ))}

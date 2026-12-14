@@ -1382,7 +1382,7 @@ function PetPhoto({ pet, size }: { pet: Pet; size: number }) {
     <div
       className="rounded-full flex items-center justify-center font-fraunces font-semibold shadow-xs"
       style={{ ...style, background: "var(--soft-teal)", color: "var(--bindr-navy)", fontSize: size * 0.4 }}
-      aria-label={pet.name}
+      role="img" aria-label={pet.name}
     >
       {pet.name.slice(0, 1)}
     </div>

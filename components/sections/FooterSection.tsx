@@ -38,7 +38,7 @@ export default function FooterSection() {
         </div>
 
         {/* Links */}
-        <nav className="flex flex-wrap items-center justify-center gap-6">
+        <nav aria-label="Footer" className="flex flex-wrap items-center justify-center gap-6">
           <Link href="/privacy" className="font-inter text-(--slate-gray) hover:text-(--bindr-navy) transition-colors" style={{ fontSize: "14px" }}>
             Privacy
           </Link>
