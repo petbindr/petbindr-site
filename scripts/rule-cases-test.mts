@@ -7,7 +7,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { shouldGiveOn, mealServedOn, repeatSummary, doseLogId, mayChangeDose, dateIn, type MealRepeat } from "../app/app/today.ts";
+import { shouldGiveOn, mealServedOn, repeatSummary, doseLogId, mayChangeDose, dateIn, tasksFor, type MealRepeat } from "../app/app/today.ts";
 import { frequencyOf, timesPerDay } from "../app/app/care.ts";
 import { loggedBy, keptBySomeoneElse } from "../app/app/undo.ts";
 
@@ -50,6 +50,16 @@ else {
     check(`mealServed: ${c.name}`, same(mealServedOn(c.repeat as MealRepeat, wall(c.day as string, (c.dayTime as string) || "09:00"), zone), want(c)));
   }
   for (const c of cases(today, "repeatSummary")) check(`repeatSummary: ${c.name}`, same(repeatSummary(c.repeat as MealRepeat), want(c)));
+  // D41: Today's meal titles, numbered among that day's meals only (as the app and the server)
+  for (const c of cases(today, "mealTitles")) {
+    const meals = c.meals as { id: string; time: string; repeat?: MealRepeat }[];
+    const feeding = { feedingInfo: {}, scheduleItems: meals.map((m) => ({ id: m.id, time: { toDate: () => wall("2026-01-01", m.time) }, portion: "1 cup" })),
+      mealDays: Object.fromEntries(meals.filter((m) => m.repeat).map((m) => [m.id, m.repeat])) };
+    const got = Object.fromEntries(tasksFor({ petId: "rex", petName: "Rex", timeZone: zone, feeding, feedingLogs: [], medications: [], medicationLogs: [] } as never,
+      wall(c.day as string, "09:00"), {}).filter((t) => t.kind === "feeding").map((t) => [t.itemId, t.title]));
+    const sorted = (o: unknown) => JSON.stringify(Object.entries((o || {}) as Record<string, string>).sort());
+    check(`mealTitles: ${c.name}`, sorted(got) === sorted(want(c)));
+  }
   for (const c of cases(today, "doseLogId")) check(`doseLogId: ${c.name}`, same(doseLogId(c.scheduleId as string, new Date(c.at as string)), want(c)));
 
   // --- care.ts ---

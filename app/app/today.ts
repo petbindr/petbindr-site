@@ -41,7 +41,16 @@ export type TodayTask = {
    *  missed: its old time) */
   lateAt?: Date | null;
   lateSince?: Date;
+  /** A dose due while its medication was paused (list 83 D12): listed and can be
+   *  checked off, but left out of "N of M done" until it is (D42, `countsToward`) */
+  dueWhilePaused?: boolean;
 };
+
+/** Counts toward Today's "N of M done": not a dose the pause excused, unless it was
+ *  checked off (D42; the app's TodayTask.isExcusedByPause) */
+export function countsToward(t: TodayTask): boolean {
+  return !!t.done || !t.dueWhilePaused;
+}
 
 // Firestore values arrive as Timestamps; tests pass Dates
 export type Stamp = { toDate(): Date } | Date | null | undefined;
@@ -620,6 +629,7 @@ export function tasksFor(day: PetDay, now: Date, names: Record<string, string>):
         itemId: med.id, title: med.medicationName || "Medication", detail: (med.dosage || "").trim(), time,
         ...(doseLogTime(time, med, tz).getTime() !== time.getTime() ? { logTime: doseLogTime(time, med, tz) } : {}),
         lateAt: late.lateAt, lateSince: late.since,
+        ...(pauseCovering(med as LateMedication, time) ? { dueWhilePaused: true } : {}),
         done: log ? {
           by: doseShownBy(log, names),
           // A skipped dose: when it was marked not given, if known

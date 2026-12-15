@@ -48,7 +48,7 @@ import { SPECIES_GROUPS } from "./species";
 import { NeedsConnection, notKept } from "./needsConnection";
 import { keepForOffline } from "./offlineFiles";
 import {
-  tasksFor, flagsOverdue, startOfDay, feedingLogDoc, validZone, awayLabels, medicationLogDoc, doseLogId, mayChangeDose, doseChangeFields,
+  tasksFor, countsToward, flagsOverdue, startOfDay, feedingLogDoc, validZone, awayLabels, medicationLogDoc, doseLogId, mayChangeDose, doseChangeFields,
   type PetDay, type TodayTask, type FeedingAmount, type MedicationSchedule,
   type FeedingLog, type MedicationLog, type FeedingSchedule,
 } from "./today";
@@ -398,7 +398,9 @@ function SignedIn({ user }: { user: User }) {
     return <PetPage petId={openPetId} onBack={() => { window.location.hash = ""; }} />;
   }
 
-  const doneCount = tasks.filter((t) => t.done).length;
+  // Not doses the pause excused, until they're checked off (D42)
+  const counted = tasks.filter(countsToward);
+  const doneCount = counted.filter((t) => t.done).length;
   // Per pet: pets can have different home zones (review 2026-12-01 #15)
   const away = awayLabels(taskPets, now);
   const ready = petsKnown;
@@ -499,7 +501,7 @@ function SignedIn({ user }: { user: User }) {
         </>
       ) : (
         <>
-          <Card title={`Today${tasks.length ? ` · ${doneCount === tasks.length ? "All done" : `${doneCount} of ${tasks.length} done`}` : ""}`}>
+          <Card title={`Today${counted.length ? ` · ${doneCount === counted.length ? "All done" : `${doneCount} of ${counted.length} done`}` : ""}`}>
             {away.shared ? (
               <p className="font-inter text-(--slate-gray) mb-2" style={{ fontSize: "13px" }}>
                 Times are {away.shared}, where {taskPets.length > 1 ? "the pets live" : "the pet lives"}.

@@ -1,5 +1,5 @@
 // Checks for app/app/today.ts (web Today list and check-offs). Run: node scripts/today-test.mts
-import { shouldGiveOn, tasksFor, feedingLogDoc, mealServedOn, repeatSummary, logsForSlot, doseLinks, mayChangeDose, doseChangeFields, fmtDueDay, isPastDue, numberedMealNames } from "../app/app/today.ts";
+import { shouldGiveOn, tasksFor, feedingLogDoc, mealServedOn, repeatSummary, logsForSlot, doseLinks, mayChangeDose, doseChangeFields, fmtDueDay, isPastDue, numberedMealNames, countsToward } from "../app/app/today.ts";
 
 let ok = 0, bad = 0;
 const check = (label: string, cond: boolean) => { cond ? ok++ : bad++; console.log(cond ? "ok   " : "WRONG", label); };
@@ -273,6 +273,23 @@ check("Given After All: time given moves to now", giveFields.actualTime?.getTime
   const meals = tasksFor({ petId: "rex", petName: "Rex", feeding, feedingLogs: [], medications: [], medicationLogs: [] } as never, at(6), {})
     .filter((x) => x.kind === "feeding");
   check("D19 Today: 7:00 Breakfast, 9:00 Breakfast 2", meals.find((x) => x.itemId === "am")?.title === "Breakfast" && meals.find((x) => x.itemId === "pm")?.title === "Breakfast 2");
+}
+// D42 (fl83 b-14): on the resume day, doses the pause excused are left out of "N of M done"
+{
+  const resumed = { ...med, scheduledTimes: [ts(new Date(2026, 0, 1, 8, 0)), ts(new Date(2026, 0, 1, 20, 0))],
+    pauses: [{ from: ts(new Date(2026, 10, 11, 18, 0)), to: ts(new Date(2026, 10, 12, 10, 0)) }] };
+  const at1 = new Date(2026, 10, 12, 13, 0);
+  const pd = (logs: object[]) => ({ petId: "rex", petName: "Rex", feeding: null, feedingLogs: [], medications: [resumed], medicationLogs: logs });
+  const open = tasksFor(pd([]) as never, at1, {});
+  const am = open.find((t) => t.time.getHours() === 8), pm = open.find((t) => t.time.getHours() === 20);
+  check("D42 the 8 AM dose in the pause is still listed", !!am && am.dueWhilePaused === true);
+  check("D42 and left out of the count", !!am && !countsToward(am));
+  check("D42 the 8 PM dose after the resume counts", !!pm && !pm.dueWhilePaused && countsToward(pm));
+  const given = tasksFor(pd([{ id: "g", scheduleId: "m1", scheduledTime: ts(new Date(2026, 10, 12, 8, 0)), actualTime: ts(new Date(2026, 10, 12, 12, 0)), ownerId: "u1", wasGiven: true }]) as never, at1, {});
+  const amGiven = given.find((t) => t.time.getHours() === 8);
+  check("D42 checked off, it counts (as given)", !!amGiven?.done && countsToward(amGiven));
+  const never = tasksFor(day([]) as never, at1, {});
+  check("D42 a medication never paused: every dose counts", never.every((t) => !t.dueWhilePaused && countsToward(t)));
 }
 console.log(`\n${ok} ok, ${bad} wrong`);
 process.exit(bad ? 1 : 0);
