@@ -48,6 +48,9 @@ export default function EmergencyCard({ petId, pet, uid, sitter, onClose }: {
   // The contacts' last change as loaded (the save sends it back), and whether they've loaded
   const [contactsStamp, setContactsStamp] = useState<number | null>(null);
   const [contactsLoaded, setContactsLoaded] = useState(false);
+  // false: a former owner kept on as co-owner after handing the pet over sees the
+  // new owner's contacts but can't change them (D9, list 83; the server says so)
+  const [contactsEditable, setContactsEditable] = useState(true);
   const [editing, setEditing] = useState(false);
   const [editingCalls, setEditingCalls] = useState<"vets" | "contacts" | null>(null);
   const [callsDone, setCallsDone] = useState<string | null>(null);
@@ -58,7 +61,7 @@ export default function EmergencyCard({ petId, pet, uid, sitter, onClose }: {
   useEffect(() => { window.scrollTo(0, 0); }, []);
 
   useEffect(() => {
-    setContacts([]); setContactsError(false); setContactsLoaded(false); setContactsStamp(null);
+    setContacts([]); setContactsError(false); setContactsLoaded(false); setContactsStamp(null); setContactsEditable(true);
     const { db, functions } = firebase();
     // My own pet: my household, read live (and from the browser's saved copy offline)
     if (owner && mainOwner === uid) {
@@ -75,9 +78,10 @@ export default function EmergencyCard({ petId, pet, uid, sitter, onClose }: {
       : sitter!.contacts && !pet.isDeceased ? { ownerId: sitter!.ownerId, petId, source: "petbindr.com" } : null;
     if (!ask || !ask.ownerId) return;
     let cancelled = false;
-    httpsCallable<unknown, { household: { emergencyContacts?: Contact[]; updatedAt?: unknown } | null }>(functions, "getSharedHousehold")(ask)
+    httpsCallable<unknown, { household: { emergencyContacts?: Contact[]; updatedAt?: unknown } | null; canEdit?: boolean }>(functions, "getSharedHousehold")(ask)
       .then((r) => {
         if (cancelled) return;
+        setContactsEditable(r.data.canEdit !== false);
         setContacts(r.data.household?.emergencyContacts || []); setContactsStamp(stampMillis(r.data.household?.updatedAt)); setContactsLoaded(true);
       })
       .catch((e) => {
@@ -118,9 +122,14 @@ export default function EmergencyCard({ petId, pet, uid, sitter, onClose }: {
         {owner && !pet.isDeceased && !editingCalls && (
           <div className="flex flex-wrap gap-2 mt-3">
             <button className="btn-ghost" style={{ padding: "8px 14px", fontSize: "15px" }} onClick={() => { setCallsDone(null); setEditingCalls("vets"); }}>Edit Vets</button>
-            <button className="btn-ghost" style={{ padding: "8px 14px", fontSize: "15px" }} disabled={!contactsLoaded}
-              onClick={() => { setCallsDone(null); setEditingCalls("contacts"); }}>Edit Emergency Contacts</button>
+            {contactsEditable && (
+              <button className="btn-ghost" style={{ padding: "8px 14px", fontSize: "15px" }} disabled={!contactsLoaded}
+                onClick={() => { setCallsDone(null); setEditingCalls("contacts"); }}>Edit Emergency Contacts</button>
+            )}
           </div>
+        )}
+        {owner && !contactsEditable && !editingCalls && (
+          <Footnote>These are {name}&apos;s owner&apos;s emergency contacts. You handed {name} over, so you can see them, but only the owner can change them.</Footnote>
         )}
         {callsDone && !editingCalls && <p role="status" className="font-inter text-(--slate-gray) mt-2" style={{ fontSize: "14px" }}>{callsDone}</p>}
       </Panel>
@@ -130,7 +139,7 @@ export default function EmergencyCard({ petId, pet, uid, sitter, onClose }: {
           <VetsEditor petId={petId} pet={pet} onDone={(msg) => { setEditingCalls(null); setCallsDone(msg || null); }} />
         </Panel>
       )}
-      {owner && editingCalls === "contacts" && (
+      {owner && contactsEditable && editingCalls === "contacts" && (
         <Panel title="Emergency Contacts">
           <ContactsEditor uid={uid} mainOwner={mainOwner} petName={name}
             initial={contacts.map((c) => storedContact(c, newId))} basedOn={contactsStamp}
