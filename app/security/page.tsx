@@ -122,7 +122,7 @@ const sections: { title: string; body: React.ReactNode }[] = [
           your home codes, even with a modified app.
         </p>
         <p>
-          Pet photos, diary and sit-update photos, and health documents are protected the same
+          Pet photos, diary and visit-report photos, and health documents are protected the same
           way. There are no public links to them, so once someone&rsquo;s access ends, they
           can&rsquo;t keep opening your photos, even from a link they saved. If their phone is offline
           when access ends, copies already saved on it stay until PetBindr next connects.
