@@ -7,7 +7,7 @@
 // documents and rules as the iPhone app's My Clients (SitterClients.swift):
 // nothing here can show or do more than the share allows.
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useFocusOnOpen } from "./focusOnOpen";
 import { collection, doc, setDoc, updateDoc, serverTimestamp } from "firebase/firestore";
 import { httpsCallable } from "firebase/functions";
@@ -210,8 +210,12 @@ function HomeInfo({ ownerId, ownerFirst, homeShared, sits, views }: {
   const [contactsOnly, setContactsOnly] = useState(true);
   const [contactGroups, setContactGroups] = useState<{ names: string[]; contacts: NonNullable<Household["emergencyContacts"]> }[]>([]);
   const [error, setError] = useState("");
+  const [partial, setPartial] = useState(false);
+  // Only the newest load's answer counts, not one that Hide or a later Show left behind
+  const latest = useRef(0);
 
   async function load() {
+    const run = ++latest.current;
     setState("loading");
     try {
       const call = httpsCallable<unknown, { household: Household | null; contactsOnly?: boolean }>(firebase().functions, "getSharedHousehold");
@@ -219,14 +223,17 @@ function HomeInfo({ ownerId, ownerFirst, homeShared, sits, views }: {
       // A pet whose share gives neither is refused: the others still show
       const answers = await Promise.all(asks.map((a) => call({ ownerId, petId: a.petId, source: "petbindr.com" })
         .then((r) => ({ ask: a, data: r.data }), (e) => ({ ask: a, error: e as { code?: string } }))));
+      if (run !== latest.current) return;
       const got = answers.filter((x): x is { ask: typeof asks[number]; data: { household: Household | null; contactsOnly?: boolean } } => "data" in x);
       if (got.length === 0) throw (answers[0] && "error" in answers[0] ? answers[0].error : new Error("none"));
       const withHome = got.find((x) => x.data.household && !x.data.contactsOnly);
       setHouse(withHome ? withHome.data.household : got[0].data.household);
       setContactsOnly(!withHome);
       setContactGroups(got.filter((x) => !x.ask.homeOnly).map((x) => ({ names: x.ask.names, contacts: x.data.household?.emergencyContacts || [] })));
+      setPartial(got.length < answers.length);
       setState("open");
     } catch (e) {
+      if (run !== latest.current) return;
       const code = (e as { code?: string }).code || "";
       setError(code.includes("permission-denied") ? `${ownerFirst} isn't sharing home info with you right now.` : "Couldn't load it. Check your connection and try again.");
       setState("error");
@@ -262,6 +269,9 @@ function HomeInfo({ ownerId, ownerFirst, homeShared, sits, views }: {
           ))}
         </div>
       )}
+      {partial && (
+        <p className="font-inter" style={{ fontSize: "14px", color: "var(--error-red)" }} role="status">Some home info couldn&apos;t load. Tap Hide, then show it again.</p>
+      )}
       <div className="font-inter">
         <p className="font-semibold text-(--charcoal)">In an emergency</p>
         {contacts.length === 0 ? (
@@ -282,7 +292,7 @@ function HomeInfo({ ownerId, ownerFirst, homeShared, sits, views }: {
           </div>
         ))}
       </div>
-      <button className="font-inter underline text-(--slate-gray)" style={{ fontSize: "14px" }} onClick={() => { setState("closed"); setHouse(null); }}>Hide</button>
+      <button className="font-inter underline text-(--slate-gray)" style={{ fontSize: "14px" }} onClick={() => { latest.current++; setState("closed"); setHouse(null); }}>Hide</button>
     </div>
   );
 }
