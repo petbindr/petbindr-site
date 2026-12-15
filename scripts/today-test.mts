@@ -1,5 +1,5 @@
 // Checks for app/app/today.ts (web Today list and check-offs). Run: node scripts/today-test.mts
-import { shouldGiveOn, tasksFor, feedingLogDoc, mealServedOn, repeatSummary, logsForSlot, doseLinks, mayChangeDose, doseChangeFields, fmtDueDay, isPastDue } from "../app/app/today.ts";
+import { shouldGiveOn, tasksFor, feedingLogDoc, mealServedOn, repeatSummary, logsForSlot, doseLinks, mayChangeDose, doseChangeFields, fmtDueDay, isPastDue, numberedMealNames } from "../app/app/today.ts";
 
 let ok = 0, bad = 0;
 const check = (label: string, cond: boolean) => { cond ? ok++ : bad++; console.log(cond ? "ok   " : "WRONG", label); };
@@ -115,8 +115,8 @@ check("Given After All: time given moves to now", giveFields.actualTime?.getTime
   check("... and 8 PM doesn't", logsForSlot(z(20), slots, given7, tz, links).length === 0);
   check("... without links, the nearest (8 PM), as before", logsForSlot(z(20), slots, given7, tz).length === 1);
   const far = doseLinks({ timesAdded: { "2330": { at: ts(z(19, 30)), from: ts(z(8)) } }, timesRemoved: med.timesRemoved }, tz);
-  check("moved 4.5 hours: neither has it", logsForSlot(z(20), [z(20), z(23, 30)], given7, tz, far).length === 0
-    && logsForSlot(z(23, 30), [z(20), z(23, 30)], given7, tz, far).length === 0);
+  check("D18 moved 4.5 hours: 11:30 PM has it, 8 PM doesn't", logsForSlot(z(20), [z(20), z(23, 30)], given7, tz, far).length === 0
+    && logsForSlot(z(23, 30), [z(20), z(23, 30)], given7, tz, far).length === 1);
   const i2 = doseLinks({ timesAdded: { "2300": { at: ts(z(20, 45)), from: ts(z(8)) } },
     timesRemoved: { "0800": { at: ts(z(10)) }, "2030": { at: ts(z(20, 45)) } } }, tz);
   const given830 = [{ id: "g", scheduleId: "m", scheduledTime: ts(z(20, 30)), wasGiven: true }] as never;
@@ -258,6 +258,21 @@ check("Given After All: time given moves to now", giveFields.actualTime?.getTime
   check("all-day reminder isn't past due on its own day", !isPastDue(midnight, new Date("2026-12-10T22:00:00Z"), den));
   check("but is the next day", isPastDue(midnight, new Date("2026-12-11T08:00:00Z"), den));
   check("a timed one is past due right after its time", isPastDue(new Date("2026-12-10T16:00:00Z"), new Date("2026-12-10T16:01:00Z"), den));
+}
+// D19 (review fl61 H4): two meals with the same name that day are numbered in time order
+{
+  const at = (h: number, m = 0) => new Date(2026, 11, 8, h, m);
+  const eq = (a: string[], b: string[]) => JSON.stringify(a) === JSON.stringify(b);
+  check("D19 three names: none numbered", eq(numberedMealNames([at(7), at(12), at(18)]), ["Breakfast", "Lunch", "Dinner"]));
+  check("D19 Dinner moved to 9 AM: Breakfast 2", eq(numberedMealNames([at(7), at(9)]), ["Breakfast", "Breakfast 2"]));
+  check("D19 by time, not by the order given", eq(numberedMealNames([at(9), at(12), at(7, 30)]), ["Breakfast 2", "Lunch", "Breakfast"]));
+  check("D19 same minute: the order given", eq(numberedMealNames([at(8), at(8)]), ["Breakfast", "Breakfast 2"]));
+  const feeding = { feedingInfo: {}, scheduleItems: [
+    { id: "pm", time: ts(new Date(2026, 0, 1, 9, 0)), portion: "1 cup" },
+    { id: "am", time: ts(new Date(2026, 0, 1, 7, 0)), portion: "1 cup" }] };
+  const meals = tasksFor({ petId: "rex", petName: "Rex", feeding, feedingLogs: [], medications: [], medicationLogs: [] } as never, at(6), {})
+    .filter((x) => x.kind === "feeding");
+  check("D19 Today: 7:00 Breakfast, 9:00 Breakfast 2", meals.find((x) => x.itemId === "am")?.title === "Breakfast" && meals.find((x) => x.itemId === "pm")?.title === "Breakfast 2");
 }
 console.log(`\n${ok} ok, ${bad} wrong`);
 process.exit(bad ? 1 : 0);

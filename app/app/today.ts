@@ -242,6 +242,24 @@ export function mealName(time: Date, tz?: string): string {
   return "Dinner";
 }
 
+/** One pet's meals on one day, titled in the order given: two or more with the same
+ *  name are numbered in time order, "Breakfast", "Breakfast 2" (D19, review fl61 H4:
+ *  Dinner moved to 9:00 AM read as a second "Breakfast"). Only the clock time counts;
+ *  two at the same minute keep the order given. The app's MealName.numbered. */
+export function numberedMealNames(times: Date[], tz?: string): string[] {
+  const minutes = times.map((t) => { const p = partsIn(t, tz); return p.h * 60 + p.mi; });
+  const bases = times.map((t) => mealName(t, tz));
+  const order = times.map((_, i) => i).sort((a, b) => minutes[a] - minutes[b] || a - b);
+  const seen = new Map<string, number>();
+  const names = [...bases];
+  for (const i of order) {
+    const n = (seen.get(bases[i]) || 0) + 1;
+    seen.set(bases[i], n);
+    if (n > 1) names[i] = `${bases[i]} ${n}`;
+  }
+  return names;
+}
+
 /** A schedule's time of day, on today's date */
 export function todayAt(time: Date, now: Date, tz?: string): Date {
   const t = partsIn(time, tz), n = partsIn(now, tz);
@@ -512,11 +530,14 @@ export function logsForSlot(slot: Date, slots: Date[], logs: MedicationLog[], tz
   const orphans = logs.filter((l) => sameDay(at(l), slot, tz) && (linked(l) || !slots.some((s) => sameHour(at(l), s))))
     .sort((a, b) => at(a).getTime() - at(b).getTime());
   const mine: MedicationLog[] = [];
-  const take = (l: MedicationLog, among: Date[]) => {
+  // A log at a time the dose had earlier that day counts for it however far it was
+  // moved (D18, review fl61 H2: 8:00 given, moved to 9:00 PM read "0 of 3 done");
+  // any other stray only within 4 hours (D17)
+  const take = (l: MedicationLog, among: Date[], window = 4 * 3600 * 1000) => {
     const distance = (s: Date) => Math.abs(s.getTime() - at(l).getTime());
     let nearest: Date | null = null;
     for (const s of among) if (!nearest || distance(s) < distance(nearest)) nearest = s;
-    if (!nearest || distance(nearest) > 4 * 3600 * 1000) return;
+    if (!nearest || distance(nearest) > window) return;
     open.splice(open.indexOf(nearest), 1);
     if (nearest.getTime() === slot.getTime()) mine.push(l);
   };
@@ -524,7 +545,7 @@ export function logsForSlot(slot: Date, slots: Date[], logs: MedicationLog[], tz
   for (const l of orphans) {
     const own = slots.filter((s) => links(s).some((t) => sameHour(t, at(l))));
     const held = gone.some((ts) => ts.some((t) => sameHour(t, at(l))));
-    if (own.length || held) take(l, open.filter((s) => own.includes(s)));
+    if (own.length || held) take(l, open.filter((s) => own.includes(s)), Infinity);
     else rest.push(l);
   }
   for (const l of rest) take(l, open);
@@ -569,6 +590,9 @@ export function tasksFor(day: PetDay, now: Date, names: Record<string, string>):
       } : null,
     });
   }
+  // Two meals with the same name today are numbered ("Breakfast 2", D19)
+  const meals = tasks.filter((t) => t.kind === "feeding");
+  numberedMealNames(meals.map((t) => t.time), tz).forEach((name, i) => { meals[i].title = name; });
   for (const med of day.medications) {
     if (!shouldGiveOn(med, now, tz)) continue;
     // On the schedule's clock (doseClockTime), like meals
