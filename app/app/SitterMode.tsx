@@ -16,7 +16,7 @@ import { firebase } from "./firebase";
 import { NOT_SENT_YET, sendOrQueue } from "./saving";
 import { validZone } from "./today";
 import {
-  datesText, telHref, canDial, may, isPending, reportDoc, reportPhotoPath, fitInside, MAX_REPORT_PHOTOS,
+  datesText, telHref, canDial, may, isPending, reportDoc, reportPhotoPath, fitInside, MAX_REPORT_PHOTOS, homeInfoAsks,
   type Client, type Sit, type ReportItem,
 } from "./sitter";
 
@@ -117,8 +117,10 @@ function ClientCard({ client: c, tasks, views, uid, sitterName, reportItems }: {
   const livePetIds = c.live.map((s) => s.petId);
   const next = tasks.filter((t) => livePetIds.includes(t.petId) && !t.done).slice(0, 3);
   const allSits = [...c.live, ...c.upcoming];
-  const homeShared = allSits.some((s) => may(s, "canViewHouseholdAccess"));
-  const contactsShared = allSits.some((s) => may(s, "canViewEmergencyContacts"));
+  // Not a memorial pet's share: it gives no home codes or contacts (D16, list 83)
+  const homeSits = allSits.filter((s) => !views[s.petId]?.isDeceased);
+  const homeShared = homeSits.some((s) => may(s, "canViewHouseholdAccess"));
+  const contactsShared = homeSits.some((s) => may(s, "canViewEmergencyContacts"));
   const first = c.name.split(" ")[0];
   // The pets' home zone (one household): the dates are days there
   // (the shares' petTimeZone while a pet's copy hasn't arrived)
@@ -170,7 +172,7 @@ function ClientCard({ client: c, tasks, views, uid, sitterName, reportItems }: {
         )}
       </div>
 
-      {(homeShared || contactsShared) && <HomeInfo ownerId={c.ownerId} ownerFirst={first} homeShared={homeShared} />}
+      {(homeShared || contactsShared) && <HomeInfo ownerId={c.ownerId} ownerFirst={first} homeShared={homeShared} sits={homeSits} views={views} />}
 
       {reporting && (
         <VisitReportForm client={c} views={views} uid={uid} sitterName={sitterName} reportItems={reportItems} onClose={() => setReporting(false)} />
@@ -195,22 +197,34 @@ const HOME_ROWS: [keyof Household, string][] = [
 
 /**
  * Through getSharedHousehold, like the app: the server checks this sitter's
- * live shares from that owner, gives contacts only unless home access is on,
- * and writes a home-info view to the owner's access log. Loaded only when
- * tapped, so the owner's log shows real looks.
+ * share of each pet asked about (D15, list 83), gives contacts only unless home
+ * access is on, and writes a home-info view to the owner's access log. Loaded
+ * only when tapped, so the owner's log shows real looks. Pets of two owners
+ * (a co-owner shared both): each owner's contacts under their pets' names.
  */
-function HomeInfo({ ownerId, ownerFirst, homeShared }: { ownerId: string; ownerFirst: string; homeShared: boolean }) {
+function HomeInfo({ ownerId, ownerFirst, homeShared, sits, views }: {
+  ownerId: string; ownerFirst: string; homeShared: boolean; sits: Sit[]; views: Record<string, PetView>;
+}) {
   const [state, setState] = useState<"closed" | "loading" | "open" | "error">("closed");
   const [house, setHouse] = useState<Household | null>(null);
   const [contactsOnly, setContactsOnly] = useState(true);
+  const [contactGroups, setContactGroups] = useState<{ names: string[]; contacts: NonNullable<Household["emergencyContacts"]> }[]>([]);
   const [error, setError] = useState("");
 
   async function load() {
     setState("loading");
     try {
-      const r = await httpsCallable<unknown, { household: Household | null; contactsOnly?: boolean }>(firebase().functions, "getSharedHousehold")({ ownerId, source: "petbindr.com" });
-      setHouse(r.data.household);
-      setContactsOnly(!!r.data.contactsOnly);
+      const call = httpsCallable<unknown, { household: Household | null; contactsOnly?: boolean }>(firebase().functions, "getSharedHousehold");
+      const asks = homeInfoAsks(sits, views, new Date());
+      // A pet whose share gives neither is refused: the others still show
+      const answers = await Promise.all(asks.map((a) => call({ ownerId, petId: a.petId, source: "petbindr.com" })
+        .then((r) => ({ ask: a, data: r.data }), (e) => ({ ask: a, error: e as { code?: string } }))));
+      const got = answers.filter((x): x is { ask: typeof asks[number]; data: { household: Household | null; contactsOnly?: boolean } } => "data" in x);
+      if (got.length === 0) throw (answers[0] && "error" in answers[0] ? answers[0].error : new Error("none"));
+      const withHome = got.find((x) => x.data.household && !x.data.contactsOnly);
+      setHouse(withHome ? withHome.data.household : got[0].data.household);
+      setContactsOnly(!withHome);
+      setContactGroups(got.map((x) => ({ names: x.ask.names, contacts: x.data.household?.emergencyContacts || [] })));
       setState("open");
     } catch (e) {
       const code = (e as { code?: string }).code || "";
@@ -233,7 +247,8 @@ function HomeInfo({ ownerId, ownerFirst, homeShared }: { ownerId: string; ownerF
     );
   }
 
-  const contacts = (house?.emergencyContacts || []).filter((x) => (x.name || "").trim() || (x.phoneNumber || "").trim());
+  const groups = contactGroups.map((g) => ({ ...g, contacts: g.contacts.filter((x) => (x.name || "").trim() || (x.phoneNumber || "").trim()) }));
+  const contacts = groups.flatMap((g) => g.contacts);
   const rows = contactsOnly || !house ? [] : HOME_ROWS.filter(([k]) => typeof house[k] === "string" && (house[k] as string).trim());
   return (
     <div className="mt-4 rounded-xl p-4 space-y-3" style={{ background: "var(--warm-cream)" }}>
@@ -251,17 +266,21 @@ function HomeInfo({ ownerId, ownerFirst, homeShared }: { ownerId: string; ownerF
         <p className="font-semibold text-(--charcoal)">In an emergency</p>
         {contacts.length === 0 ? (
           <p className="text-(--slate-gray)" style={{ fontSize: "15px" }}>No emergency contacts saved.</p>
-        ) : (
-          <ul className="space-y-2 mt-1">
-            {contacts.map((x, i) => (
-              <li key={x.id || i}>
-                <p className="text-(--charcoal)">{x.name}{x.relationship ? ` · ${x.relationship}` : ""}</p>
-                {x.phoneNumber && (canDial(x.phoneNumber) ? <a className="underline text-(--bindr-navy)" href={telHref(x.phoneNumber)}>Call {x.phoneNumber}</a> : <span>{x.phoneNumber}</span>)}
-                {x.notes && <p className="text-(--slate-gray)" style={{ fontSize: "14px" }}>{x.notes}</p>}
-              </li>
-            ))}
-          </ul>
-        )}
+        ) : groups.filter((g) => g.contacts.length > 0).map((g) => (
+          <div key={g.names.join("|")}>
+            {/* Pets of two owners: each list under its pets' names (D15, list 83) */}
+            {groups.length > 1 && <p className="text-(--slate-gray) mt-2" style={{ fontSize: "14px" }}>For {g.names.join(", ")}</p>}
+            <ul className="space-y-2 mt-1">
+              {g.contacts.map((x, i) => (
+                <li key={x.id || i}>
+                  <p className="text-(--charcoal)">{x.name}{x.relationship ? ` · ${x.relationship}` : ""}</p>
+                  {x.phoneNumber && (canDial(x.phoneNumber) ? <a className="underline text-(--bindr-navy)" href={telHref(x.phoneNumber)}>Call {x.phoneNumber}</a> : <span>{x.phoneNumber}</span>)}
+                  {x.notes && <p className="text-(--slate-gray)" style={{ fontSize: "14px" }}>{x.notes}</p>}
+                </li>
+              ))}
+            </ul>
+          </div>
+        ))}
       </div>
       <button className="font-inter underline text-(--slate-gray)" style={{ fontSize: "14px" }} onClick={() => { setState("closed"); setHouse(null); }}>Hide</button>
     </div>

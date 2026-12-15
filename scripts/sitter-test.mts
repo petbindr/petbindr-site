@@ -1,5 +1,5 @@
 // Checks for app/app/sitter.ts (sitter mode on petbindr.com/app). Run: node scripts/sitter-test.mts
-import { toSit, isLive, isUpcoming, isPending, clientsFrom, sitsByPet, may, datesText, doneToday, reportDoc, reportPhotoPath, fitInside, telHref, canDial } from "../app/app/sitter.ts";
+import { type Sit, toSit, isLive, isUpcoming, isPending, clientsFrom, sitsByPet, may, datesText, doneToday, reportDoc, reportPhotoPath, fitInside, telHref, canDial, homeInfoAsks } from "../app/app/sitter.ts";
 
 let ok = 0, bad = 0;
 const check = (label: string, cond: boolean) => { cond ? ok++ : bad++; console.log(cond ? "ok   " : "WRONG", label); };
@@ -848,6 +848,24 @@ check("tel: fl71 #7 a short code after a price only typed whole: Paid $9 911", t
     const t = performance.now(); telHref(unit.repeat(n) + "911"); worst = Math.max(worst, performance.now() - t);
   }
   check(`tel: list 69 label chains read in under 20 ms (slowest ${worst.toFixed(1)} ms)`, worst < 20);
+}
+{ // D15 (list 83): home info asked per pet, one ask per pet owner, a live pet with home access first
+  const now = new Date("2026-12-15T12:00:00Z");
+  const mk = (petId: string, petName: string, perms: Record<string, boolean>, start = "2026-12-14T00:00:00Z"): Sit => ({
+    shareId: `${petId}_s`, petId, ownerId: "co", petName, ownerName: "Sam", ownerPhone: "", ownerNotes: "",
+    start: new Date(start), end: new Date("2026-12-20T00:00:00Z"), status: "active", permissions: perms });
+  const rex = mk("rex", "Rex", { canViewEmergencyContacts: true });
+  const fido = mk("fido", "Fido", { canViewEmergencyContacts: true, canViewHouseholdAccess: true });
+  const luna = mk("luna", "Luna", { canViewEmergencyContacts: true });
+  const soon = mk("max", "Max", { canViewHouseholdAccess: true }, "2026-12-17T00:00:00Z");
+  const views = { rex: { name: "Rex", ownerId: "owner" }, fido: { name: "Fido", ownerId: "owner" }, luna: { name: "Luna", ownerId: "co" }, max: { name: "Max", ownerId: "co" } };
+  const asks = homeInfoAsks([rex, luna, fido, soon], views, now);
+  check("D15 asks: one per pet owner", asks.length === 2);
+  const a = asks.find((x) => x.ownerId === "owner"), b = asks.find((x) => x.ownerId === "co");
+  check("D15 asks: the pet with home access asked for its owner", a?.petId === "fido" && a.names.join() === "Fido,Rex");
+  check("D15 asks: a live pet before one whose sit hasn't started", b?.petId === "luna" && b.names.join() === "Luna,Max");
+  check("D15 asks: one owner, one ask", homeInfoAsks([rex, fido], views, now).length === 1);
+  check("D15 asks: no pet copy yet, the sender counts as the owner", homeInfoAsks([rex], {}, now)[0].ownerId === "co");
 }
 console.log(`\n${ok} ok, ${bad} wrong`);
 process.exit(bad ? 1 : 0);

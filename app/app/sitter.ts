@@ -120,6 +120,24 @@ export function clientsFrom(sits: Sit[], now: Date): Client[] {
     a.name.localeCompare(b.name));
 }
 
+/** Which pets to ask about, one per pet owner (D15, list 83: each pet's contacts
+ *  are its own owner's): a pet whose sit is on now first, one with home access
+ *  first among those. `views`: each pet's name and main owner. */
+export function homeInfoAsks(sits: Sit[], views: Record<string, { name?: string; ownerId?: string }>, now: Date): { petId: string; ownerId: string; names: string[] }[] {
+  const order = [...sits].sort((a, b) =>
+    Number(isLive(b, now)) - Number(isLive(a, now)) ||
+    Number(may(b, "canViewHouseholdAccess")) - Number(may(a, "canViewHouseholdAccess")));
+  const by = new Map<string, { petId: string; ownerId: string; names: string[] }>();
+  for (const s of order) {
+    const petOwner = views[s.petId]?.ownerId || s.ownerId;
+    const name = views[s.petId]?.name || s.petName;
+    const had = by.get(petOwner);
+    if (had) { if (!had.names.includes(name)) had.names.push(name); continue; }
+    by.set(petOwner, { petId: s.petId, ownerId: petOwner, names: [name] });
+  }
+  return [...by.values()];
+}
+
 /** One sit per pet: the live one if there is one (a pet can be shared twice, by two owners) */
 export function sitsByPet(sits: Sit[], now: Date): Map<string, Sit> {
   const out = new Map<string, Sit>();
