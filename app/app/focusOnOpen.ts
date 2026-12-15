@@ -81,17 +81,22 @@ if (typeof document !== "undefined") {
 export function useFocusOnOpen<T extends HTMLElement>(open = true) {
   const ref = useRef<T>(null);
   const opener = useRef<Opener | null>(null);
+  // A return that found focus on something else (a tap elsewhere) is dropped: a
+  // later try, on unmount, would pull focus from where the person went (c-3, fl82)
+  const declined = useRef(false);
   // Two frames: an editor opening in this one's place takes the focus first
   const goBack = useCallback((editor: HTMLElement | null) => {
     requestAnimationFrame(() => requestAnimationFrame(() => {
       // still drawn: not closed (React runs effects twice in development)
-      if (editor?.isConnected || !opener.current) return;
+      if (editor?.isConnected || !opener.current || declined.current) return;
       if (focusBack(opener.current, document)) opener.current = null;
+      else if (document.activeElement && document.activeElement !== document.body) declined.current = true;
     }));
   }, []);
   useEffect(() => {
     if (!open) return;
     const editor = ref.current;
+    declined.current = false;
     opener.current = nextOpener(opener.current, lastClicked);
     editor?.setAttribute("data-editor", "");
     // After the browser has dropped the removed button's focus
