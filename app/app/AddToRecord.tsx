@@ -165,7 +165,7 @@ export default function AddToRecord({ petId, petName, uid, regularVet, lastUnit,
           <button className="btn-ghost" style={{ padding: "10px 16px" }} onClick={() => open("visit")}>Add a Vet Visit</button>
           {sitter
             ? <button className="btn-ghost" style={{ padding: "10px 16px" }} onClick={() => open("vaccine")}>Add a Vaccine</button>
-            : <button className="btn-ghost" style={{ padding: "10px 16px" }} onClick={() => open("notes")}>{notes ? "Edit Notes" : "Add Notes"}</button>}
+            : <button className="btn-ghost" style={{ padding: "10px 16px" }} onClick={() => open("notes")} data-focus-key="notes">{notes ? "Edit Notes" : "Add Notes"}</button>}
         </div>
       )}
       {sitter && mode === null && (

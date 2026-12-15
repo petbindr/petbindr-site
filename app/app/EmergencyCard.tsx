@@ -149,7 +149,7 @@ export default function EmergencyCard({ petId, pet, uid, sitter, onClose }: {
                   {owner ? "Allergies, what your vet told you, where the carrier is: anything a sitter should know in an emergency." : "No emergency notes yet."}
                 </p>}
             {owner && !pet.isDeceased && (
-              <button className="btn-ghost" style={{ padding: "8px 14px", fontSize: "15px" }} onClick={() => { setDone(null); setEditing(true); }}>
+              <button className="btn-ghost" style={{ padding: "8px 14px", fontSize: "15px" }} onClick={() => { setDone(null); setEditing(true); }} data-focus-key="emergency-notes">
                 {notes ? "Edit Emergency Notes" : "Add Emergency Notes"}
               </button>
             )}

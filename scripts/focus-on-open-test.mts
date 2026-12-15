@@ -5,7 +5,7 @@
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { focusIfLost } from "../app/app/focusOnOpen.ts";
+import { describe, focusBack, focusIfLost, nextOpener, type Button } from "../app/app/focusOnOpen.ts";
 
 let ok = 0, bad = 0;
 const check = (label: string, cond: boolean) => { cond ? ok++ : bad++; console.log(cond ? "ok   " : "WRONG", label); };
@@ -27,6 +27,37 @@ check("a field with autoFocus already has it: left alone", !focusIfLost(e, { act
 e = editor("0");
 check("an editor with its own tabindex keeps it", focusIfLost(e, { activeElement: body, body }) && e.attrs.get("tabindex") === "0");
 check("no editor drawn (closed before the next frame): nothing", !focusIfLost(null, { activeElement: body, body }));
+
+// After Save or Cancel: back to the button that opened it (list 82)
+let focused = "";
+function button(id: string, text: string, attrs: Record<string, string> = {}): Button {
+  return { isConnected: true, textContent: text, getAttribute: (n) => attrs[n] ?? null, closest: () => null, focus: () => { focused = id; } };
+}
+const page = (buttons: Button[], activeElement: unknown = body) => ({ querySelectorAll: () => buttons, activeElement, body });
+const gone = (b: Button) => { (b as { isConnected: boolean }).isConnected = false; return b; };
+const back = (opener: ReturnType<typeof describe>, buttons: Button[], active?: unknown) => { focused = ""; focusBack(opener, page(buttons, active)); return focused; };
+
+const rows = () => [button("a", "Edit"), button("b", "Edit"), button("c", "Edit")];
+const before = rows(), second = describe(before[1], page(before));
+before.forEach(gone);
+check("the second row's Edit, drawn anew: focus goes to the second", back(second, rows()) === "b");
+check("...its row deleted and it was the last: the neighbour's", back({ ...second, index: 2 }, rows().slice(0, 2)) === "b");
+check("...no such button now: nothing", back(second, [button("x", "Add a Vaccine")]) === "");
+check("...a tap elsewhere keeps its focus", back(second, rows(), { contains: () => false }) === "");
+check("...focus on an editor around it (the contact list): on to the button", back(second, rows(), { contains: () => true }) === "b");
+const stays = button("s", "Close");
+check("a button that never left gets it", back(describe(stays, page([stays])), [stays]) === "s");
+const add = button("n", "Add Notes", { "data-focus-key": "notes" }), addKey = describe(add, page([add]));
+gone(add);
+check("a button whose words change on Save is found by its key", back(addKey, [button("o", "Edit Notes", { "data-focus-key": "notes" })]) === "o");
+check("an icon button goes by its label", describe(button("r", "✕", { "aria-label": "Remove time 1" }), page([])).key === "Remove time 1");
+const saveInRow = { ...describe(gone(button("v", "Save contact")), page([])), inEditor: true };
+check("a list shown again after a row's editor keeps the button that opened the list", nextOpener(second, saveInRow) === second);
+check("...a first opening takes the button just pressed", nextOpener(null, saveInRow) === saveInRow);
+const nextAdd = { ...describe(button("y", "Add a Reminder"), page([])), inEditor: false };
+check("...and so does the next opening from outside", nextOpener(second, nextAdd) === nextAdd);
+check("the notes buttons carry their keys", readFileSync(join(dirname(fileURLToPath(import.meta.url)), "../app/app/AddToRecord.tsx"), "utf8").includes('data-focus-key="notes"')
+  && readFileSync(join(dirname(fileURLToPath(import.meta.url)), "../app/app/EmergencyCard.tsx"), "utf8").includes('data-focus-key="emergency-notes"'));
 
 // Every editor that replaces its opening button uses it, on its outer element
 const dir = join(dirname(fileURLToPath(import.meta.url)), "../app/app");
