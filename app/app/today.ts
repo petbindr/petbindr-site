@@ -1033,7 +1033,22 @@ function doseOverdueAfterMs(med: { missedAfterMinutes?: unknown }): number {
   return minutes > 30 ? minutes * 60000 : 0;
 }
 
-export type LateMedication = MedicationSchedule & { createdAt?: Stamp; missedAfterMinutes?: unknown };
+export type LateMedication = MedicationSchedule & { createdAt?: Stamp; missedAfterMinutes?: unknown; pauses?: unknown };
+
+/** The past pause a dose due at `due` fell in (list 83 D12; the app's
+ *  MedicationSchedule.pause(covering:), the server's pauseCovering): `pauses` holds
+ *  `{ from, to }`, paused at `from`, turned back on at `to`. A dose due inside one is
+ *  excused (never Overdue or missed); one before the pause keeps its state (review fl59 #6).
+ *  An entry that can't be read is no pause. */
+export function pauseCovering(med: { pauses?: unknown }, due: Date): { from: Date; to: Date } | null {
+  const list = Array.isArray(med.pauses) ? med.pauses : [];
+  for (const p of list) {
+    if (!p || typeof p !== "object") continue;
+    const from = toDate((p as { from?: Stamp }).from as Stamp), to = toDate((p as { to?: Stamp }).to as Stamp);
+    if (from && to && from.getTime() < to.getTime() && from.getTime() <= due.getTime() && due.getTime() < to.getTime()) return { from, to };
+  }
+  return null;
+}
 
 /**
  * When the dose listed at `due` (on the pet's clock, as Today lists it) turns late if still not
@@ -1049,6 +1064,9 @@ export function doseLate(med: LateMedication, due: Date, logs: { scheduledTime?:
   const addedAt = toDate(med.createdAt as Stamp);
   // MedicationSchedule.lateStamps(forDue:)
   const stampsFor = (d: Date): LateStamps => {
+    // A dose due while it was paused reads as added after its time (list 83 D12)
+    const pause = pauseCovering(med, d);
+    if (pause) return { ...NO_STAMPS, addedAt: pause.to };
     const stamp = added[clock.timeKey(d)];
     if (!stamp) return { ...NO_STAMPS, addedAt };
     const oldTimeThatDay = stamp.from && lt(d, stamp.at) && !clock.sameDay(d, stamp.at) ? clock.sameClock(stamp.from, d) : null;

@@ -472,7 +472,26 @@ export type Medication = {
   timesAdded?: Record<string, Stamp | Date | TimeStamp>;
   /** The times taken off it in the last two days: `{ at, from? }` (the app's `timesRemoved`) */
   timesRemoved?: Record<string, TimeStamp>;
+  /** When Stop Giving It (or the app's Active switch) paused it */
+  pausedAt?: Stamp | Date;
+  /** Its past pauses, `{ from, to }` each (list 83 D12): a dose due inside one is excused */
+  pauses?: unknown;
 };
+
+/** The times a resume stamps (the app's LateRule.resumeStamped; list 83 D12, review fl59 #6):
+ *  those added by the same save, and those whose last time before `now` fell inside the
+ *  pause, so a dose missed before the pause stays missed. The pause itself goes in `pauses`.
+ *  No `pausedAt` (paused before 2026-12-08): every time, as before. */
+export function resumeStamped(mineKeys: string[], added: string[], pausedSince: Date | null, now: Date, zone?: string): string[] {
+  if (!pausedSince) return mineKeys;
+  return mineKeys.filter((k) => {
+    if (added.includes(k)) return true;
+    const hhmm = `${k.slice(0, 2)}:${k.slice(2)}`;
+    const today = timeAt(hhmm, undefined, now, zone);
+    const last = today && today.getTime() <= now.getTime() ? today : timeAt(hhmm, undefined, new Date(now.getTime() - 86400000), zone);
+    return !!last && last.getTime() >= pausedSince.getTime();
+  });
+}
 /** The key of a dose time in a medication's `timesAdded` (the app's LateRule.timeKey):
  *  its clock time on the clock the times are listed on, "0800" */
 export const timeKey = (t: Stamp | Date | undefined, zone?: string): string => timeInput(t, zone).replace(":", "");
@@ -567,7 +586,8 @@ export function timesTaken(opened: Medication, mine: Medication, zone?: string):
  *  Each move, and each time that takes a miss over, keeps the old key (`fromKey`), and a
  *  removal note the key its time had been moved from that day, so Today follows a log at
  *  an old time to its dose (`doseLinks`, list 63 O1, the app's LateRule.timeEdit). */
-export function medicationChanges(opened: Medication, mine: Medication, current: Medication | null, deleteField: () => unknown, now = new Date(), zone?: string): Record<string, unknown> {
+export function medicationChanges(opened: Medication, mine: Medication, current: Medication | null, deleteField: () => unknown, now = new Date(), zone?: string,
+  arrayUnion?: (...entries: unknown[]) => unknown): Record<string, unknown> {
   if (!current) throw new ChangedElsewhere(`${opened.medicationName || "this medication"} (it was removed)`);
   const changes: Record<string, unknown> = {};
   for (const k of MED_FIELDS) {
@@ -585,6 +605,13 @@ export function medicationChanges(opened: Medication, mine: Medication, current:
   if (changes.isActive === false) changes.pausedAt = now;
   else if (changes.isActive === true) changes.pausedAt = deleteField();
   const resumed = changes.isActive === true;
+  // Turned back on: the pause is recorded, `{ from, to }` (list 83 D12), appended so a
+  // pause another phone recorded stays (without arrayUnion, as tests call it: the list whole)
+  const pausedSince = resumed ? toDate(current.pausedAt as Stamp) : null;
+  if (pausedSince && pausedSince.getTime() < now.getTime()) {
+    const entry = { from: pausedSince, to: now };
+    changes.pauses = arrayUnion ? arrayUnion(entry) : [...(Array.isArray(current.pauses) ? current.pauses : []), entry];
+  }
   if (resumed || Array.isArray(changes.scheduledTimes)) {
     const keys = (m: Medication) => (m.scheduledTimes || []).map((t) => timeKey(t, zone)).filter(Boolean);
     const mineKeys = keys(mine), known = new Set([...keys(opened), ...keys(current)]);
@@ -608,7 +635,7 @@ export function medicationChanges(opened: Medication, mine: Medication, current:
       const note = readStamp(v);
       if (note && now.getTime() - note.at.getTime() <= STAMP_KEEP_MS) gone[k] = withKey({ at: note.at, ...(note.from ? { from: note.from } : {}) }, note.fromKey);
     }
-    for (const k of resumed ? mineKeys : added) out[k] = { at: now };
+    for (const k of resumed ? resumeStamped(mineKeys, added, pausedSince, now, zone) : added) out[k] = { at: now };
     if (resumed) for (const k of taken) gone[k] = { at: now };
     else {
       // Times taken away and others put on in one save are doses moved, paired in clock

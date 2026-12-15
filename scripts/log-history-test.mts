@@ -102,5 +102,18 @@ check("new note keeps the sitter's credit", noteKeepingLinkCredit("Given by Sam 
 check("clearing it keeps the credit", noteKeepingLinkCredit("Given by Sam (sitter link). Old", "") === "Given by Sam (sitter link)");
 check("a plain note is replaced", noteKeepingLinkCredit("Old", "New") === "New");
 
+// List 83 D12: a dose due while the medication was paused isn't late or missed; one before the pause is
+{
+  const tz = "America/New_York";
+  const at = (h: number, m = 0) => new Date(Date.UTC(2026, 10, 12, h + 5, m));
+  const resumed = { id: "m", medicationName: "Apoquel", frequency: "Daily", isActive: true, scheduledTimes: [at(9, 30), at(11)],
+    startDate: new Date(2026, 0, 1), pauses: [{ from: at(10), to: at(11, 30) }, null, { from: "x" }] } as unknown as T.LateMedication;
+  const slots = [at(9, 30), at(11)], now = at(13);
+  check("D12 pauseCovering: inside, not at the resume, not before", !!T.pauseCovering(resumed, at(11)) && !T.pauseCovering(resumed, at(11, 30)) && !T.pauseCovering(resumed, at(9, 30)));
+  check("D12 the dose before the pause is late", T.doseLate(resumed, at(9, 30), [], slots, now, tz).lateAt !== null);
+  check("D12 the dose inside the pause isn't", T.doseLate(resumed, at(11), [], slots, now, tz).lateAt === null);
+  check("D12 never paused, it is", T.doseLate({ ...resumed, pauses: undefined }, at(11), [], slots, now, tz).lateAt !== null);
+}
+
 console.log(`\n${ok} ok, ${bad} wrong`);
 process.exit(bad ? 1 : 0);

@@ -6,7 +6,7 @@
 // co-owners write the feeding schedule and medications (sitters can't).
 import { useState } from "react";
 import { useFocusOnOpen } from "./focusOnOpen";
-import { deleteField, doc, getDoc, setDoc, updateDoc } from "firebase/firestore";
+import { arrayUnion, deleteField, doc, getDoc, setDoc, updateDoc } from "firebase/firestore";
 import { firebase } from "./firebase";
 import { notSaved, savedText, sendOrQueue } from "./saving";
 import { feedingLogId, mealServedOn, repeatSummary, toDate, type MealRepeat } from "./today";
@@ -273,7 +273,7 @@ export function MedicationEditor({ petId, med, onDone, tz }: { petId: string; me
         const how = await sendOrQueue(setDoc(doc(db, `pets/${petId}/medicationSchedules/${m.id}`), { ...m, timesZoneRead: zone }));
         onDone(savedText(`${m.medicationName} added.`, how));
       } else {
-        const changes = medicationChanges(opened, { ...mine, id: opened.id }, current, deleteField, new Date(), zone);
+        const changes = medicationChanges(opened, { ...mine, id: opened.id }, current, deleteField, new Date(), zone, arrayUnion);
         if ("scheduledTimes" in changes) changes.timesZoneRead = zone;
         // The stamps key by key: a stale cached copy can't drop another phone's (list 67 #6)
         // and the stamps of the times taken off key by key too where the copy's field isn't a map (list 70 #7)
@@ -358,7 +358,35 @@ export default function CareEditor({ petId, petName, schedule, meds, timeZone }:
   const [mode, setMode] = useState<null | "feeding" | { med: Medication | null }>(null);
   const [done, setDone] = useState<string | null>(null);
   const finish = (msg: string) => { setMode(null); setDone(msg || null); };
-  const active = meds.filter((m) => m.isActive !== false).sort((a, b) => (a.medicationName || "").localeCompare(b.medicationName || ""));
+  const byName = (a: Medication, b: Medication) => (a.medicationName || "").localeCompare(b.medicationName || "");
+  const active = meds.filter((m) => m.isActive !== false).sort(byName);
+  // Paused with Stop Giving It (or the app's Active switch): listed with Resume (list 83 D12,
+  // review fl57 #17); one stopped used to vanish with no way back
+  const paused = meds.filter((m) => m.isActive === false).sort(byName);
+  const [resuming, setResuming] = useState<string | null>(null);
+  const [resumeError, setResumeError] = useState<string | null>(null);
+
+  /** Turns a paused medication back on: the editor's save with only Active changed, so the
+   *  pause is recorded (`pauses`) and only the doses inside it are excused (review fl59 #6) */
+  async function resume(m: Medication) {
+    setResuming(m.id); setResumeError(null); setDone(null);
+    try {
+      const db = firebase().db;
+      const ref = doc(db, `pets/${petId}/medicationSchedules/${m.id}`);
+      const snap = await getDoc(ref);
+      if (!snap.exists()) throw new ChangedElsewhere(`${m.medicationName || "this medication"} (it was removed)`);
+      const current = { ...(snap.data() as Medication), id: snap.id };
+      if (current.isActive !== false) { setDone(`${current.medicationName || "Medication"} is already on.`); return; }
+      const now = new Date();
+      const changes = medicationChanges(current, { ...current, isActive: true }, current, deleteField, now, listZone(current, timeZone), arrayUnion);
+      const how = await sendOrQueue(updateDoc(ref, stampKeyWrites(changes, current, deleteField, now)));
+      setDone(savedText(`${current.medicationName || "Medication"} resumed.`, how));
+    } catch (e) {
+      setResumeError(errorText(e));
+    } finally {
+      setResuming(null);
+    }
+  }
 
   return (
     <section className="rounded-2xl p-5 md:p-6" style={{ background: "var(--pure-white)", border: "1px solid var(--mist-gray)" }}>
@@ -374,6 +402,28 @@ export default function CareEditor({ petId, petName, schedule, meds, timeZone }:
             </button>
           ))}
           <button className="btn-ghost" style={{ padding: "10px 16px" }} onClick={() => { setDone(null); setMode({ med: null }); }}>Add a Medication</button>
+        </div>
+      )}
+      {mode === null && paused.length > 0 && (
+        <div className="mt-4">
+          <h3 className="font-inter font-semibold" style={{ fontSize: "16px", color: "var(--charcoal)" }}>Paused</h3>
+          <ul className="mt-2 space-y-2">
+            {paused.map((m) => (
+              <li key={m.id} className="flex flex-wrap items-center gap-3">
+                <span className="font-inter" style={{ fontSize: "15px", color: "var(--charcoal)" }}>
+                  {m.medicationName || "Medication"}{m.dosage ? ` (${m.dosage})` : ""}
+                </span>
+                <button className="btn-ghost" style={{ padding: "8px 14px" }} disabled={resuming !== null}
+                  aria-label={`Resume ${m.medicationName || "medication"}`} onClick={() => resume(m)}>
+                  {resuming === m.id ? "Resuming…" : "Resume"}
+                </button>
+              </li>
+            ))}
+          </ul>
+          <p className="font-inter mt-2 text-(--slate-gray)" style={{ fontSize: "14px" }}>
+            Paused medications get no reminders or missed-dose alerts. Doses due while one was paused aren&apos;t counted as missed after you resume it.
+          </p>
+          {resumeError && <p className="font-inter mt-2" role="alert" style={{ fontSize: "15px", color: "var(--error-red, #b42318)" }}>{resumeError}</p>}
         </div>
       )}
       {done && mode === null && <p className="font-inter mt-3" style={{ fontSize: "15px", color: "var(--success-green)" }} role="status">✓ {done}</p>}

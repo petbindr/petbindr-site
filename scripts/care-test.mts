@@ -104,6 +104,29 @@ const stampIs = (map: unknown, key: string, at: Date, from?: Date) => {
   return !!v && v.at === at && (from ? v.from?.getTime() === from.getTime() : !("from" in v));
 };
 check("turning it back on stamps every time (timesAdded)", stampIs(mc.timesAdded, "0800", stopAt) && Object.keys(mc).sort().join() === "isActive,pausedAt,timesAdded");
+// List 83 D12 (review fl59 #6): resume records the pause and stamps only the times whose last
+// dose fell inside it; a dose before the pause keeps its state
+{
+  const resumeAt = new Date(2026, 11, 8, 12);
+  const inPause = { ...med, isActive: false, pausedAt: ts(new Date(2026, 11, 8, 7)) };
+  let r = medicationChanges(inPause, { ...inPause, isActive: true }, inPause, del, resumeAt);
+  const p = r.pauses as { from: Date; to: Date }[];
+  check("D12 resume: the pause is recorded { from: pausedAt, to: now }",
+    Array.isArray(p) && p.length === 1 && p[0].from.getTime() === new Date(2026, 11, 8, 7).getTime() && p[0].to === resumeAt);
+  check("D12 resume: 8:00 fell inside the pause (7:00-12:00): stamped", stampIs(r.timesAdded, "0800", resumeAt));
+  const afterDose = { ...med, isActive: false, pausedAt: ts(new Date(2026, 11, 8, 9)), pauses: [{ from: new Date(2026, 11, 1), to: new Date(2026, 11, 2) }] };
+  r = medicationChanges(afterDose, { ...afterDose, isActive: true }, afterDose, del, resumeAt);
+  check("D12 resume: 8:00 was before the pause (9:00): not stamped, still missed", !stampIs(r.timesAdded, "0800", resumeAt));
+  check("D12 resume: an earlier pause is kept (no arrayUnion: the list whole)", (r.pauses as unknown[]).length === 2);
+  const overnight = { ...med, scheduledTimes: [new Date(2026, 0, 1, 20)], isActive: false, pausedAt: ts(new Date(2026, 11, 7, 19)) };
+  r = medicationChanges(overnight, { ...overnight, isActive: true }, overnight, del, resumeAt);
+  check("D12 resume: yesterday's 8 PM inside a pause from 7 PM: stamped", stampIs(r.timesAdded, "2000", resumeAt));
+  const union = (e: unknown) => ({ union: e });
+  r = medicationChanges(inPause, { ...inPause, isActive: true }, inPause, del, resumeAt, undefined, union as never);
+  check("D12 resume: appended with arrayUnion when given", (r.pauses as { union: { to: Date } }).union.to === resumeAt);
+  r = medicationChanges(inPause, { ...inPause, dosage: "6 mg" }, inPause, del, resumeAt);
+  check("D12 an edit of a paused one records no pause", !("pauses" in r));
+}
 const t8 = med.scheduledTimes[0], t14 = new Date(2026, 0, 1, 14), t20 = new Date(2026, 0, 1, 20), t9 = new Date(2026, 0, 1, 9);
 check("time key is the clock time", timeKey(t8) === "0800" && timeKey(t14) === "1400" && timeKey(undefined) === "");
 mc = medicationChanges(med, { ...med, scheduledTimes: [t8, t14] }, med, del, stopAt);
