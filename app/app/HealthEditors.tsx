@@ -426,7 +426,10 @@ export function RemindersEditor({ petId, uid, petName, petOwnerId, timeZone }: {
   // Same queries as the app (CalendarStore): the ones I made (private or
   // not), and the shared ones anyone made for this pet. Only this pet's open
   // ones (review 2026-12-01 #15: every reminder of mine, done ones included,
-  // was read for each pet page); equality filters only, so no extra index.
+  // was read for each pet page). The shared query leaves out the ones I made
+  // (Fresh list 82 #7: a shared one I made matched both and was read twice); that
+  // needs the customReminders index with ownerId in firestore.indexes.json, and
+  // until it's built the server refuses it, so it's asked again without.
   useEffect(() => {
     const { db } = firebase();
     const filled = new Set<string>();
@@ -445,9 +448,17 @@ export function RemindersEditor({ petId, uid, petName, petOwnerId, timeZone }: {
         }
       },
       () => setMine([]));
-    const offShared = onSnapshot(query(collection(db, "customReminders"), where("petId", "==", petId), where("private", "==", false), where("isCompleted", "==", false)),
-      (s) => setShared(s.docs.map((d) => ({ ...(d.data() as ReminderDoc), id: d.id }))),
-      () => setShared([]));
+    let offShared = () => {};
+    const listenShared = (skipMine: boolean) => {
+      const shared = [where("petId", "==", petId), where("private", "==", false), where("isCompleted", "==", false)];
+      offShared = onSnapshot(query(collection(db, "customReminders"), ...shared, ...(skipMine ? [where("ownerId", "!=", uid)] : [])),
+        (s) => setShared(s.docs.map((d) => ({ ...(d.data() as ReminderDoc), id: d.id }))),
+        (e) => {
+          if (skipMine && (e as { code?: string }).code === "failed-precondition") listenShared(false);
+          else setShared([]);
+        });
+    };
+    listenShared(true);
     return () => { offMine(); offShared(); };
   }, [uid, petId]);
 
