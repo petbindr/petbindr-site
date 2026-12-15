@@ -349,7 +349,7 @@ function SignedIn({ user }: { user: User }) {
 
   // Names for doses (the log keeps only the user's ID)
   // and for whoever last changed one ("Skipped by" names them even if they gave no dose that day, review 2026-12-01 #15)
-  const doseUserIds = Object.values(days).flatMap((d) => (d.medicationLogs || []).flatMap((l) => [l.givenBy || l.ownerId || "", l.changedBy || ""])).filter(Boolean);
+  const doseUserIds = Object.values(days).flatMap((d) => (d.medicationLogs || []).flatMap((l) => [l.ownerId || "", l.changedBy || ""])).filter(Boolean);
   useEffect(() => {
     for (const uid of new Set(doseUserIds)) {
       if (names[uid]) continue;

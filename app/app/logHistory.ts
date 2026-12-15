@@ -258,7 +258,7 @@ function doseLogRow(T: TodayFns, log: MedicationLog, due: Date, title: string, d
   unscheduled: boolean, since: Date = due, lateAt: Date | null = due): HistoryRow {
   const raw = (log.notes || "").trim();
   const link = String(log.ownerId || "").startsWith("link:") ? splitLinkNote(raw) : null;
-  const uid = log.givenBy || log.ownerId || "";
+  const uid = log.ownerId || "";
   const by = link?.name || (log.changedBy && names[log.changedBy]) || names[uid] || "Someone";
   const given = T.toDate(log.actualTime) || due;
   const late = !unscheduled && lateAt ? minutesBetween(given, since) : null;

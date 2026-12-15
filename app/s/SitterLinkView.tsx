@@ -3,7 +3,7 @@
 import Image from "next/image";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { track } from "@vercel/analytics";
-import { lateRecheckDelay, loadQueue, shouldAutoRefresh } from "./loadQueue";
+import { lateRecheckDelay, loadQueue, pausingRefresh, shouldAutoRefresh } from "./loadQueue";
 import { glucoseUnitFor, glucoseText, parseGlucose, unitLabel, type GlucoseUnit } from "./glucose";
 import { telHref, canDial } from "../app/sitter";
 import { Disclaimer, ExpertLinks, KitChecklist, SubHeading } from "../app/EmergencyParts";
@@ -192,6 +192,9 @@ export default function SitterLinkView() {
   }, []);
   const flushRef = useRef<(link: string) => void>(() => {});
   const ownerRef = useRef<string | null>(null);
+  // The last good load, and the 5-minute refresh that goes by it
+  const loadedAt = useRef<number | null>(null);
+  const refresher = useRef<ReturnType<typeof pausingRefresh> | null>(null);
 
   // One load at a time (loadQueue). Photos come once; refreshes keep them (they
   // were re-sent every 5 minutes). One queue per link (the hash is read once).
@@ -217,7 +220,8 @@ export default function SitterLinkView() {
           else dropCopy(linkStorage(), link);
           ownerRef.current = fresh.ownerName;
           setLoadError(null);
-          setLastLoaded(Date.now());
+          loadedAt.current = Date.now();
+          setLastLoaded(loadedAt.current);
           // Back in reach: send what waited (it reloads again if anything went)
           flushRef.current(link);
         } catch (e) {
@@ -284,23 +288,28 @@ export default function SitterLinkView() {
     // The phone is back online: send any check-offs made without a signal
     const onOnline = () => load(link, true);
     window.addEventListener("online", onOnline);
-    // Coming back to the page later: show what's been done since (an open)
-    const onVisible = () => document.visibilityState === "visible" && load(link);
-    document.addEventListener("visibilitychange", onVisible);
-    // Not while the page is hidden (a tab left open in the background reloaded
-    // every 5 minutes all day); coming back to it loads at once (above)
-    const timer = setInterval(() => shouldAutoRefresh(document.visibilityState) && load(link, true), REFRESH_MS);
+    // Every 5 minutes, not while the page is hidden (a tab left open in the background
+    // reloaded all day); coming back after 5 minutes or more shows what's been done since (an open)
+    const auto = pausingRefresh(REFRESH_MS, {
+      lastLoaded: () => loadedAt.current,
+      open: () => void load(link),
+      refresh: () => void load(link, true),
+    });
+    refresher.current = auto;
+    const onVisibility = () => shouldAutoRefresh(document.visibilityState) ? auto.visible() : auto.hidden();
+    document.addEventListener("visibilitychange", onVisibility);
+    if (shouldAutoRefresh(document.visibilityState)) auto.start();
     return () => {
-      document.removeEventListener("visibilitychange", onVisible);
+      auto.stop();
+      document.removeEventListener("visibilitychange", onVisibility);
       window.removeEventListener("storage", onStorage);
       window.removeEventListener("online", onOnline);
-      clearInterval(timer);
     };
   }, [load, showOutcome]);
 
   // A dose stamp the server skipped as ahead of its clock (a fast phone's) counts from then, and may
   // change when a dose reads Overdue: load again at that moment, not at the next 5-minute refresh
-  // (review fl67 i-3). Hidden, nothing: coming back loads at once.
+  // (review fl67 i-3). Hidden, noted: coming back loads at once.
   const [slowLoad, setSlowLoad] = useState(false);
   useEffect(() => {
     if (data || loadError) { setSlowLoad(false); return; }
@@ -312,7 +321,10 @@ export default function SitterLinkView() {
     if (!token || !data || data.state !== "active") return;
     const wait = lateRecheckDelay(data.pets);
     if (wait === null) return;
-    const t = setTimeout(() => { if (shouldAutoRefresh(document.visibilityState)) void load(token, true); }, wait);
+    const t = setTimeout(() => {
+      if (shouldAutoRefresh(document.visibilityState)) void load(token, true);
+      else refresher.current?.missed();
+    }, wait);
     return () => clearTimeout(t);
   }, [data, token, load]);
 

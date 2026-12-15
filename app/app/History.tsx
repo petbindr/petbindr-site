@@ -86,7 +86,7 @@ export default function History({ petId, petName, timeZone, medications, feeding
   useEffect(() => { loadPage(null); }, [db, petId]);
 
   // Names for who gave a dose (the log keeps only the user's ID; publicProfiles has the name)
-  const uids = [...new Set([...medLogs.values()].flatMap((l) => [l.givenBy || l.ownerId || "", l.changedBy || ""])
+  const uids = [...new Set([...medLogs.values()].flatMap((l) => [l.ownerId || "", l.changedBy || ""])
     .filter((u) => u && !u.startsWith("link:")))];
   useEffect(() => {
     for (const uid of uids) {

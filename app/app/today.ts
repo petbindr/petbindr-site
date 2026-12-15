@@ -361,7 +361,7 @@ export type PetDay = {
 function doseBy(log: MedicationLog, names: Record<string, string>): string {
   const m = /^Given by (.+?) \(sitter link\)$/.exec(log.notes || "");
   if (m) return m[1];
-  const uid = log.givenBy || log.ownerId || "";
+  const uid = log.ownerId || "";
   return names[uid] || "Someone";
 }
 
@@ -600,7 +600,7 @@ export function tasksFor(day: PetDay, now: Date, names: Record<string, string>):
           by: doseShownBy(log, names),
           // A skipped dose: when it was marked not given, if known
           at: (log.wasGiven === false && toDate(log.changedAt)) || toDate(log.actualTime) || time, amount: "all", logId: log.id,
-          byUserId: log.givenBy || log.ownerId || "", pending: log.pending === true, skipped: log.wasGiven === false,
+          byUserId: log.ownerId || "", pending: log.pending === true, skipped: log.wasGiven === false,
           ...(typeof log.glucose === "number" ? { glucose: log.glucose } : {}),
         } : null,
       });

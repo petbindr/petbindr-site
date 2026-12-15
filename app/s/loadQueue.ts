@@ -28,6 +28,44 @@ export function shouldAutoRefresh(visibilityState: string) {
   return visibilityState === "visible";
 }
 
+/** The 5-minute refresh, paused while the page is hidden. Back on screen, it loads once if the last
+ *  good load is `every` old or more (or a late recheck came due meanwhile); younger, it waits out the
+ *  rest. So a glance away and back doesn't read the whole link again (list 82 #6). */
+export function pausingRefresh(every: number, deps: {
+  lastLoaded: () => number | null;
+  /** Coming back to the page: the owner sees it as an open */
+  open: () => void;
+  /** The page updating itself */
+  refresh: () => void;
+  now?: () => number;
+  timers?: Pick<typeof globalThis, "setTimeout" | "clearTimeout" | "setInterval" | "clearInterval">;
+}) {
+  const now = deps.now || (() => Date.now());
+  const timers = deps.timers || globalThis;
+  let once: ReturnType<typeof setTimeout> | undefined;
+  let repeat: ReturnType<typeof setInterval> | undefined;
+  let missed = false;
+  const stop = () => { timers.clearTimeout(once); timers.clearInterval(repeat); };
+  const run = () => { stop(); repeat = timers.setInterval(deps.refresh, every); };
+  return {
+    start: run,
+    stop,
+    hidden: stop,
+    /** A load wanted while the page was hidden: made on the way back, whatever its age */
+    missed: () => { missed = true; },
+    visible() {
+      stop();
+      const last = deps.lastLoaded();
+      const left = last === null ? 0 : every - (now() - last);
+      if (missed || left <= 0) {
+        missed = false;
+        run();
+        deps.open();
+      } else once = timers.setTimeout(() => { run(); deps.refresh(); }, left);
+    },
+  };
+}
+
 /** When to load again because a dose stamp the server skipped as ahead of its clock (a phone whose clock
  *  runs fast stamped it) starts to count and may change a late moment (review fl67 i-3: the page kept the
  *  answer worked out without it until its 5-minute refresh). Each pet's `lateRecheckInMs` is counted by

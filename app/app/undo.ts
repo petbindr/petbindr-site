@@ -13,17 +13,18 @@ import { doc, getDocFromServer, serverTimestamp, writeBatch, type FieldValue, ty
 export const DOSE_KEPT = "dose-kept";
 export const MEAL_KEPT = "meal-kept";
 
-/** Who a log names as its maker: a meal's completedBy, a dose's givenBy or ownerId. The app's
- *  LogOwner.loggedBy reads a dose's ownerId only: PetBindr tests/undo-rule-cases.json, which
- *  scripts/rule-cases-test.mts runs, lists that difference (list 76 #11, finding fl76 O2-3). */
-export function loggedBy(data: Record<string, unknown> | null | undefined, isMeal: boolean): unknown {
-  return data ? (isMeal ? data.completedBy : (data.givenBy || data.ownerId)) ?? null : null;
+/** Who a log names as its maker, as the app's LogOwner.loggedBy: a meal's completedBy, a dose's
+ *  ownerId (the person who logged it, despite the name; D26). */
+export function loggedBy(data: Record<string, unknown> | null | undefined, isMeal: boolean): string | null {
+  const by = data?.[isMeal ? "completedBy" : "ownerId"];
+  return typeof by === "string" ? by : null;
 }
 
 /** A refused Undo or amount change on a log someone else made: theirs stays ("kept") */
 export function keptBySomeoneElse(data: Record<string, unknown> | null | undefined, isMeal: boolean, uid: string): boolean {
   const by = loggedBy(data, isMeal);
-  return !!by && by !== uid;
+  // An empty maker isn't this person either: "kept", as the app says (D27)
+  return by !== null && by !== uid;
 }
 
 async function undoOwn(db: Firestore, petId: string, logId: string, uid: string, isMeal: boolean, amount?: string | FieldValue) {

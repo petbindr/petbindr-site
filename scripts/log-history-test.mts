@@ -50,6 +50,11 @@ check("70 min after its time reads late", (apoOn(10)!.status as { lateMinutes: n
 check("skipped: by who marked it, not given", apoOn(9)?.status.kind === "skipped" && (apoOn(9)!.status as { by: string }).by === "Marcus");
 check("Dec 8: missed, nothing logged", apoOn(8)?.status.kind === "missed");
 check("a missed dose has no log and isn't given", !apoOn(8)?.logId);
+// D26: the owner of the log is who gave it, as the app reads it, not a givenBy that differs
+const other = buildHistory(T, { petId: "rex", petName: "Rex", timeZone: tz, medications: [apoquel], feedingLogs: [],
+  medicationLogs: [dose("d26", "apo", at(12, 8), at(12, 8, 5), { ownerId: "u2", givenBy: "u1" })] as never,
+  names: { u1: "Priya", u2: "Marcus" }, loadedFrom: at(12, 0), now });
+check("a dose whose givenBy differs names its ownerId", other[0].rows.some((r) => r.status.kind === "done" && (r.status as { by: string }).by === "Marcus"));
 check("Dec 3: before the first one logged here, 'nothing logged', not missed", apoOn(3)?.status.kind === "notLogged");
 check("an extra dose at no listed time is listed, not dropped", row(11, (r) => r.logId === "extra")?.unscheduled === true);
 check("a deleted medication's dose is listed under its saved name", row(11, (r) => r.logId === "gone")?.title === "Old Drops");
