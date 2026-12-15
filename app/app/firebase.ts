@@ -73,7 +73,21 @@ export function forgetFirestore() {
 export async function restartFirestore() {
   const db = cached?.db;
   if (!db) return;
-  // Stopped before it's forgotten: a new one can't be set up on the app while it runs
-  try { await terminate(db); } catch { /* already stopped */ }
-  if (cached?.db === db) cached = null;
+  const run = (async () => {
+    // Stopped before it's forgotten: a new one can't be set up on the app while it runs
+    try { await terminate(db); } catch { /* already stopped */ }
+    if (cached?.db === db) cached = null;
+  })();
+  restarting = run;
+  try { await run; } finally { if (restarting === run) restarting = null; }
+}
+
+let restarting: Promise<void> | null = null;
+
+/** firebase() once a restart that's running is done (review fl82 c-1): a sign-up's own
+ *  profile write, made right after the sign-in that started the restart, else went to the
+ *  database being stopped and the new account never got its profile. */
+export async function firebaseSettled() {
+  while (restarting) { try { await restarting; } catch { /* done either way */ } }
+  return firebase();
 }

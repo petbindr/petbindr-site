@@ -68,13 +68,16 @@ export default function HomeApp() {
         // is marked to clear on a later signed-out visit, kept only while changes wait in it, 30 days at most (D35 a).
         // After the look above, so it doesn't clear a copy this tab's database still has open
         try { if (wasSignedIn && !signedIn && !signOutHereState.running) localStorage.setItem(CLEAR_LATER_KEY, "1"); } catch {}
-        // An older Sign Out Anyway's 30 days stop once everything is sent (review fl81 c-3)
-        try { if (signedIn && localStorage.getItem(KEPT_SINCE_KEY) !== null) import("./signOut").then((m) => m.forgetKeptClockOnceSent()).catch(() => {}); } catch {}
+        // An older Sign Out Anyway's 30 days stop once everything is sent (review fl81 c-3); after a
+        // restart below, so it doesn't wait on the database being stopped (review fl82 c-2)
+        const forgetKeptClock = () => {
+          try { if (localStorage.getItem(KEPT_SINCE_KEY) !== null) import("./signOut").then((m) => m.forgetKeptClockOnceSent()).catch(() => {}); } catch {}
+        };
         wasSignedIn = signedIn;
         if (!signedIn) { sawSignedOut = true; setUser(null); return; }
-        if (!sawSignedOut) { setUser(u); return; }
+        if (!sawSignedOut) { forgetKeptClock(); setUser(u); return; }
         sawSignedOut = false;
-        restartFirestore().finally(() => { if (seq === latest && !cancelled) setUser(u); });
+        restartFirestore().finally(() => { forgetKeptClock(); if (seq === latest && !cancelled) setUser(u); });
       });
     })();
     return () => { cancelled = true; stop?.(); };
@@ -137,11 +140,11 @@ function SignedOut() {
     const cleanEmail = email.trim();
     try {
       // Firebase loads after the page is drawn (list 75 #5); usually it's there by now
-      const [{ firebase }, { signInWithEmailAndPassword, createUserWithEmailAndPassword, updateProfile, sendPasswordResetEmail: firebaseResetEmail },
+      const [{ firebase, firebaseSettled }, { signInWithEmailAndPassword, createUserWithEmailAndPassword, updateProfile, sendPasswordResetEmail: firebaseResetEmail },
         { doc, setDoc, serverTimestamp }, { httpsCallable }] = await Promise.all([
         import("./firebase"), import("firebase/auth"), import("firebase/firestore"), import("firebase/functions"),
       ]);
-      const { auth, db, functions } = firebase();
+      const { auth, functions } = firebase();
       if (mode === "in") {
         await signInWithEmailAndPassword(auth, cleanEmail, password);
       } else if (mode === "up") {
@@ -153,7 +156,9 @@ function SignedOut() {
         // The same profile the app makes at sign-up (UserProfile.swift), plus
         // where the sign-up came from (the app ignores fields it doesn't know)
         const source = arrivalSource();
-        await setDoc(doc(db, "users", result.user.uid), {
+        // The sign-in above may have started a new database (restartFirestore): write to that one (review fl82 c-1)
+        const { db: profileDb } = await firebaseSettled();
+        await setDoc(doc(profileDb, "users", result.user.uid), {
           id: result.user.uid, email: result.user.email || cleanEmail, displayName,
           createdAt: serverTimestamp(), showOverdueReminders: true, overdueReminderPetIds: [],
           ...(Object.keys(source).length ? { signupSource: { ...source, via: "web" } } : {}),

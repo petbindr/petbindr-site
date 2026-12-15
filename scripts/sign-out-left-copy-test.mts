@@ -189,8 +189,18 @@ function fakeIdb(dbs: Dbs, opts: { failCount?: boolean } = {}) {
   // Bug hunt fl82 c-1: another tab clearing the copy stops this tab's database; a sign-in after a sign-out starts a new one
   const fb = readFileSync(new URL("../app/app/firebase.ts", import.meta.url), "utf8");
   check("a sign-in after this page saw a sign-out restarts the database first",
-    home.includes("if (!sawSignedOut) { setUser(u); return; }") && home.includes("restartFirestore().finally(") &&
+    home.includes("if (!sawSignedOut) { forgetKeptClock(); setUser(u); return; }") && home.includes("restartFirestore().finally(") &&
     fb.includes("export async function restartFirestore()") && fb.indexOf("await terminate(db)") < fb.indexOf("if (cached?.db === db) cached = null"));
+  // Review fl82 c-1: a sign-up's profile write goes to the database after the restart its own sign-in started
+  const signUp = home.slice(home.indexOf("createUserWithEmailAndPassword(auth"));
+  check("sign-up writes its profile to the restarted database",
+    signUp.indexOf("await firebaseSettled()") > 0 && signUp.indexOf("await firebaseSettled()") < signUp.indexOf("await setDoc(doc(profileDb,") &&
+    !/const \{[^}]*\bdb\b[^}]*\} = firebase\(\);/.test(home.slice(home.indexOf("async function submit"))));
+  check("firebaseSettled waits for a running restart",
+    fb.includes("restarting = run;") && fb.includes("while (restarting) {") && fb.includes("if (restarting === run) restarting = null"));
+  // Review fl82 c-2: the kept clock's look runs after a restart, not on the database being stopped
+  check("kept clock forgotten after the restart",
+    home.includes("restartFirestore().finally(() => { forgetKeptClock();"));
 }
 
 console.log(`\n${ok} ok, ${bad} wrong`);
