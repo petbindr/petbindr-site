@@ -866,6 +866,17 @@ check("tel: fl71 #7 a short code after a price only typed whole: Paid $9 911", t
   check("D15 asks: a live pet before one whose sit hasn't started", b?.petId === "luna" && b.names.join() === "Luna,Max");
   check("D15 asks: one owner, one ask", homeInfoAsks([rex, fido], views, now).length === 1);
   check("D15 asks: no pet copy yet, the sender counts as the owner", homeInfoAsks([rex], {}, now)[0].ownerId === "co");
+  // review fl83 c-1: home on one pet, contacts on another (same owner): both asked
+  const homeOnlyPet = mk("hop", "Hop", { canViewHouseholdAccess: true, canViewEmergencyContacts: false });
+  const v2 = { ...views, hop: { name: "Hop", ownerId: "owner" } };
+  const split = homeInfoAsks([homeOnlyPet, rex], v2, now);
+  check("c-1: contacts asked by the pet that gives them", split.some((x) => x.petId === "rex" && !x.homeOnly && x.names.join() === "Rex"));
+  check("c-1: home codes asked by the pet that gives them, not as contacts", split.some((x) => x.petId === "hop" && x.homeOnly === true) && split.length === 2);
+  const none = mk("nil", "Nil", { canViewHouseholdAccess: false, canViewEmergencyContacts: false });
+  const v3 = { ...views, nil: { name: "Nil", ownerId: "owner" } };
+  const n = homeInfoAsks([none, rex], v3, now);
+  check("c-1: a share that gives neither is never asked about", n.length === 1 && n[0].petId === "rex");
+  check("c-1: no extra home ask when a contacts pet gives home too", homeInfoAsks([rex, fido], views, now).every((x) => !x.homeOnly));
 }
 console.log(`\n${ok} ok, ${bad} wrong`);
 process.exit(bad ? 1 : 0);

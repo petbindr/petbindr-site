@@ -1,6 +1,6 @@
 // Checks for app/app/care.ts (editing feeding times and medications on petbindr.com/app).
 // Run: node scripts/care-test.mts
-import { frequencyOf, frequencyLabel, frequencyForTimes, feedingChanges, mealMoves, mealRemovals, mealsOnClock, medicationChanges, newMedication, stampKeyWrites, timesTaken, timeAt, timeInput, timeKey, dayKey, ChangedElsewhere, same, type Schedule } from "../app/app/care.ts";
+import { frequencyOf, frequencyLabel, frequencyForTimes, feedingChanges, mealMoves, mealRemovals, mealsOnClock, medicationChanges, resumeStamped, newMedication, stampKeyWrites, timesTaken, timeAt, timeInput, timeKey, dayKey, ChangedElsewhere, same, type Schedule } from "../app/app/care.ts";
 
 let ok = 0, bad = 0;
 const check = (label: string, cond: boolean) => { cond ? ok++ : bad++; console.log(cond ? "ok   " : "WRONG", label); };
@@ -575,5 +575,11 @@ check("already moved there elsewhere: no move", Object.keys(mealMoves(base, [mov
   check("fl67 #6 the stray cleanup is a delete of the stray key only", sw["timesAdded.0800"] === DEL && !("timesAdded.1000" in sw) && !("timesAdded" in sw));
 }
 
+{ // review fl83 c-6: the first hour after a 23-hour day (New York, 8 Mar 2026): yesterday is that day
+  const now = new Date("2026-03-09T04:30:00Z");          // 12:30 AM EDT, 9 Mar
+  const pausedSince = new Date("2026-03-09T00:00:00Z");  // 8:00 PM EDT, 8 Mar
+  check("c-6 resume: the 11 PM dose of the 23-hour day fell in the pause: stamped",
+    resumeStamped(["2300"], [], pausedSince, now, "America/New_York").join() === "2300");
+}
 console.log(`\n${ok} ok, ${bad} wrong`);
 process.exit(bad ? 1 : 0);

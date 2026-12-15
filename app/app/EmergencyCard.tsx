@@ -76,6 +76,8 @@ export default function EmergencyCard({ petId, pet, uid, sitter, onClose }: {
     // pet who has passed (D16; the card isn't offered then either)
     const ask = owner ? { ownerId: mainOwner, as: "coOwner" }
       : sitter!.contacts && !pet.isDeceased ? { ownerId: sitter!.ownerId, petId, source: "petbindr.com" } : null;
+    // Put in memorial while open: the contacts shown go too (review fl83 c-9)
+    if (!owner && pet.isDeceased) { setContacts([]); return; }
     if (!ask || !ask.ownerId) return;
     let cancelled = false;
     httpsCallable<unknown, { household: { emergencyContacts?: Contact[]; updatedAt?: unknown } | null; canEdit?: boolean }>(functions, "getSharedHousehold")(ask)
@@ -90,7 +92,7 @@ export default function EmergencyCard({ petId, pet, uid, sitter, onClose }: {
       });
     return () => { cancelled = true; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [uid, mainOwner, owner, sitter?.ownerId, sitter?.contacts, petId]);
+  }, [uid, mainOwner, owner, sitter?.ownerId, sitter?.contacts, petId, pet.isDeceased]);
 
   const shownContacts = contacts.filter((c) => (c.name || "").trim() && c.phoneNumber && canDial(c.phoneNumber));
   const primaryVet = storedVet(pet, "primaryVetClinic");

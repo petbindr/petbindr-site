@@ -224,7 +224,7 @@ function HomeInfo({ ownerId, ownerFirst, homeShared, sits, views }: {
       const withHome = got.find((x) => x.data.household && !x.data.contactsOnly);
       setHouse(withHome ? withHome.data.household : got[0].data.household);
       setContactsOnly(!withHome);
-      setContactGroups(got.map((x) => ({ names: x.ask.names, contacts: x.data.household?.emergencyContacts || [] })));
+      setContactGroups(got.filter((x) => !x.ask.homeOnly).map((x) => ({ names: x.ask.names, contacts: x.data.household?.emergencyContacts || [] })));
       setState("open");
     } catch (e) {
       const code = (e as { code?: string }).code || "";
@@ -269,7 +269,7 @@ function HomeInfo({ ownerId, ownerFirst, homeShared, sits, views }: {
         ) : groups.filter((g) => g.contacts.length > 0).map((g) => (
           <div key={g.names.join("|")}>
             {/* Pets of two owners: each list under its pets' names (D15, list 83) */}
-            {groups.length > 1 && <p className="text-(--slate-gray) mt-2" style={{ fontSize: "14px" }}>For {g.names.join(", ")}</p>}
+            {groups.filter((x) => x.contacts.length > 0).length > 1 && <p className="text-(--slate-gray) mt-2" style={{ fontSize: "14px" }}>For {g.names.join(", ")}</p>}
             <ul className="space-y-2 mt-1">
               {g.contacts.map((x, i) => (
                 <li key={x.id || i}>

@@ -122,10 +122,15 @@ const ref3 = doc(db, "pets/rex/medicationSchedules/m3");
 let r = await save(null, at(12, 25), { isActive: false });
 check("site, paused: pausedAt a time, the stamps untouched",
   isAt(r.stored.pausedAt, at(12, 25)) && r.stored.isActive === false && !("timesAdded" in r.changes) && keys(r.stored.timesAdded) === "0900,1400");
+const beforeResume = r.stored.timesAdded!;
 r = await save(null, at(12, 30), { isActive: true });
-check("site, turned back on: pausedAt removed, every time stamped anew with no old time",
+// D12 (list 83): a resume stamps only the times whose last dose fell inside the pause; this
+// one ran 12:25-12:30 with none in it, so the stamps stay as they were and the pause is recorded
+check("site, turned back on: pausedAt removed, the pause recorded, no dose inside it so nothing stamped anew (D12)",
   !("pausedAt" in r.stored) && keys(r.stored.timesAdded) === "0900,1400"
-  && Object.values(r.stored.timesAdded!).every((v) => isAt(v.at, at(12, 30)) && !("from" in v)));
+  && isAt(r.stored.timesAdded!["0900"].at, at(12, 20)) && isAt(beforeResume["0900"].at, at(12, 20))
+  && isAt(r.stored.timesAdded!["1400"].from, at(8))
+  && Array.isArray((r.stored as { pauses?: unknown[] }).pauses) && (r.stored as { pauses: unknown[] }).pauses.length === 1);
 s = r.stored;
 check("every stored stamp is { at, from? } with times", wellFormed(s.timesAdded) && wellFormed(s.timesRemoved) && keys(s.timesRemoved) !== "");
 

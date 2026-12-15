@@ -120,22 +120,33 @@ export function clientsFrom(sits: Sit[], now: Date): Client[] {
     a.name.localeCompare(b.name));
 }
 
-/** Which pets to ask about, one per pet owner (D15, list 83: each pet's contacts
- *  are its own owner's): a pet whose sit is on now first, one with home access
- *  first among those. `views`: each pet's name and main owner. */
-export function homeInfoAsks(sits: Sit[], views: Record<string, { name?: string; ownerId?: string }>, now: Date): { petId: string; ownerId: string; names: string[] }[] {
+/** Which pets to ask about (D15, list 83: each pet's contacts are its own
+ *  owner's, and the server judges only the share of the pet asked about): per
+ *  pet owner, a pet whose share gives the contacts (one with home access too
+ *  first, a pet whose sit is on now first); then, if none of those gives home
+ *  access, one pet whose share does (`homeOnly`: its answer brings the codes,
+ *  not contacts). A share that gives neither is never asked about (review fl83
+ *  c-1: it was refused, or its owner's contacts went missing). `views`: each
+ *  pet's name and main owner. `names`: the pets whose contacts the answer is. */
+export function homeInfoAsks(sits: Sit[], views: Record<string, { name?: string; ownerId?: string }>, now: Date): { petId: string; ownerId: string; names: string[]; homeOnly?: boolean }[] {
+  const contacts = (s: Sit) => may(s, "canViewEmergencyContacts");
+  const home = (s: Sit) => may(s, "canViewHouseholdAccess");
   const order = [...sits].sort((a, b) =>
     Number(isLive(b, now)) - Number(isLive(a, now)) ||
-    Number(may(b, "canViewHouseholdAccess")) - Number(may(a, "canViewHouseholdAccess")));
-  const by = new Map<string, { petId: string; ownerId: string; names: string[] }>();
-  for (const s of order) {
+    Number(home(b)) - Number(home(a)));
+  const by = new Map<string, { petId: string; ownerId: string; names: string[]; home: boolean }>();
+  for (const s of order.filter(contacts)) {
     const petOwner = views[s.petId]?.ownerId || s.ownerId;
     const name = views[s.petId]?.name || s.petName;
     const had = by.get(petOwner);
     if (had) { if (!had.names.includes(name)) had.names.push(name); continue; }
-    by.set(petOwner, { petId: s.petId, ownerId: petOwner, names: [name] });
+    by.set(petOwner, { petId: s.petId, ownerId: petOwner, names: [name], home: home(s) });
   }
-  return [...by.values()];
+  const asks: { petId: string; ownerId: string; names: string[]; homeOnly?: boolean }[] =
+    [...by.values()].map(({ petId, ownerId, names }) => ({ petId, ownerId, names }));
+  const homeSit = [...by.values()].some((a) => a.home) ? null : order.find(home);
+  if (homeSit) asks.push({ petId: homeSit.petId, ownerId: views[homeSit.petId]?.ownerId || homeSit.ownerId, names: [], homeOnly: true });
+  return asks;
 }
 
 /** One sit per pet: the live one if there is one (a pet can be shared twice, by two owners) */

@@ -488,7 +488,11 @@ export function resumeStamped(mineKeys: string[], added: string[], pausedSince: 
     if (added.includes(k)) return true;
     const hhmm = `${k.slice(0, 2)}:${k.slice(2)}`;
     const today = timeAt(hhmm, undefined, now, zone);
-    const last = today && today.getTime() <= now.getTime() ? today : timeAt(hhmm, undefined, new Date(now.getTime() - 86400000), zone);
+    // Yesterday from today's noon: now - 24 h lands two days back in the first hour
+    // after a 23-hour day (review fl83 c-6); the app steps back one calendar day
+    const noon = timeAt("12:00", undefined, now, zone);
+    const yesterday = new Date((noon ? noon.getTime() : now.getTime()) - 86400000);
+    const last = today && today.getTime() <= now.getTime() ? today : timeAt(hhmm, undefined, yesterday, zone);
     return !!last && last.getTime() >= pausedSince.getTime();
   });
 }
