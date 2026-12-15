@@ -186,6 +186,11 @@ function fakeIdb(dbs: Dbs, opts: { failCount?: boolean } = {}) {
   const home = readFileSync(new URL("../app/app/HomeApp.tsx", import.meta.url), "utf8");
   const look = home.indexOf("m.clearLeftCopy()"), mark = home.indexOf("wasSignedIn && !signedIn && !signOutHereState.running");
   check("D35: a sign-out the tab didn't start marks the copy, after the look", look > 0 && mark > look);
+  // Bug hunt fl82 c-1: another tab clearing the copy stops this tab's database; a sign-in after a sign-out starts a new one
+  const fb = readFileSync(new URL("../app/app/firebase.ts", import.meta.url), "utf8");
+  check("a sign-in after this page saw a sign-out restarts the database first",
+    home.includes("if (!sawSignedOut) { setUser(u); return; }") && home.includes("restartFirestore().finally(") &&
+    fb.includes("export async function restartFirestore()") && fb.indexOf("await terminate(db)") < fb.indexOf("if (cached?.db === db) cached = null"));
 }
 
 console.log(`\n${ok} ok, ${bad} wrong`);

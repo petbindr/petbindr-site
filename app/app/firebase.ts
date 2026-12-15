@@ -11,7 +11,7 @@ const WEB_APP_ID = "1:116519914036:web:680378a11f742f9cb09861";
 
 import { initializeApp, getApps, type FirebaseApp } from "firebase/app";
 import { getAuth, connectAuthEmulator, type Auth } from "firebase/auth";
-import { initializeFirestore, getFirestore, persistentLocalCache, persistentMultipleTabManager, connectFirestoreEmulator, type Firestore } from "firebase/firestore";
+import { initializeFirestore, getFirestore, terminate, persistentLocalCache, persistentMultipleTabManager, connectFirestoreEmulator, type Firestore } from "firebase/firestore";
 import { getFunctions, connectFunctionsEmulator, type Functions } from "firebase/functions";
 import { getStorage, connectStorageEmulator, type FirebaseStorage } from "firebase/storage";
 
@@ -63,4 +63,17 @@ export function firebase() {
  *  the next firebase() starts a new one. Emulator settings are applied again then. */
 export function forgetFirestore() {
   cached = null;
+}
+
+/** Signed in again in a tab that was signed out (bug hunt fl82 c-1): another tab clearing
+ *  this browser's saved copy shuts down every tab's database (Firestore stops the other
+ *  clients so the delete can go through) without telling them, and this tab kept the
+ *  stopped one: its pages never loaded and a check-off said "saved on this device" but
+ *  was never kept. A new database for the new sign-in, whether or not it was stopped. */
+export async function restartFirestore() {
+  const db = cached?.db;
+  if (!db) return;
+  // Stopped before it's forgotten: a new one can't be set up on the app while it runs
+  try { await terminate(db); } catch { /* already stopped */ }
+  if (cached?.db === db) cached = null;
 }

@@ -58,6 +58,16 @@ const nextAdd = { ...describe(button("y", "Add a Reminder"), page([])), inEditor
 check("...and so does the next opening from outside", nextOpener(second, nextAdd) === nextAdd);
 check("the notes buttons carry their keys", readFileSync(join(dirname(fileURLToPath(import.meta.url)), "../app/app/AddToRecord.tsx"), "utf8").includes('data-focus-key="notes"')
   && readFileSync(join(dirname(fileURLToPath(import.meta.url)), "../app/app/EmergencyCard.tsx"), "utf8").includes('data-focus-key="emergency-notes"'));
+// Bug hunt fl82 c-2: History's "Add Note or Reading" reads "Change …" once saved, so without a key the
+// return went to the next row's button
+check("History's note buttons carry a key per row", readFileSync(join(dirname(fileURLToPath(import.meta.url)), "../app/app/History.tsx"), "utf8")
+  .includes("data-focus-key={`note-${row.key}`}"));
+const rowsWithNotes = () => [button("r1", "Add Note or Reading", { "data-focus-key": "note-1" }),
+  button("r2", "Change Note or Reading", { "data-focus-key": "note-2" }), button("r3", "Add Note or Reading", { "data-focus-key": "note-3" })];
+const old2 = button("old2", "Add Note or Reading", { "data-focus-key": "note-2" });
+const opened2 = describe(old2, page([button("a", "Add Note or Reading", { "data-focus-key": "note-1" }), old2]));
+gone(old2); // hidden while its editor is open, drawn anew after
+check("...a note saved on the second row: focus back on the second row's button", back(opened2, rowsWithNotes()) === "r2");
 
 // Every editor that replaces its opening button uses it, on its outer element
 const dir = join(dirname(fileURLToPath(import.meta.url)), "../app/app");

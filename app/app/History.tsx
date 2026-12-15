@@ -231,7 +231,8 @@ function Row({ row, tz, unit, canEdit, petId, onSaved }: {
           {typeof row.glucose === "number" && <p className="text-(--charcoal)" style={{ fontSize: "14px" }}>🩸 Glucose {glucoseText(row.glucose, unit)}</p>}
           {row.note && <p className="text-(--slate-gray) whitespace-pre-line" style={{ fontSize: "14px" }}>{row.note}</p>}
           {mayEdit && !editing && (
-            <button className="underline text-(--bindr-navy)" style={{ fontSize: "14px", padding: "4px 0" }} onClick={() => setEditing(true)}>
+            <button className="underline text-(--bindr-navy)" style={{ fontSize: "14px", padding: "4px 0" }} onClick={() => setEditing(true)}
+              data-focus-key={`note-${row.key}`}>
               {row.note || typeof row.glucose === "number" ? "Change Note or Reading" : "Add Note or Reading"}
             </button>
           )}

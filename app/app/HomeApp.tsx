@@ -48,11 +48,15 @@ export default function HomeApp() {
     // Signed in here before: fetch the signed-in screens alongside Firebase
     try { if (localStorage.getItem(SIGNED_IN_HINT) === "1") loadSignedIn(); } catch {}
     (async () => {
-      const [{ firebase, webAppConfigured }, { onAuthStateChanged }] = await Promise.all([import("./firebase"), import("firebase/auth")]);
+      const [{ firebase, webAppConfigured, restartFirestore }, { onAuthStateChanged }] = await Promise.all([import("./firebase"), import("firebase/auth")]);
       if (cancelled) return;
       if (!webAppConfigured) { setConfigured(false); return; }
       let wasSignedIn = false;
+      // Signed out in this page at some point: a later sign-in starts a new database (restartFirestore)
+      let sawSignedOut = false;
+      let latest = 0;
       stop = onAuthStateChanged(firebase().auth, (u) => {
+        const seq = ++latest;
         const signedIn = !!u && !u.isAnonymous;
         try { if (signedIn) localStorage.setItem(SIGNED_IN_HINT, "1"); else localStorage.removeItem(SIGNED_IN_HINT); } catch {}
         if (!signedIn) delete document.documentElement.dataset.pbSignedIn;
@@ -67,7 +71,10 @@ export default function HomeApp() {
         // An older Sign Out Anyway's 30 days stop once everything is sent (review fl81 c-3)
         try { if (signedIn && localStorage.getItem(KEPT_SINCE_KEY) !== null) import("./signOut").then((m) => m.forgetKeptClockOnceSent()).catch(() => {}); } catch {}
         wasSignedIn = signedIn;
-        setUser(signedIn ? u : null);
+        if (!signedIn) { sawSignedOut = true; setUser(null); return; }
+        if (!sawSignedOut) { setUser(u); return; }
+        sawSignedOut = false;
+        restartFirestore().finally(() => { if (seq === latest && !cancelled) setUser(u); });
       });
     })();
     return () => { cancelled = true; stop?.(); };
