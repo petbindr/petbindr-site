@@ -14,9 +14,9 @@ import { httpsCallable } from "firebase/functions";
 import { ref, uploadBytes, deleteObject } from "firebase/storage";
 import { firebase } from "./firebase";
 import { NOT_SENT_YET, sendOrQueue } from "./saving";
-import { validZone, zoneAwayLabel } from "./today";
+import { awayLabels, validZone, zoneAwayLabel } from "./today";
 import {
-  datesText, telHref, canDial, may, isPending, reportDoc, reportPhotoPath, fitInside, MAX_REPORT_PHOTOS, homeInfoAsks, askOneView,
+  datesText, telHref, canDial, may, isPending, reportDoc, reportPhotoPath, fitInside, MAX_REPORT_PHOTOS, homeInfoAsks, askOneView, mergeContactGroups,
   type Client, type Sit, type ReportItem,
 } from "./sitter";
 
@@ -117,6 +117,9 @@ function ClientCard({ client: c, tasks, views, uid, sitterName, reportItems }: {
   const livePetIds = c.live.map((s) => s.petId);
   const next = tasks.filter((t) => livePetIds.includes(t.petId) && !t.done).slice(0, 3);
   const allSits = [...c.live, ...c.upcoming];
+  // Next up's zones are Today's (each pet copy's home zone, else this browser's),
+  // not the share's (review fl85 c-2)
+  const nextAway = awayLabels(next.map((t) => ({ id: t.petId, tz: t.timeZone })), new Date());
   // Not a memorial pet's share: it gives no home codes or contacts (D16, list 83)
   const homeSits = allSits.filter((s) => !views[s.petId]?.isDeceased);
   const homeShared = homeSits.some((s) => may(s, "canViewHouseholdAccess"));
@@ -156,10 +159,10 @@ function ClientCard({ client: c, tasks, views, uid, sitterName, reportItems }: {
 
       {next.length > 0 && (
         <div className="mt-2">
-          <p className="font-inter font-semibold text-(--charcoal)" style={{ fontSize: "15px" }}>Next up{zoneAwayLabel(clientTz, new Date()) ? ` (${zoneAwayLabel(clientTz, new Date())})` : ""}</p>
+          <p className="font-inter font-semibold text-(--charcoal)" style={{ fontSize: "15px" }}>Next up{nextAway.shared ? ` (${nextAway.shared})` : ""}</p>
           <ul className="font-inter text-(--charcoal)" style={{ fontSize: "15px" }}>
             {next.map((t, i) => (
-              <li key={i}>{fmtTime(t.time, t.timeZone || clientTz)} · {t.petName} · {t.title}</li>
+              <li key={i}>{fmtTime(t.time, t.timeZone)}{nextAway.perPet[t.petId] ? ` (${nextAway.perPet[t.petId]})` : ""} · {t.petName} · {t.title}</li>
             ))}
           </ul>
         </div>
@@ -258,7 +261,7 @@ function HomeInfo({ ownerId, ownerFirst, homeShared, sits, views }: {
     );
   }
 
-  const groups = contactGroups.map((g) => ({ ...g, contacts: g.contacts.filter((x) => (x.name || "").trim() || (x.phoneNumber || "").trim()) }));
+  const groups = mergeContactGroups(contactGroups.map((g) => ({ ...g, contacts: g.contacts.filter((x) => (x.name || "").trim() || (x.phoneNumber || "").trim()) })));
   const contacts = groups.flatMap((g) => g.contacts);
   const rows = contactsOnly || !house ? [] : HOME_ROWS.filter(([k]) => typeof house[k] === "string" && (house[k] as string).trim());
   return (

@@ -155,6 +155,22 @@ export function homeInfoAsks(sits: Sit[], views: Record<string, { name?: string;
   return asks;
 }
 
+/** One owner can be asked about twice while a pet's copy hasn't arrived (the
+ *  share's sender stands in for its owner), so the same list came back under two
+ *  pet names (review fl85 c-4): groups with the same contacts are shown once. */
+export function mergeContactGroups<C extends { name?: string; relationship?: string; phoneNumber?: string; notes?: string }>(
+  groups: { names: string[]; contacts: C[] }[],
+): { names: string[]; contacts: C[] }[] {
+  const by = new Map<string, { names: string[]; contacts: C[] }>();
+  for (const g of groups) {
+    const key = JSON.stringify(g.contacts.map((x) => [x.name || "", x.relationship || "", x.phoneNumber || "", x.notes || ""]));
+    const had = by.get(key);
+    if (had) had.names.push(...g.names.filter((n) => !had.names.includes(n)));
+    else by.set(key, { names: [...g.names], contacts: g.contacts });
+  }
+  return [...by.values()];
+}
+
 /** Asks the server for each of `asks`, in turn: once an answer brought the home
  *  info, the rest ask for contacts only, so one tap writes one view to the
  *  owner's access log (review fl85 c-3). A refused ask (a pet whose share gives

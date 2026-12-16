@@ -1,5 +1,5 @@
 // Checks for app/app/sitter.ts (sitter mode on petbindr.com/app). Run: node scripts/sitter-test.mts
-import { type Sit, toSit, isLive, isUpcoming, isPending, clientsFrom, sitsByPet, may, datesText, doneToday, reportDoc, reportPhotoPath, fitInside, telHref, canDial, homeInfoAsks, askOneView, keepListening, withoutView, livingSits } from "../app/app/sitter.ts";
+import { type Sit, toSit, isLive, isUpcoming, isPending, clientsFrom, sitsByPet, may, datesText, doneToday, reportDoc, reportPhotoPath, fitInside, telHref, canDial, homeInfoAsks, askOneView, keepListening, withoutView, livingSits, mergeContactGroups } from "../app/app/sitter.ts";
 
 let ok = 0, bad = 0;
 const check = (label: string, cond: boolean) => { cond ? ok++ : bad++; console.log(cond ? "ok   " : "WRONG", label); };
@@ -939,6 +939,13 @@ check("tel: fl71 #7 a short code after a price only typed whole: Paid $9 911", t
   const w = withoutView(v, "rex");
   check("c-2: the refused pet's view goes, the other stays", !("rex" in w) && w.mia?.name === "Mia" && "rex" in v);
   check("c-2: a pet not there leaves the same object", withoutView(v, "zed") === v);
+}
+{
+  const sam = { name: "Sam", phoneNumber: "555-0100" };
+  const groups = [{ names: ["Rex"], contacts: [sam] }, { names: ["Mia"], contacts: [{ ...sam }] }];
+  const one = mergeContactGroups(groups);
+  check("fl85 c-4: the same list under two pets shows once, with both names", one.length === 1 && one[0].names.join() === "Rex,Mia" && groups[0].names.length === 1);
+  check("fl85 c-4: different lists stay apart", mergeContactGroups([groups[0], { names: ["Mia"], contacts: [{ ...sam, phoneNumber: "555-0199" }] }]).length === 2);
 }
 console.log(`\n${ok} ok, ${bad} wrong`);
 process.exit(bad ? 1 : 0);
