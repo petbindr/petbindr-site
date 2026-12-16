@@ -181,15 +181,31 @@ export async function askOneView<A, D extends { household?: unknown; contactsOnl
  *  one is dead, so `listen` is started again after `wait` ms, until it holds or
  *  the returned stop is called (review fl85 c-5). `listen` calls `refused` from
  *  its error callback. */
-export function keepListening(listen: (refused: () => void) => () => void, wait = 60000): () => void {
+export function keepListening(listen: (refused: () => void) => () => void, wait = 60000, maxWait = 10 * 60000): () => void {
   let stop = () => {};
   let timer: ReturnType<typeof setTimeout> | undefined;
   let stopped = false;
+  // Each refusal waits twice as long, up to `maxWait`: one refused for good (a share
+  // ended, a pet handed over) asks a few times an hour, not every minute (review fl86 c-3)
+  let next = wait;
   const start = () => {
-    stop = listen(() => { if (!stopped) timer = setTimeout(start, wait); });
+    stop = listen(() => {
+      if (stopped) return;
+      timer = setTimeout(start, next);
+      next = Math.min(next * 2, Math.max(maxWait, wait));
+    });
   };
   start();
   return () => { stopped = true; clearTimeout(timer); stop(); };
+}
+
+/** The pets' views without this one (unchanged if it isn't there): a copy deleted on the
+ *  server, or one no longer open to me, takes what it said with it (review fl85 c-6, fl86 c-2) */
+export function withoutView<V>(views: Record<string, V>, petId: string): Record<string, V> {
+  if (!(petId in views)) return views;
+  const rest = { ...views };
+  delete rest[petId];
+  return rest;
 }
 
 /** One sit per pet: the live one if there is one (a pet can be shared twice, by two owners) */

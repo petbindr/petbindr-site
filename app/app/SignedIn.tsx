@@ -43,7 +43,7 @@ const todayParts = (): Promise<unknown>[] => [
 import { IPHONE_APP_NOT_OUT } from "./iphoneApp";
 import { pushStateHere, tidyHere, turnOffHere, turnOnHere, type Entry as PushEntry, type PushState } from "./webPush";
 import type { PetView } from "./SitterMode";
-import { toSit, isLive, isUpcoming, clientsFrom, sitsByPet, keepListening, may, doneToday, livingSits, type Sit, type ShareDoc } from "./sitter";
+import { toSit, isLive, isUpcoming, clientsFrom, sitsByPet, keepListening, withoutView, may, doneToday, livingSits, type Sit, type ShareDoc } from "./sitter";
 import { SPECIES_GROUPS } from "./species";
 import { NeedsConnection, notKept } from "./needsConnection";
 import { keepForOffline } from "./offlineFiles";
@@ -268,12 +268,7 @@ function SignedIn({ user }: { user: User }) {
       { includeMetadataChanges: true }, (snap) => {
         if (!snap.exists()) {
           // Deleted (not just missing from this device's copy): what it said goes too (review fl85 c-6)
-          if (!snap.metadata.fromCache) setViews((v) => {
-            if (!(s.petId in v)) return v;
-            const rest = { ...v };
-            delete rest[s.petId];
-            return rest;
-          });
+          if (!snap.metadata.fromCache) setViews((v) => withoutView(v, s.petId));
           // Shared before the copies existed: ask the server to make them, once (this listener then gets it)
           if (!refreshed && !snap.metadata.fromCache) {
             refreshed = true;
@@ -287,7 +282,12 @@ function SignedIn({ user }: { user: User }) {
           species: d.species as string | undefined, breed: d.breed as string | undefined, isDeceased: d.isDeceased === true,
           homeTimeZone: validZone(d.homeTimeZone),
         } }));
-      }, refused))); // not open to me (yet): left out, and asked again
+      }, () => {
+        // Not open to me (yet, or any more: the share ended or the pet changed hands, which
+        // the server's delete can't reach past the rules): what it said goes, and it's asked again (review fl86 c-2)
+        setViews((v) => withoutView(v, s.petId));
+        refused();
+      })));
     return () => stops.forEach((stop) => stop());
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [db, user.uid, sitKey]);

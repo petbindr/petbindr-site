@@ -1,5 +1,5 @@
 // Checks for app/app/sitter.ts (sitter mode on petbindr.com/app). Run: node scripts/sitter-test.mts
-import { type Sit, toSit, isLive, isUpcoming, isPending, clientsFrom, sitsByPet, may, datesText, doneToday, reportDoc, reportPhotoPath, fitInside, telHref, canDial, homeInfoAsks, askOneView, keepListening, livingSits } from "../app/app/sitter.ts";
+import { type Sit, toSit, isLive, isUpcoming, isPending, clientsFrom, sitsByPet, may, datesText, doneToday, reportDoc, reportPhotoPath, fitInside, telHref, canDial, homeInfoAsks, askOneView, keepListening, withoutView, livingSits } from "../app/app/sitter.ts";
 
 let ok = 0, bad = 0;
 const check = (label: string, cond: boolean) => { cond ? ok++ : bad++; console.log(cond ? "ok   " : "WRONG", label); };
@@ -922,6 +922,23 @@ check("tel: fl71 #7 a short code after a price only typed whole: Paid $9 911", t
   keepListening((refused) => { starts++; refused(); return () => {}; }, 5)();
   await tick();
   check("c-5: no restart after stop", starts === 1);
+  // fl86 c-3: each refusal waits twice as long, up to the cap
+  const waits: number[] = [];
+  const realSet = globalThis.setTimeout;
+  let pending: (() => void) | null = null;
+  (globalThis as { setTimeout: unknown }).setTimeout = (fn: () => void, ms: number) => { waits.push(ms); pending = fn; return 0; };
+  const stopB = keepListening((refused) => { refused(); return () => {}; }, 10, 50);
+  for (let i = 0; i < 5; i++) { const f = pending as (() => void) | null; pending = null; f?.(); }
+  (globalThis as { setTimeout: unknown }).setTimeout = realSet;
+  stopB();
+  check("fl86 c-3: waits back off to the cap", waits.join(",") === "10,20,40,50,50,50");
+}
+// fl86 c-2: a refused or deleted copy takes its view with it
+{
+  const v = { rex: { name: "Rex" }, mia: { name: "Mia" } };
+  const w = withoutView(v, "rex");
+  check("c-2: the refused pet's view goes, the other stays", !("rex" in w) && w.mia?.name === "Mia" && "rex" in v);
+  check("c-2: a pet not there leaves the same object", withoutView(v, "zed") === v);
 }
 console.log(`\n${ok} ok, ${bad} wrong`);
 process.exit(bad ? 1 : 0);
