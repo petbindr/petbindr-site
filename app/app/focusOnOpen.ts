@@ -32,16 +32,19 @@ export type Button = {
   isConnected: boolean; textContent: string | null;
   getAttribute(name: string): string | null; closest(selector: string): unknown; focus(): void;
 };
-export type Opener = { el: Button; key: string; index: number };
-type Buttons = { querySelectorAll(selector: "button"): ArrayLike<Button> };
+/** The card (or page) the opener sat in */
+export type Area = Focusable & { isConnected: boolean; querySelectorAll(selector: "button"): ArrayLike<Button>; contains?(node: unknown): boolean };
+export type Opener = { el: Button; key: string; index: number; area: Area | null };
+type Buttons = { querySelectorAll(selector: "button"): ArrayLike<Button>; querySelector?(selector: "main"): unknown };
 
 /** `data-focus-key` for a button whose words change on Save ("Add Notes" becomes "Edit Notes") */
 const keyOf = (b: Button) => b.getAttribute("data-focus-key") || b.getAttribute("aria-label") || (b.textContent || "").trim();
 
 export function describe(el: Button, doc: Buttons): Opener {
   const key = keyOf(el);
-  const same = Array.from(doc.querySelectorAll("button")).filter((b) => keyOf(b) === key);
-  return { el, key, index: Math.max(0, same.indexOf(el)) };
+  const area = (el.closest("section, [role=dialog], main") as Area | null) || null;
+  const same = Array.from((area || doc).querySelectorAll("button")).filter((b) => keyOf(b) === key);
+  return { el, key, index: Math.max(0, same.indexOf(el)), area };
 }
 
 /** The opener to keep when an editor opens. A list that shows again after one of
@@ -52,27 +55,40 @@ export function nextOpener(kept: Opener | null, last: (Opener & { inEditor: bool
   return last;
 }
 
-/** Focuses the opener if focus was lost, or sits on an editor around it (the
- *  contact list, which took focus as a whole). False when there's no such button
- *  now: a tap elsewhere keeps its focus, and the caller can try again later. */
-export function focusBack(opener: Opener, doc: Buttons & { activeElement: unknown; body: unknown }): boolean {
-  const same = Array.from(doc.querySelectorAll("button")).filter((b) => keyOf(b) === opener.key);
-  // a deleted row: the neighbour's button
-  const target = opener.el.isConnected ? opener.el : same[Math.min(opener.index, same.length - 1)];
-  if (!target) return false;
+/** Gives focus back after an editor closes, only to the button that opened it
+ *  (itself, or drawn anew in its card; a deleted row's neighbour in that card),
+ *  else to the card, else to the page's main part. Never to a button elsewhere
+ *  that happens to say the same (review fl85 c-8).
+ *  "button": done. "default": the card or page took it, try again later.
+ *  false: nothing to do, or a tap elsewhere keeps its focus. */
+export function focusBack(opener: Opener, doc: Buttons & { activeElement: unknown; body: unknown }): "button" | "default" | false {
+  const area = opener.area?.isConnected ? opener.area : null;
+  const same = Array.from((area || doc).querySelectorAll("button")).filter((b) => keyOf(b) === opener.key);
+  const target = opener.el.isConnected ? opener.el
+    // with its card gone, only the very same place counts
+    : area ? same[Math.min(opener.index, same.length - 1)] : same[opener.index];
+  const fallback = target ? null : area || (doc.querySelector?.("main") as Area | null) || null;
+  const to = target || fallback;
+  if (!to) return false;
   const active = doc.activeElement as { contains?(node: unknown): boolean } | null;
-  if (active && active !== doc.body && !active.contains?.(target)) return false;
-  target.focus();
-  return true;
+  if (active && active !== doc.body && !active.contains?.(to)) return false;
+  if (fallback && !fallback.hasAttribute("tabindex")) fallback.setAttribute("tabindex", "-1");
+  to.focus();
+  return target ? "button" : "default";
 }
 
 // The last button pressed: a click also covers Enter and Space, and Safari
 // doesn't focus a button that is clicked
-let lastClicked: (Opener & { inEditor: boolean }) | null = null;
+type Click = Opener & { inEditor: boolean; at: number };
+let lastClicked: Click | null = null;
+/** A press longer ago than this did not open the editor now showing */
+export const OPENED_BY_MS = 2000;
+export const justPressed = <T extends { at: number }>(click: T | null, now: number): T | null =>
+  click && now - click.at <= OPENED_BY_MS ? click : null;
 if (typeof document !== "undefined") {
   document.addEventListener("click", (e) => {
     const el = (e.target as Element | null)?.closest?.("button");
-    if (el) lastClicked = { ...describe(el, document), inEditor: !!el.closest("[data-editor]") };
+    if (el) lastClicked = { ...describe(el, document), inEditor: !!el.closest("[data-editor]"), at: Date.now() };
   }, true);
 }
 
@@ -89,15 +105,16 @@ export function useFocusOnOpen<T extends HTMLElement>(open = true) {
     requestAnimationFrame(() => requestAnimationFrame(() => {
       // still drawn: not closed (React runs effects twice in development)
       if (editor?.isConnected || !opener.current || declined.current) return;
-      if (focusBack(opener.current, document)) opener.current = null;
-      else if (document.activeElement && document.activeElement !== document.body) declined.current = true;
+      const went = focusBack(opener.current, document);
+      if (went === "button") opener.current = null;
+      else if (went === false && document.activeElement && document.activeElement !== document.body) declined.current = true;
     }));
   }, []);
   useEffect(() => {
     if (!open) return;
     const editor = ref.current;
     declined.current = false;
-    opener.current = nextOpener(opener.current, lastClicked);
+    opener.current = nextOpener(opener.current, justPressed(lastClicked, Date.now()));
     editor?.setAttribute("data-editor", "");
     // After the browser has dropped the removed button's focus
     const id = requestAnimationFrame(() => focusIfLost(ref.current, document));

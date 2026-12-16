@@ -5,7 +5,7 @@
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { describe, focusBack, focusIfLost, nextOpener, type Button } from "../app/app/focusOnOpen.ts";
+import { describe, focusBack, focusIfLost, justPressed, nextOpener, OPENED_BY_MS, type Area, type Button } from "../app/app/focusOnOpen.ts";
 
 let ok = 0, bad = 0;
 const check = (label: string, cond: boolean) => { cond ? ok++ : bad++; console.log(cond ? "ok   " : "WRONG", label); };
@@ -41,12 +41,36 @@ const rows = () => [button("a", "Edit"), button("b", "Edit"), button("c", "Edit"
 const before = rows(), second = describe(before[1], page(before));
 before.forEach(gone);
 check("the second row's Edit, drawn anew: focus goes to the second", back(second, rows()) === "b");
-check("...its row deleted and it was the last: the neighbour's", back({ ...second, index: 2 }, rows().slice(0, 2)) === "b");
+const kept = rows().slice(0, 2);
+const list = { isConnected: true, querySelectorAll: () => kept, hasAttribute: () => true, setAttribute: () => {}, focus: () => {} };
+check("...its row deleted and it was the last: the neighbour's", back({ ...second, index: 2, area: list }, kept) === "b");
 check("...no such button now: nothing", back(second, [button("x", "Add a Vaccine")]) === "");
 check("...a tap elsewhere keeps its focus", back(second, rows(), { contains: () => false }) === "");
 check("...focus on an editor around it (the contact list): on to the button", back(second, rows(), { contains: () => true }) === "b");
 const stays = button("s", "Close");
 check("a button that never left gets it", back(describe(stays, page([stays])), [stays]) === "s");
+// Only the button that opened it, else its card or the page (review fl85 c-8)
+function card(id: string, buttons: Button[]): Area & { isConnected: boolean } {
+  const attrs = new Map<string, string>();
+  return { isConnected: true, querySelectorAll: () => buttons, hasAttribute: (n) => attrs.has(n),
+    setAttribute: (n, v) => { attrs.set(n, v); }, focus: () => { focused = id; } };
+}
+const inCard = (b: Button, area: Area) => { b.closest = () => area; return b; };
+const mine = button("m", "Edit"), myCard = card("card", []);
+const openedIn = describe(inCard(mine, myCard), page([button("z", "Edit"), mine]));
+gone(mine);
+const elsewhere = [button("z", "Edit")];
+check("its button gone from its card: the card, not another card's button of the same name", back(openedIn, elsewhere) === "card");
+check("...and says so, to try again later", focusBack(openedIn, page(elsewhere)) === "default");
+myCard.querySelectorAll = () => [button("m2", "Edit")];
+check("...drawn anew in its card: that one", back(openedIn, elsewhere) === "m2");
+(myCard as { isConnected: boolean }).isConnected = false;
+const main = card("main", []);
+const whole = (buttons: Button[]) => ({ ...page(buttons), querySelector: () => main });
+focused = ""; focusBack({ ...openedIn, index: 1 }, whole(elsewhere));
+check("...card gone too and no button in the same place: the page's main part", focused === "main");
+check("a press just made opened the editor", justPressed({ at: 1000 }, 1000 + OPENED_BY_MS) !== null);
+check("...an old one did not", justPressed({ at: 1000 }, 1001 + OPENED_BY_MS) === null);
 const add = button("n", "Add Notes", { "data-focus-key": "notes" }), addKey = describe(add, page([add]));
 gone(add);
 check("a button whose words change on Save is found by its key", back(addKey, [button("o", "Edit Notes", { "data-focus-key": "notes" })]) === "o");
