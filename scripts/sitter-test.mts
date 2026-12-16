@@ -1,5 +1,5 @@
 // Checks for app/app/sitter.ts (sitter mode on petbindr.com/app). Run: node scripts/sitter-test.mts
-import { type Sit, toSit, isLive, isUpcoming, isPending, clientsFrom, sitsByPet, may, datesText, doneToday, reportDoc, reportPhotoPath, fitInside, telHref, canDial, homeInfoAsks, livingSits } from "../app/app/sitter.ts";
+import { type Sit, toSit, isLive, isUpcoming, isPending, clientsFrom, sitsByPet, may, datesText, doneToday, reportDoc, reportPhotoPath, fitInside, telHref, canDial, homeInfoAsks, askOneView, keepListening, livingSits } from "../app/app/sitter.ts";
 
 let ok = 0, bad = 0;
 const check = (label: string, cond: boolean) => { cond ? ok++ : bad++; console.log(cond ? "ok   " : "WRONG", label); };
@@ -894,6 +894,34 @@ check("tel: fl71 #7 a short code after a price only typed whole: Paid $9 911", t
   check("memorial pet left out of My Clients", left.length === 1 && left[0].petId === "biscuit");
   check("copy not arrived: kept", livingSits([mochi], {}).length === 1);
   check("a client with only memorial pets is gone", clientsFrom(livingSits([mochi], { mochi: { isDeceased: true } }), now).length === 0);
+}
+{
+  // fl85 c-3: one Show tap asks for the home info once, so the owner's log gets one view
+  const flags: boolean[] = [];
+  const got = await askOneView(["no", "rex", "fido"], async (pet, contactsOnly) => {
+    flags.push(contactsOnly);
+    if (pet === "no") throw { code: "permission-denied" };
+    return { household: {}, contactsOnly };
+  });
+  check("c-3: only the first answer with home info asks for it", flags.join() === "false,false,true");
+  check("c-3: a refused pet doesn't stop the others", got.length === 3 && "error" in got[0] && "data" in got[2]);
+  flags.length = 0;
+  await askOneView(["a", "b"], async (_p, c) => { flags.push(c); return { household: {}, contactsOnly: true }; });
+  check("c-3: an answer without home info doesn't stop the next asking for it", flags.join() === "false,false");
+}
+{
+  // fl85 c-5: a refused listener starts again, until it holds or is stopped
+  const tick = () => new Promise((r) => setTimeout(r, 20));
+  let starts = 0, stops = 0;
+  const stop = keepListening((refused) => { if (++starts < 3) refused(); return () => { stops++; }; }, 1);
+  await tick();
+  check("c-5: refused twice, listening on the third", starts === 3);
+  stop();
+  check("c-5: stop stops the live one", stops === 1);
+  starts = 0;
+  keepListening((refused) => { starts++; refused(); return () => {}; }, 5)();
+  await tick();
+  check("c-5: no restart after stop", starts === 1);
 }
 console.log(`\n${ok} ok, ${bad} wrong`);
 process.exit(bad ? 1 : 0);

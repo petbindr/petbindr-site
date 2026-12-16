@@ -16,7 +16,7 @@ import { firebase } from "./firebase";
 import { NOT_SENT_YET, sendOrQueue } from "./saving";
 import { validZone, zoneAwayLabel } from "./today";
 import {
-  datesText, telHref, canDial, may, isPending, reportDoc, reportPhotoPath, fitInside, MAX_REPORT_PHOTOS, homeInfoAsks,
+  datesText, telHref, canDial, may, isPending, reportDoc, reportPhotoPath, fitInside, MAX_REPORT_PHOTOS, homeInfoAsks, askOneView,
   type Client, type Sit, type ReportItem,
 } from "./sitter";
 
@@ -222,9 +222,8 @@ function HomeInfo({ ownerId, ownerFirst, homeShared, sits, views }: {
     try {
       const call = httpsCallable<unknown, { household: Household | null; contactsOnly?: boolean }>(firebase().functions, "getSharedHousehold");
       const asks = homeInfoAsks(sits, views, new Date());
-      // A pet whose share gives neither is refused: the others still show
-      const answers = await Promise.all(asks.map((a) => call({ ownerId, petId: a.petId, source: "petbindr.com" })
-        .then((r) => ({ ask: a, data: r.data }), (e) => ({ ask: a, error: e as { code?: string } }))));
+      const answers = await askOneView(asks, (a, contactsOnly) =>
+        call({ ownerId, petId: a.petId, source: "petbindr.com", ...(contactsOnly ? { contactsOnly: true } : {}) }).then((r) => r.data));
       if (run !== latest.current) return;
       const got = answers.filter((x): x is { ask: typeof asks[number]; data: { household: Household | null; contactsOnly?: boolean } } => "data" in x);
       if (got.length === 0) throw (answers[0] && "error" in answers[0] ? answers[0].error : new Error("none"));

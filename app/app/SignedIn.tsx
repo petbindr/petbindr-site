@@ -43,7 +43,7 @@ const todayParts = (): Promise<unknown>[] => [
 import { IPHONE_APP_NOT_OUT } from "./iphoneApp";
 import { pushStateHere, tidyHere, turnOffHere, turnOnHere, type Entry as PushEntry, type PushState } from "./webPush";
 import type { PetView } from "./SitterMode";
-import { toSit, isLive, isUpcoming, clientsFrom, sitsByPet, may, doneToday, livingSits, type Sit, type ShareDoc } from "./sitter";
+import { toSit, isLive, isUpcoming, clientsFrom, sitsByPet, keepListening, may, doneToday, livingSits, type Sit, type ShareDoc } from "./sitter";
 import { SPECIES_GROUPS } from "./species";
 import { NeedsConnection, notKept } from "./needsConnection";
 import { keepForOffline } from "./offlineFiles";
@@ -264,9 +264,16 @@ function SignedIn({ user }: { user: User }) {
     // Live, so a pet going into memorial (or renamed, or moved zone) while the page is open
     // shows at once: read once, home info kept asking about a memorial pet until a reload (fl84 O6 c-1)
     let refreshed = false;
-    const stops = sitPets.map((s) => onSnapshot(doc(db, "sitterPetViews", user.uid, "sharedPets", s.petId),
+    const stops = sitPets.map((s) => keepListening((refused) => onSnapshot(doc(db, "sitterPetViews", user.uid, "sharedPets", s.petId),
       { includeMetadataChanges: true }, (snap) => {
         if (!snap.exists()) {
+          // Deleted (not just missing from this device's copy): what it said goes too (review fl85 c-6)
+          if (!snap.metadata.fromCache) setViews((v) => {
+            if (!(s.petId in v)) return v;
+            const rest = { ...v };
+            delete rest[s.petId];
+            return rest;
+          });
           // Shared before the copies existed: ask the server to make them, once (this listener then gets it)
           if (!refreshed && !snap.metadata.fromCache) {
             refreshed = true;
@@ -280,7 +287,7 @@ function SignedIn({ user }: { user: User }) {
           species: d.species as string | undefined, breed: d.breed as string | undefined, isDeceased: d.isDeceased === true,
           homeTimeZone: validZone(d.homeTimeZone),
         } }));
-      }, () => { /* not open to me (yet): left out */ }));
+      }, refused))); // not open to me (yet): left out, and asked again
     return () => stops.forEach((stop) => stop());
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [db, user.uid, sitKey]);

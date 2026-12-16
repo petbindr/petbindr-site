@@ -155,6 +155,43 @@ export function homeInfoAsks(sits: Sit[], views: Record<string, { name?: string;
   return asks;
 }
 
+/** Asks the server for each of `asks`, in turn: once an answer brought the home
+ *  info, the rest ask for contacts only, so one tap writes one view to the
+ *  owner's access log (review fl85 c-3). A refused ask (a pet whose share gives
+ *  neither) doesn't stop the others. */
+export async function askOneView<A, D extends { household?: unknown; contactsOnly?: boolean }>(
+  asks: A[], call: (ask: A, contactsOnly: boolean) => Promise<D>,
+): Promise<({ ask: A; data: D } | { ask: A; error: { code?: string } })[]> {
+  const out: ({ ask: A; data: D } | { ask: A; error: { code?: string } })[] = [];
+  let haveHome = false;
+  for (const ask of asks) {
+    try {
+      const data = await call(ask, haveHome);
+      if (data.household && !data.contactsOnly) haveHome = true;
+      out.push({ ask, data });
+    } catch (e) {
+      out.push({ ask, error: e as { code?: string } });
+    }
+  }
+  return out;
+}
+
+/** A listener the server may refuse for a while (the sitter's copy of a pet,
+ *  asked for by a browser whose clock is ahead of the 7-day preview): a refused
+ *  one is dead, so `listen` is started again after `wait` ms, until it holds or
+ *  the returned stop is called (review fl85 c-5). `listen` calls `refused` from
+ *  its error callback. */
+export function keepListening(listen: (refused: () => void) => () => void, wait = 60000): () => void {
+  let stop = () => {};
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  let stopped = false;
+  const start = () => {
+    stop = listen(() => { if (!stopped) timer = setTimeout(start, wait); });
+  };
+  start();
+  return () => { stopped = true; clearTimeout(timer); stop(); };
+}
+
 /** One sit per pet: the live one if there is one (a pet can be shared twice, by two owners) */
 export function sitsByPet(sits: Sit[], now: Date): Map<string, Sit> {
   const out = new Map<string, Sit>();

@@ -612,8 +612,10 @@ export function medicationChanges(opened: Medication, mine: Medication, current:
   // Turned back on: the pause is recorded, `{ from, to }` (list 83 D12), appended so a
   // pause another phone recorded stays (without arrayUnion, as tests call it: the list whole)
   const pausedSince = resumed ? toDate(current.pausedAt as Stamp) : null;
-  if (pausedSince && pausedSince.getTime() < now.getTime()) {
-    const entry = { from: pausedSince, to: now };
+  if (pausedSince) {
+    // A browser whose clock is behind the pausing phone ends the pause where it began,
+    // not nowhere, so the doses aren't read as missed (review fl85 c-7)
+    const entry = { from: pausedSince, to: pausedSince.getTime() > now.getTime() ? pausedSince : now };
     changes.pauses = arrayUnion ? arrayUnion(entry) : [...(Array.isArray(current.pauses) ? current.pauses : []), entry];
   }
   if (resumed || Array.isArray(changes.scheduledTimes)) {

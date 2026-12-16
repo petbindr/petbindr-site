@@ -126,6 +126,11 @@ check("turning it back on stamps every time (timesAdded)", stampIs(mc.timesAdded
   check("D12 resume: appended with arrayUnion when given", (r.pauses as { union: { to: Date } }).union.to === resumeAt);
   r = medicationChanges(inPause, { ...inPause, dosage: "6 mg" }, inPause, del, resumeAt);
   check("D12 an edit of a paused one records no pause", !("pauses" in r));
+  const behind = new Date(2026, 11, 8, 6, 58);
+  r = medicationChanges(inPause, { ...inPause, isActive: true }, inPause, del, behind);
+  const q = r.pauses as { from: Date; to: Date }[];
+  check("fl85 c-7 resume on a clock behind the pause: ends where it began, never before",
+    q.length === 1 && q[0].from.getTime() === new Date(2026, 11, 8, 7).getTime() && q[0].to.getTime() === q[0].from.getTime());
 }
 const t8 = med.scheduledTimes[0], t14 = new Date(2026, 0, 1, 14), t20 = new Date(2026, 0, 1, 20), t9 = new Date(2026, 0, 1, 9);
 check("time key is the clock time", timeKey(t8) === "0800" && timeKey(t14) === "1400" && timeKey(undefined) === "");
