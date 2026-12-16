@@ -172,7 +172,9 @@ function ClientCard({ client: c, tasks, views, uid, sitterName, reportItems }: {
         )}
       </div>
 
-      {(homeShared || contactsShared) && <HomeInfo ownerId={c.ownerId} ownerFirst={first} homeShared={homeShared} sits={homeSits} views={views} />}
+      {/* Keyed by the pets it asks about: one going into memorial (or a share ending)
+          starts it again, closed, so an open panel can't keep that pet's codes (list 85 O4) */}
+      {(homeShared || contactsShared) && <HomeInfo key={homeSits.map((s) => s.petId).sort().join(",")} ownerId={c.ownerId} ownerFirst={first} homeShared={homeShared} sits={homeSits} views={views} />}
 
       {reporting && (
         <VisitReportForm client={c} views={views} uid={uid} sitterName={sitterName} reportItems={reportItems} tz={clientTz} onClose={() => setReporting(false)} />
