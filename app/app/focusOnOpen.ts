@@ -64,9 +64,12 @@ export function nextOpener(kept: Opener | null, last: (Opener & { inEditor: bool
 export function focusBack(opener: Opener, doc: Buttons & { activeElement: unknown; body: unknown }): "button" | "default" | false {
   const area = opener.area?.isConnected ? opener.area : null;
   const same = Array.from((area || doc).querySelectorAll("button")).filter((b) => keyOf(b) === opener.key);
+  // Its card gone too: the index was counted in that card, not on the page, so no
+  // button elsewhere is it (review fl87 c-1); only an opener outside any card
+  // (index counted on the whole page) looks there
   const target = opener.el.isConnected ? opener.el
-    // with its card gone, only the very same place counts
-    : area ? same[Math.min(opener.index, same.length - 1)] : same[opener.index];
+    : area ? same[Math.min(opener.index, same.length - 1)]
+    : opener.area ? undefined : same[opener.index];
   const fallback = target ? null : area || (doc.querySelector?.("main") as Area | null) || null;
   const to = target || fallback;
   if (!to) return false;

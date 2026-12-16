@@ -314,7 +314,7 @@ function SignedIn({ user }: { user: User }) {
   // Each pet's days and times are its home time zone's (tz; undefined: this browser's)
   const taskPets: { id: string; name: string; feeding: boolean; meds: boolean; tz?: string }[] = [
     ...pets.map((p) => ({ id: p.id, name: p.name, feeding: true, meds: true, tz: validZone(p.homeTimeZone) })),
-    ...livePets.map((s) => ({ id: s.petId, name: views[s.petId]?.name || s.petName, feeding: may(s, "canViewFoodInstructions"), meds: may(s, "canViewMedications"), tz: views[s.petId]?.homeTimeZone })),
+    ...livePets.map((s) => ({ id: s.petId, name: views[s.petId]?.name || s.petName, feeding: may(s, "canViewFoodInstructions"), meds: may(s, "canViewMedications"), tz: validZone(views[s.petId]?.homeTimeZone) })),
   ];
   const taskKey = taskPets.map((p) => `${p.id}:${p.feeding ? 1 : 0}${p.meds ? 1 : 0}`).join(",");
 

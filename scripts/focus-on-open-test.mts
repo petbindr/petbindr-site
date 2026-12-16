@@ -69,6 +69,13 @@ const main = card("main", []);
 const whole = (buttons: Button[]) => ({ ...page(buttons), querySelector: () => main });
 focused = ""; focusBack({ ...openedIn, index: 1 }, whole(elsewhere));
 check("...card gone too and no button in the same place: the page's main part", focused === "main");
+// Review fl87 c-1: describe counts the index in the card (0 here), so with the card gone a page-wide
+// search found another card's first "Edit"
+check("...card gone too: never another card's button at the same index", openedIn.index === 0 &&
+  (focused = "", focusBack(openedIn, whole(elsewhere)), focused === "main"));
+const looseEl = button("l", "Edit"), loose = describe(looseEl, page([button("k", "Edit"), looseEl]));
+gone(loose.el);
+check("...an opener outside any card is still found again on the page", loose.area === null && back(loose, [button("k2", "Edit"), button("l2", "Edit")]) === "l2");
 check("a press just made opened the editor", justPressed({ at: 1000 }, 1000 + OPENED_BY_MS) !== null);
 check("...an old one did not", justPressed({ at: 1000 }, 1001 + OPENED_BY_MS) === null);
 const add = button("n", "Add Notes", { "data-focus-key": "notes" }), addKey = describe(add, page([add]));
