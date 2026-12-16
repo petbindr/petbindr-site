@@ -91,6 +91,12 @@ export type Client = {
  * start to the latest end, "this time" notes without repeats. Clients with
  * something live come first, then by the sooner start, then by name.
  */
+/** My Clients leaves out a pet that's in memorial (as the app's does): not listed,
+ *  not offered in a visit report. A copy not arrived yet counts as living. */
+export function livingSits(sits: Sit[], views: Record<string, { isDeceased?: boolean }>): Sit[] {
+  return sits.filter((s) => !views[s.petId]?.isDeceased);
+}
+
 export function clientsFrom(sits: Sit[], now: Date): Client[] {
   const by = new Map<string, Client>();
   for (const sit of sits) {

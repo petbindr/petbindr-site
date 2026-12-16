@@ -43,7 +43,7 @@ const todayParts = (): Promise<unknown>[] => [
 import { IPHONE_APP_NOT_OUT } from "./iphoneApp";
 import { pushStateHere, tidyHere, turnOffHere, turnOnHere, type Entry as PushEntry, type PushState } from "./webPush";
 import type { PetView } from "./SitterMode";
-import { toSit, isLive, isUpcoming, clientsFrom, sitsByPet, may, doneToday, type Sit, type ShareDoc } from "./sitter";
+import { toSit, isLive, isUpcoming, clientsFrom, sitsByPet, may, doneToday, livingSits, type Sit, type ShareDoc } from "./sitter";
 import { SPECIES_GROUPS } from "./species";
 import { NeedsConnection, notKept } from "./needsConnection";
 import { keepForOffline } from "./offlineFiles";
@@ -380,7 +380,7 @@ function SignedIn({ user }: { user: User }) {
   // eslint-disable-next-line react-hooks/exhaustive-deps
   [medLogsLoaded.map((l) => `${l.id}:${l.glucose ?? ""}`).join(","), Object.values(days).map((d) => (d.medications || []).map((m) => m.id).join(",")).join("|")]);
   const glucoseUnit = useMemo(() => glucoseUnitFor(null, typeof navigator === "undefined" ? undefined : navigator.language), []);
-  const clients = clientsFrom(sits.filter((s) => !ownIds.has(s.petId)), now);
+  const clients = clientsFrom(livingSits(sits.filter((s) => !ownIds.has(s.petId)), views), now);
   const reportItems = (petIds: string[]) => doneToday(tasks, petIds, user.uid, days);
 
   if (openPetId) {

@@ -1,5 +1,5 @@
 // Checks for app/app/sitter.ts (sitter mode on petbindr.com/app). Run: node scripts/sitter-test.mts
-import { type Sit, toSit, isLive, isUpcoming, isPending, clientsFrom, sitsByPet, may, datesText, doneToday, reportDoc, reportPhotoPath, fitInside, telHref, canDial, homeInfoAsks } from "../app/app/sitter.ts";
+import { type Sit, toSit, isLive, isUpcoming, isPending, clientsFrom, sitsByPet, may, datesText, doneToday, reportDoc, reportPhotoPath, fitInside, telHref, canDial, homeInfoAsks, livingSits } from "../app/app/sitter.ts";
 
 let ok = 0, bad = 0;
 const check = (label: string, cond: boolean) => { cond ? ok++ : bad++; console.log(cond ? "ok   " : "WRONG", label); };
@@ -887,6 +887,13 @@ check("tel: fl71 #7 a short code after a price only typed whole: Paid $9 911", t
   const n = homeInfoAsks([none, rex], v3, now);
   check("c-1: a share that gives neither is never asked about", n.length === 1 && n[0].petId === "rex");
   check("c-1: no extra home ask when a contacts pet gives home too", homeInfoAsks([rex, fido], views, now).every((x) => !x.homeOnly));
+}
+{
+  const mochi = toSit(share({ petId: "mochi", petName: "Mochi" }))!, biscuit = toSit(share({ petId: "biscuit", petName: "Biscuit" }))!;
+  const left = livingSits([mochi, biscuit], { mochi: { isDeceased: true } });
+  check("memorial pet left out of My Clients", left.length === 1 && left[0].petId === "biscuit");
+  check("copy not arrived: kept", livingSits([mochi], {}).length === 1);
+  check("a client with only memorial pets is gone", clientsFrom(livingSits([mochi], { mochi: { isDeceased: true } }), now).length === 0);
 }
 console.log(`\n${ok} ok, ${bad} wrong`);
 process.exit(bad ? 1 : 0);
