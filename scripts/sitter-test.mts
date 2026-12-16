@@ -681,6 +681,16 @@ check("tel: list 81 O1, bug hunt fl80 P5: a short code before a + group too shor
 check("tel: list 81 O1, bug hunt fl80 P5: ... a long + group after it is still read as before (911 +12 +1 859-555-1234)", telHref("911 +12 +1 859-555-1234") === "tel:+18595551234");
 check("tel: list 81 O1, bug hunt fl80 P6: a trunk (0) after 00 or 011 and a country code (0044 (0)20 7946 0958)", telHref("0044 (0)20 7946 0958") === "tel:00442079460958");
 check("tel: list 81 O1, bug hunt fl80 P6: a trunk (0) after 00 or 011 and a country code (011 44 (0)20 7946 0958)", telHref("011 44 (0)20 7946 0958") === "tel:011442079460958");
+check("tel: list 85 S2: a spaced seven and three digits (555 1234 205)", telHref("555 1234 205 ") === "tel:5551234");
+check("tel: list 85 S2: a spaced seven and three digits (555 1234 205 \n555-9876)", telHref("555 1234 205 \n555-9876") === "tel:5551234");
+check("tel: list 85 S2: a spaced seven and three digits (555 1234 205 call first)", telHref("555 1234 205 call first") === "tel:5551234");
+check("tel: list 85 S2: a spaced seven and three digits (Vet 555 1234 205 (Mon))", telHref("Vet 555 1234 205 (Mon)") === "tel:5551234");
+check("tel: list 85 S2: a spaced seven and three digits (555 1234 205.)", telHref("555 1234 205.") === "tel:5551234");
+check("tel: list 85 S2: a spaced seven and three digits (555 1234 205 - 6)", telHref("555 1234 205 - 6") === "tel:5551234205");
+check("tel: list 85 S2: a spaced seven and three digits (555 1234 205 678)", telHref("555 1234 205 678") === "tel:5551234205");
+check("tel: list 85 S2: a spaced seven and three digits (333 1234 567)", telHref("333 1234 567") === "tel:");
+check("tel: list 85 S2: a spaced seven and three digits (Vet 333 1234 567)", telHref("Vet 333 1234 567 ") === "tel:");
+check("tel: list 85 S2: a spaced seven and three digits (333 1234 5678)", telHref("333 1234 5678") === "tel:33312345678");
 check("tel: list 79 ... a two-digit country code still joins (Egypt)", telHref("Door 20 859 555 1234") === "tel:208595551234");
 check("tel: list 79 ... not before another country's number", telHref("24 44 20 7946 0958") === "tel:2444207946");
 check("tel: list 79: a short code typed whole before a gap and a + number is the first number", telHref("911 +1 859-555-1234") === "tel:911");

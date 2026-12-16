@@ -1194,14 +1194,21 @@ function spacedSeven(chars: string[], out: string, hasLetters: boolean, first: n
 }
 
 /** Whether a group of exactly three digits comes next after spaces on the same line, and no more of a number after it
- * (the end, or anything but a digit, a dash, a "." or a space). D34 a, list 81 O1 */
+ * (spaces aside: the end, a line break, a "." with no digit after it, or anything but a digit or a dash). D34 a, list 81 O1 */
 function lastGroupOfThree(chars: string[], start: number): boolean {
   let k = start;
   while (k < chars.length && isSpace(chars[k]) && !isLineBreak(chars[k])) k++;
   let g = k;
   while (isDigit(chars[g])) g++;
   if (g - k !== 3 || k === start) return false;
-  return g === chars.length || !(isDigit(chars[g]) || isSpace(chars[g]) || (DASHES + ".").includes(chars[g]));
+  // spaces, a line break or a note may follow ("555 1234 205 " dialed all ten digits, list 85 S2), as may a
+  // sentence's "."
+  if (g < chars.length && DASHES.includes(chars[g])) return false;
+  let m = g;
+  while (m < chars.length && isSpace(chars[m]) && !isLineBreak(chars[m])) m++;
+  if (m === chars.length || isLineBreak(chars[m])) return true;
+  if (chars[m] === ".") return m + 1 === chars.length || !isDigit(chars[m + 1]);
+  return !(isDigit(chars[m]) || DASHES.includes(chars[m]));
 }
 
 /** Whether `out` is "00" or "011" and a country code of one to three digits. List 81 O1 */
@@ -1711,7 +1718,12 @@ function scan(chars: string[], start: number, st: Scan): [string, number, boolea
       }
       // ... nor three after seven typed "555 1234" ("555 1234 205" dialed 5551234205). Only three that end the digits:
       // "138 1234 5678" is a number. D34 a, list 81 O1. As the app's PhoneDial
-      if (spacedSeven(chars, out, hasLetters, firstDigit, i) && !codeWordBefore(chars, firstDigit) && lastGroupOfThree(chars, i)) break;
+      if (spacedSeven(chars, out, hasLetters, firstDigit, i) && !codeWordBefore(chars, firstDigit) && lastGroupOfThree(chars, i)) {
+        // Three, four, three starting 32-39 is also an Italian mobile ("333 1234 567" dialed 3331234): two readings, no
+        // link. List 85 S2. As the app's PhoneDial
+        if (chars[firstDigit] === "3" && chars[firstDigit + 1] !== "0" && chars[firstDigit + 1] !== "1") return nothing;
+        break;
+      }
       // after another country's number of 11 digits or more, a lone digit in a gap is a note ("+44 20 7946 0958 1 2"
       // dialed +44207946095812; list 67, review fl66 ii-3)
       // Not after a group of three ("+62 21 1234 567 8" dropped its last digit; list 68, review fl67 iii-8): the lone
