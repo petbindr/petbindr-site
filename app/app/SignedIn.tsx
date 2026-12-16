@@ -261,29 +261,27 @@ function SignedIn({ user }: { user: User }) {
   const sitPets = [...sitsByPet(sits, now).values()].filter((s) => !ownIds.has(s.petId));
   const sitKey = sitPets.map((s) => `${s.petId}:${isLive(s, now) ? 1 : 0}`).join(",");
   useEffect(() => {
-    let cancelled = false;
-    (async () => {
-      let refreshed = false;
-      for (const s of sitPets) {
-        const read = () => getDoc(doc(db, "sitterPetViews", user.uid, "sharedPets", s.petId));
-        try {
-          let snap = await read();
-          // Shared before the copies existed: ask the server to make them, once
-          if (!snap.exists() && !refreshed) {
+    // Live, so a pet going into memorial (or renamed, or moved zone) while the page is open
+    // shows at once: read once, home info kept asking about a memorial pet until a reload (fl84 O6 c-1)
+    let refreshed = false;
+    const stops = sitPets.map((s) => onSnapshot(doc(db, "sitterPetViews", user.uid, "sharedPets", s.petId),
+      { includeMetadataChanges: true }, (snap) => {
+        if (!snap.exists()) {
+          // Shared before the copies existed: ask the server to make them, once (this listener then gets it)
+          if (!refreshed && !snap.metadata.fromCache) {
             refreshed = true;
-            try { await httpsCallable(firebase().functions, "refreshMySharedPets")(); snap = await read(); } catch { /* shown from the share */ }
+            httpsCallable(firebase().functions, "refreshMySharedPets")().catch(() => { /* shown from the share */ });
           }
-          if (!snap.exists() || cancelled) continue;
-          const d = snap.data();
-          setViews((v) => ({ ...v, [s.petId]: {
-            name: (d.name as string) || s.petName, ownerId: d.ownerId as string, coOwnerIds: (d.coOwnerIds as string[]) || [],
-            species: d.species as string | undefined, breed: d.breed as string | undefined, isDeceased: d.isDeceased === true,
-            homeTimeZone: validZone(d.homeTimeZone),
-          } }));
-        } catch { /* not open to me (yet): left out */ }
-      }
-    })();
-    return () => { cancelled = true; };
+          return;
+        }
+        const d = snap.data();
+        setViews((v) => ({ ...v, [s.petId]: {
+          name: (d.name as string) || s.petName, ownerId: d.ownerId as string, coOwnerIds: (d.coOwnerIds as string[]) || [],
+          species: d.species as string | undefined, breed: d.breed as string | undefined, isDeceased: d.isDeceased === true,
+          homeTimeZone: validZone(d.homeTimeZone),
+        } }));
+      }, () => { /* not open to me (yet): left out */ }));
+    return () => stops.forEach((stop) => stop());
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [db, user.uid, sitKey]);
 
@@ -544,7 +542,7 @@ function SignedIn({ user }: { user: User }) {
             </ul>
           </Card>}
           {pets.length > 0 && <AddAnotherPet uid={user.uid} />}
-          <MyClients clients={clients} tasks={tasks.map((t) => ({ petId: t.petId, done: !!t.done, time: t.time, title: t.title, petName: t.petName }))}
+          <MyClients clients={clients} tasks={tasks.filter(countsToward).map((t) => ({ petId: t.petId, done: !!t.done, time: t.time, title: t.title, petName: t.petName, timeZone: t.timeZone }))}
             views={views} uid={user.uid} sitterName={myName || "Your sitter"} reportItems={reportItems} />
         </>
       )}

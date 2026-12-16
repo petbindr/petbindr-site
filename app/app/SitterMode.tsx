@@ -14,7 +14,7 @@ import { httpsCallable } from "firebase/functions";
 import { ref, uploadBytes, deleteObject } from "firebase/storage";
 import { firebase } from "./firebase";
 import { NOT_SENT_YET, sendOrQueue } from "./saving";
-import { validZone } from "./today";
+import { validZone, zoneAwayLabel } from "./today";
 import {
   datesText, telHref, canDial, may, isPending, reportDoc, reportPhotoPath, fitInside, MAX_REPORT_PHOTOS, homeInfoAsks,
   type Client, type Sit, type ReportItem,
@@ -86,7 +86,7 @@ export function SitInvites({ sits, now }: { sits: Sit[]; now: Date }) {
 
 export function MyClients({ clients, tasks, views, uid, sitterName, reportItems }: {
   clients: Client[];
-  tasks: { petId: string; done: boolean; time: Date; title: string; petName: string }[];
+  tasks: { petId: string; done: boolean; time: Date; title: string; petName: string; timeZone?: string }[];
   views: Record<string, PetView>;
   uid: string;
   sitterName: string;
@@ -107,7 +107,7 @@ export function MyClients({ clients, tasks, views, uid, sitterName, reportItems 
 
 function ClientCard({ client: c, tasks, views, uid, sitterName, reportItems }: {
   client: Client;
-  tasks: { petId: string; done: boolean; time: Date; title: string; petName: string }[];
+  tasks: { petId: string; done: boolean; time: Date; title: string; petName: string; timeZone?: string }[];
   views: Record<string, PetView>;
   uid: string;
   sitterName: string;
@@ -156,10 +156,10 @@ function ClientCard({ client: c, tasks, views, uid, sitterName, reportItems }: {
 
       {next.length > 0 && (
         <div className="mt-2">
-          <p className="font-inter font-semibold text-(--charcoal)" style={{ fontSize: "15px" }}>Next up</p>
+          <p className="font-inter font-semibold text-(--charcoal)" style={{ fontSize: "15px" }}>Next up{zoneAwayLabel(clientTz, new Date()) ? ` (${zoneAwayLabel(clientTz, new Date())})` : ""}</p>
           <ul className="font-inter text-(--charcoal)" style={{ fontSize: "15px" }}>
             {next.map((t, i) => (
-              <li key={i}>{fmtTime(t.time)} · {t.petName} · {t.title}</li>
+              <li key={i}>{fmtTime(t.time, t.timeZone || clientTz)} · {t.petName} · {t.title}</li>
             ))}
           </ul>
         </div>
@@ -175,7 +175,7 @@ function ClientCard({ client: c, tasks, views, uid, sitterName, reportItems }: {
       {(homeShared || contactsShared) && <HomeInfo ownerId={c.ownerId} ownerFirst={first} homeShared={homeShared} sits={homeSits} views={views} />}
 
       {reporting && (
-        <VisitReportForm client={c} views={views} uid={uid} sitterName={sitterName} reportItems={reportItems} onClose={() => setReporting(false)} />
+        <VisitReportForm client={c} views={views} uid={uid} sitterName={sitterName} reportItems={reportItems} tz={clientTz} onClose={() => setReporting(false)} />
       )}
     </Card>
   );
@@ -210,7 +210,7 @@ function HomeInfo({ ownerId, ownerFirst, homeShared, sits, views }: {
   const [contactsOnly, setContactsOnly] = useState(true);
   const [contactGroups, setContactGroups] = useState<{ names: string[]; contacts: NonNullable<Household["emergencyContacts"]> }[]>([]);
   const [error, setError] = useState("");
-  const [partial, setPartial] = useState(false);
+  const [partial, setPartial] = useState("");
   // Only the newest load's answer counts, not one that Hide or a later Show left behind
   const latest = useRef(0);
 
@@ -230,7 +230,10 @@ function HomeInfo({ ownerId, ownerFirst, homeShared, sits, views }: {
       setHouse(withHome ? withHome.data.household : got[0].data.household);
       setContactsOnly(!withHome);
       setContactGroups(got.filter((x) => !x.ask.homeOnly).map((x) => ({ names: x.ask.names, contacts: x.data.household?.emergencyContacts || [] })));
-      setPartial(got.length < answers.length);
+      // A refusal (say, a pet gone into memorial) won't change on a retry: don't advise one (fl84 O6 c-1)
+      const failed = answers.filter((x): x is { ask: typeof asks[number]; error: { code?: string } } => "error" in x);
+      setPartial(failed.length === 0 ? "" : failed.every((x) => (x.error.code || "").includes("permission-denied"))
+        ? "Some of it isn't shared with you right now." : "Some home info couldn't load. Tap Hide, then show it again.");
       setState("open");
     } catch (e) {
       if (run !== latest.current) return;
@@ -270,7 +273,7 @@ function HomeInfo({ ownerId, ownerFirst, homeShared, sits, views }: {
         </div>
       )}
       {partial && (
-        <p className="font-inter" style={{ fontSize: "14px", color: "var(--error-red)" }} role="status">Some home info couldn&apos;t load. Tap Hide, then show it again.</p>
+        <p className="font-inter" style={{ fontSize: "14px", color: "var(--error-red)" }} role="status">{partial}</p>
       )}
       <div className="font-inter">
         <p className="font-semibold text-(--charcoal)">In an emergency</p>
@@ -310,8 +313,8 @@ async function shrink(file: File): Promise<Blob> {
   return new Promise((resolve, reject) => canvas.toBlob((b) => (b ? resolve(b) : reject(new Error("photo"))), "image/jpeg", 0.8));
 }
 
-function VisitReportForm({ client: c, views, uid, sitterName, reportItems, onClose }: {
-  client: Client; views: Record<string, PetView>; uid: string; sitterName: string;
+function VisitReportForm({ client: c, views, uid, sitterName, reportItems, tz, onClose }: {
+  client: Client; views: Record<string, PetView>; uid: string; sitterName: string; tz?: string;
   reportItems: (petIds: string[]) => ReportItem[]; onClose: () => void;
 }) {
   const pets = c.live.map((s) => ({ id: s.petId, name: views[s.petId]?.name || s.petName }));
@@ -394,13 +397,13 @@ function VisitReportForm({ client: c, views, uid, sitterName, reportItems, onClo
         </fieldset>
       )}
       <div>
-        <p className="font-semibold text-(--charcoal)" style={{ fontSize: "15px" }}>What you did today</p>
+        <p className="font-semibold text-(--charcoal)" style={{ fontSize: "15px" }}>What you did today{zoneAwayLabel(tz, new Date()) ? ` (${zoneAwayLabel(tz, new Date())})` : ""}</p>
         {items.length === 0 ? (
           <p className="text-(--slate-gray)" style={{ fontSize: "15px" }}>Nothing checked off by you yet today. Check things off on Today and they&apos;re added here.</p>
         ) : (
           <ul style={{ fontSize: "15px" }} className="text-(--charcoal)">
             {items.map((it, i) => (
-              <li key={i}>{it.kind === "feeding" ? "🍽️" : "💊"} {fmtTime(it.time)} · {it.pet} · {it.title}{it.detail ? ` · ${it.detail}` : ""}</li>
+              <li key={i}>{it.kind === "feeding" ? "🍽️" : "💊"} {fmtTime(it.time, tz)} · {it.pet} · {it.title}{it.detail ? ` · ${it.detail}` : ""}</li>
             ))}
           </ul>
         )}
@@ -453,8 +456,10 @@ function VisitReportForm({ client: c, views, uid, sitterName, reportItems, onClo
 
 // MARK: - Pieces
 
-function fmtTime(d: Date) {
-  return d.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+/** In the pets' home time zone when given (as Today: a 7:00 AM Los Angeles breakfast read 10:00 AM
+ *  in a New York browser, fl84 O6 c-2), else this browser's */
+function fmtTime(d: Date, tz?: string) {
+  return d.toLocaleTimeString([], { hour: "numeric", minute: "2-digit", ...(tz ? { timeZone: tz } : {}) });
 }
 
 function Card({ title, children }: { title?: string; children: React.ReactNode }) {
