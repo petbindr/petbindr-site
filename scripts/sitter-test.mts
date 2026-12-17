@@ -709,6 +709,17 @@ check("tel: list 89 O1, D33 ... a dial word right before the code still dials it
 check("tel: list 89 O1, D33 ... no + number: the code, as before (Floor 2 911)", telHref("Floor 2 911") === "tel:911");
 check("tel: list 89 O1, D33 ... with a comma before the + number (Floor 2 911, +1 859-555-1234)", telHref("Floor 2 911, +1 859-555-1234") === "tel:");
 check("tel: list 89 O1, D33 ... not before a + group under 7 digits (as P5) (Door 2 911 +12 3456)", telHref("Door 2 911 +12 3456") === "tel:911");
+check("tel: fl91 pin (docs/phone-links.md, today's result): Paid 45 $911", telHref("Paid 45 $911") === "tel:");
+check("tel: fl91 pin (docs/phone-links.md, today's result): 911 555-1234", telHref("911 555-1234") === "tel:9115551234");
+check("tel: fl91 pin (docs/phone-links.md, today's result): 911 859-555-1234", telHref("911 859-555-1234") === "tel:9118595551234");
+check("tel: fl91 pin (docs/phone-links.md, today's result): 12 555 1234", telHref("12 555 1234") === "tel:125551234");
+check("tel: fl91 pin (docs/phone-links.md, today's result): Room 205 or 206 555 1234", telHref("Room 205 or 206 555 1234") === "tel:2065551234");
+check("tel: fl91 pin (docs/phone-links.md, today's result): Room 205 call 911 1234", telHref("Room 205 call 911 1234") === "tel:9111234");
+check("tel: fl91 pin (docs/phone-links.md, today's result): (12) 0123456", telHref("(12) 0123456") === "tel:0123456");
+check("tel: fl91 pin (docs/phone-links.md, today's result): +44 20 7946 0958 10-6", telHref("+44 20 7946 0958 10-6") === "tel:+442079460958106");
+check("tel: fl91 pin (docs/phone-links.md, today's result): Vet 2: 333 1234 567", telHref("Vet 2: 333 1234 567") === "tel:2");
+check("tel: fl91 pin (docs/phone-links.md, today's result): Apt#4 859-555-1234", telHref("Apt#4 859-555-1234") === "tel:8595551234");
+check("tel: fl91 pin (docs/phone-links.md, today's result): Apt: 4 859-555-1234", telHref("Apt: 4 859-555-1234") === "tel:8595551234");
 check("tel: list 90 O1, D33 a: a dial word after a comma no longer joins the code and the + number (Floor 2, call 911 +1 859-555-1234)", telHref("Floor 2, call 911 +1 859-555-1234") === "tel:");
 check("tel: list 90 O1 ... a comma, then the code (Floor 2, 911 +1 859-555-1234)", telHref("Floor 2, 911 +1 859-555-1234") === "tel:");
 check("tel: list 90 O1 ... a line break, then the code (Floor 2 / 911 +1 859-555-1234)", telHref("Floor 2\n911 +1 859-555-1234") === "tel:");
