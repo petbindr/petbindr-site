@@ -11,7 +11,7 @@ import { firebase } from "./firebase";
 import { notSaved, savedText, sendOrQueue } from "./saving";
 import { feedingLogId, mealServedOn, repeatSummary, toDate, type MealRepeat } from "./today";
 import {
-  ChangedElsewhere, FREQUENCIES, dayKey, frequencyOf, feedingChanges, instantIn, listZone, mealMoves, mealsOnClock, medicationChanges, newId, stampKeyWrites, newMedication, timesTaken, timeAt, timeInput, timesPerDay, frequencyForTimes,
+  ChangedElsewhere, FREQUENCIES, dayKey, pickableFrequency, feedingChanges, instantIn, listZone, mealMoves, mealsOnClock, medicationChanges, newId, stampKeyWrites, newMedication, timesTaken, timeAt, timeInput, timesPerDay, frequencyForTimes,
   type FeedingInfo, type Meal, type Medication, type Schedule,
 } from "./care";
 
@@ -220,10 +220,10 @@ export function MedicationEditor({ petId, med, onDone, tz }: { petId: string; me
   const [opened] = useState<Medication | null>(med);
   const openedTimes = (med?.scheduledTimes || []).map((t) => timeInput(t as never, tz)).filter(Boolean);
   // A stored frequency no app writes ("Once Daily"): offered as stored, so it can be picked again
-  const storedText = med?.frequency && !frequencyOf(med.frequency) ? med.frequency : null;
+  const storedText = med?.frequency && !pickableFrequency(med.frequency) ? med.frequency : null;
   const [form, setForm] = useState<MedForm>(() => ({
     // " weekly " opens as Weekly (list 63, review fl62 #i-6); text no app writes stays as stored
-    name: med?.medicationName || "", dosage: med?.dosage || "", frequency: frequencyOf(med?.frequency) || med?.frequency || "Daily",
+    name: med?.medicationName || "", dosage: med?.dosage || "", frequency: pickableFrequency(med?.frequency) || med?.frequency || "Daily",
     times: openedTimes,
     start: med ? dateInput(med.startDate, tz) : dayKey(new Date(), tz), end: med?.endDate ? dateInput(med.endDate, tz) : "", notes: med?.notes || "",
   }));

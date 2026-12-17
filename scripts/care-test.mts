@@ -475,7 +475,8 @@ check("already moved there elsewhere: no move", Object.keys(mealMoves(base, [mov
 // List 63 O5 (O4 findings 2 and 3)
 {
   check("O5 #2 the stored frequency shows as its label", frequencyLabel(" weekly") === "Weekly" && frequencyLabel("twice daily") === "Twice Daily");
-  check("O5 #2 text no app writes shows as stored (trimmed); none is empty", frequencyLabel(" Once Daily ") === "Once Daily" && frequencyLabel(undefined) === "" && frequencyLabel(3) === "");
+  check("O5 #2 text no app writes shows as stored (trimmed); none is empty", frequencyLabel(" Once Daily ") === "Once Daily" && frequencyLabel(undefined) === "Custom" && frequencyLabel(3) === "Custom" && frequencyLabel("  ") === "Custom");
+  check("D25 a stored Custom reads and shows as Custom, as the app", frequencyOf("Custom") === "Custom" && frequencyOf(" custom ") === "Custom" && frequencyLabel("custom") === "Custom");
   const noon = { id: "noon", time: new Date(2026, 0, 1, 12), portion: "1 cup" };
   const added = feedingChanges(base, { ...base, scheduleItems: [copy(am), copy(pm), noon] }, base, del);
   const order = (added.update!.scheduleItems as { id: string }[]).map((m) => m.id).join();

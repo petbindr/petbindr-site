@@ -20,3 +20,19 @@ const NOT_FIXABLE = new Set(["Reptile", "Snake", "Lizard", "Turtle or Tortoise",
 export function supportsFixedStatus(species: string | undefined | null): boolean {
   return !NOT_FIXABLE.has(species || "");
 }
+
+/** As Species.fixedStatusText (the app's wording; the stored gender and isFixed never change):
+ *  farm animals have their own words (gelding, wether, barrow); others are spayed / neutered / fixed.
+ *  Lower case: "spayed", "not neutered", "gelding", "stallion". */
+const FARM_TERMS: Record<string, { intactMale: string; fixedMale: string; intactFemale: string; fixedFemale: string }> = {
+  Horse: { intactMale: "stallion", fixedMale: "gelding", intactFemale: "mare", fixedFemale: "spayed mare" },
+  Goat: { intactMale: "buck", fixedMale: "wether", intactFemale: "doe", fixedFemale: "spayed doe" },
+  Pig: { intactMale: "boar", fixedMale: "barrow", intactFemale: "sow", fixedFemale: "spayed sow" },
+};
+export function fixedWord(species: string | undefined | null, gender: string | undefined | null, isFixed: boolean): string {
+  const t = FARM_TERMS[species || ""];
+  if (t && gender === "Male") return isFixed ? t.fixedMale : t.intactMale;
+  if (t && gender === "Female") return isFixed ? t.fixedFemale : t.intactFemale;
+  const word = gender === "Female" ? "spayed" : gender === "Male" ? "neutered" : "fixed";
+  return isFixed ? word : `not ${word}`;
+}

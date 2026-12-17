@@ -1,4 +1,4 @@
-import { Dog, Cat, Bird, Fish, Turtle, Rabbit } from "lucide-react";
+import { Dog, Cat, Bird, Fish, Turtle, Rabbit, Tractor } from "lucide-react";
 import FadeIn from "@/components/FadeIn";
 
 const petIcons = [
@@ -8,6 +8,7 @@ const petIcons = [
   { icon: Fish,   label: "Fish" },
   { icon: Turtle, label: "Reptile" },
   { icon: Rabbit, label: "Rabbit" },
+  { icon: Tractor, label: "Farm animals" },
 ];
 
 export default function MultiSpeciesSection() {
@@ -31,8 +32,8 @@ export default function MultiSpeciesSection() {
             className="text-(--charcoal) font-inter leading-relaxed mx-auto mb-12"
             style={{ fontSize: "clamp(16px, 1.8vw, 18px)", maxWidth: "600px" }}
           >
-            Dogs, cats, rabbits, ferrets, birds, reptiles, fish — first-class
-            support for all of them. Yes, your bearded dragon&rsquo;s UVB
+            Dogs, cats, rabbits, ferrets, birds, reptiles, fish, horses, goats, pigs,
+            chickens — first-class support for all of them. Yes, your bearded dragon&rsquo;s UVB
             schedule lives here too.
           </p>
         </FadeIn>

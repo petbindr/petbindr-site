@@ -79,16 +79,23 @@ export type Frequency = (typeof FREQUENCIES)[number];
 /** The frequency stored text names, ignoring case and spaces around it (" weekly " is
  *  "Weekly"; list 63, review fl62 #i-6), as the app (MedicationFrequency.reading) and the
  *  server (frequencyOf) read it. Null for text no app writes. */
-export function frequencyOf(text: unknown): Frequency | null {
+export function pickableFrequency(text: unknown): Frequency | null {
   if (typeof text !== "string") return null;
   const key = text.trim().toLowerCase();
   return FREQUENCIES.find((f) => f.toLowerCase() === key) || null;
 }
+/** As `pickableFrequency`, and a stored "Custom" reads as "Custom", as the app's `.custom`
+ *  (D25, 2026-12-17); "Custom" can't be picked, so the editor and the saves use `pickableFrequency`. */
+export function frequencyOf(text: unknown): Frequency | "Custom" | null {
+  const pick = pickableFrequency(text);
+  if (pick) return pick;
+  return typeof text === "string" && text.trim().toLowerCase() === "custom" ? "Custom" : null;
+}
 /** The frequency as it reads on a page: its label for stored text that names one
  *  (" weekly" is "Weekly", as the app and the editor show it; list 63 O5, O4 finding 2),
- *  else the stored text trimmed; empty for none. */
+ *  else the stored text trimmed; "Custom" for none, as the app's frequencyLabel (D25). */
 export function frequencyLabel(text: unknown): string {
-  return frequencyOf(text) || (typeof text === "string" ? text.trim() : "");
+  return frequencyOf(text) || (typeof text === "string" ? text.trim() : "") || "Custom";
 }
 /** How many times a day each frequency expects (the app's timesPerDay) */
 export function timesPerDay(f: string): number { return f === "Twice Daily" ? 2 : f === "Three Times Daily" ? 3 : 1; }
@@ -506,7 +513,7 @@ export function newMedication(petId: string, m: Omit<Medication, "id" | "petId">
   return {
     id, petId,
     medicationName: (m.medicationName || "").trim(), dosage: (m.dosage || "").trim(),
-    frequency: frequencyOf(m.frequency) || "Daily",
+    frequency: pickableFrequency(m.frequency) || "Daily",
     scheduledTimes: m.scheduledTimes || [], startDate: m.startDate || new Date(),
     ...(m.endDate ? { endDate: m.endDate } : {}),
     notes: (m.notes || "").trim(), isActive: m.isActive !== false,
@@ -600,12 +607,12 @@ export function medicationChanges(opened: Medication, mine: Medication, current:
     // The stored frequency as the editor shows it (" weekly " opens as Weekly) is no edit:
     // another phone's change to it is kept, not refused (list 63 O5, review ii-1); unchanged
     // elsewhere, the save still writes it as its label
-    if (k === "frequency" && !same(now, before) && frequencyOf(before) && frequencyOf(edited) === frequencyOf(before)) continue;
+    if (k === "frequency" && !same(now, before) && pickableFrequency(before) && pickableFrequency(edited) === pickableFrequency(before)) continue;
     if (!same(now, before)) throw new ChangedElsewhere(current.medicationName || "this medication");
     changes[k] = edited === undefined || edited === null ? (k === "endDate" ? deleteField() : "") : edited;
   }
   // Text no app writes, other than the stored text kept (the editor offers it as it was)
-  if (changes.frequency !== undefined) changes.frequency = frequencyOf(changes.frequency) || "Daily";
+  if (changes.frequency !== undefined) changes.frequency = pickableFrequency(changes.frequency) || "Daily";
   if (changes.isActive === false) changes.pausedAt = now;
   else if (changes.isActive === true) changes.pausedAt = deleteField();
   const resumed = changes.isActive === true;
