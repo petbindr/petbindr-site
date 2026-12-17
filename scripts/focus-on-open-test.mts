@@ -5,7 +5,7 @@
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { describe, focusBack, focusIfLost, justPressed, nextOpener, OPENED_BY_MS, type Area, type Button } from "../app/app/focusOnOpen.ts";
+import { describe, focusBack, focusIfLost, nextOpener, unusedClick, type Area, type Button } from "../app/app/focusOnOpen.ts";
 
 let ok = 0, bad = 0;
 const check = (label: string, cond: boolean) => { cond ? ok++ : bad++; console.log(cond ? "ok   " : "WRONG", label); };
@@ -76,8 +76,10 @@ check("...card gone too: never another card's button at the same index", openedI
 const looseEl = button("l", "Edit"), loose = describe(looseEl, page([button("k", "Edit"), looseEl]));
 gone(loose.el);
 check("...an opener outside any card is still found again on the page", loose.area === null && back(loose, [button("k2", "Edit"), button("l2", "Edit")]) === "l2");
-check("a press just made opened the editor", justPressed({ at: 1000 }, 1000 + OPENED_BY_MS) !== null);
-check("...an old one did not", justPressed({ at: 1000 }, 1001 + OPENED_BY_MS) === null);
+check("a click no editor took yet opens the editor now showing, however late it mounts", unusedClick({ seq: 5 }, 4) !== null);
+check("...a click an editor already took does not open the next one", unusedClick({ seq: 5 }, 5) === null);
+check("...no click at all: nothing", unusedClick(null, 0) === null);
+check("...the hook takes it by number, not by time", !readFileSync(join(dirname(fileURLToPath(import.meta.url)), "../app/app/focusOnOpen.ts"), "utf8").includes("Date.now"));
 const add = button("n", "Add Notes", { "data-focus-key": "notes" }), addKey = describe(add, page([add]));
 gone(add);
 check("a button whose words change on Save is found by its key", back(addKey, [button("o", "Edit Notes", { "data-focus-key": "notes" })]) === "o");
