@@ -1,6 +1,7 @@
 "use client";
 
 import Image from "next/image";
+import { ageLine } from "../app/species";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { track } from "@vercel/analytics";
 import { lateRecheckDelay, loadQueue, pausingRefresh, shouldAutoRefresh } from "./loadQueue";
@@ -151,13 +152,8 @@ function notStartedText(startDate: string | null, timeZone?: string) {
 function ageText(birthday: string | null) {
   if (!birthday) return null;
   const b = new Date(birthday);
-  const now = new Date();
-  let months = (now.getFullYear() - b.getFullYear()) * 12 + (now.getMonth() - b.getMonth());
-  if (now.getDate() < b.getDate()) months--;
-  if (months < 0) return null;
-  if (months < 12) return `${months} month${months === 1 ? "" : "s"} old`;
-  const years = Math.floor(months / 12);
-  return `${years} year${years === 1 ? "" : "s"} old`;
+  if (Number.isNaN(b.getTime())) return null;
+  return ageLine(b, new Date()); // by calendar date, as the app (list 92 f)
 }
 
 /** A pet with feeding shared but nothing filled in shouldn't show an empty heading */

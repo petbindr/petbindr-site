@@ -32,6 +32,8 @@ export type ShareDoc = {
   /** The pet's IANA home zone when the share was sent (app, Fresh list 33): the
    *  sitter has no copy of the pet before accepting, so its days are read here */
   petTimeZone?: string;
+  /** When the owner ended it, and why when the server did (pet_transferred, noLongerOwner, replaced) */
+  revokedAt?: Stamp; updatedAt?: Stamp; revokedReason?: string;
 };
 
 export type Sit = {
@@ -40,7 +42,25 @@ export type Sit = {
   permissions: Record<string, boolean>;
   /** The share's petTimeZone, raw (check it with validZone before use) */
   petTimeZone?: string;
+  /** When an ended share ended (revoked), and the server's reason if it ended it */
+  endedAt?: Date | null; endedReason?: string;
 };
+
+/** Why a share is gone, said once instead of silence (list 92 b; as the app's PetShareStore.endedNotices): the owner
+ *  ended it, or the pet changed hands. Last 14 days, only when nothing else still shares that pet, never one a newer
+ *  link replaced. Plain words, no blame. */
+export function endedNotices(sits: Sit[], now: Date, seen: ReadonlySet<string>): { id: string; text: string }[] {
+  const stillShared = new Set(sits.filter((s) => isLive(s, now) || isUpcoming(s, now)).map((s) => s.petId));
+  return sits
+    .filter((s) => s.status === "revoked" && !seen.has(s.shareId) && !stillShared.has(s.petId) && s.endedReason !== "replaced"
+      && s.endedAt && now.getTime() - s.endedAt.getTime() < 14 * 86400000)
+    .sort((a, b) => (b.endedAt?.getTime() ?? 0) - (a.endedAt?.getTime() ?? 0))
+    .map((s) => {
+      const pet = s.petName === "Pet" ? "a pet" : s.petName, owner = s.ownerName || "The owner";
+      return { id: s.shareId, text: s.endedReason === "pet_transferred" || s.endedReason === "noLongerOwner"
+        ? `${pet} has a new owner, so ${owner}'s sharing with you ended.` : `${owner} ended sharing ${pet} with you.` };
+    });
+}
 
 export function may(sit: Pick<Sit, "permissions">, key: string): boolean {
   return sit.permissions[key] ?? PERMISSION_DEFAULTS[key] ?? false;
@@ -61,6 +81,7 @@ export function toSit(s: ShareDoc): Sit | null {
     ownerNotes: (s.ownerNotes || "").trim(),
     start: toDate(s.startDate), end: toDate(s.endDate), status: s.status || "",
     permissions,
+    ...(s.status === "revoked" ? { endedAt: toDate(s.revokedAt) ?? toDate(s.updatedAt), endedReason: s.revokedReason } : {}),
     ...(typeof s.petTimeZone === "string" && s.petTimeZone ? { petTimeZone: s.petTimeZone } : {}),
   };
 }

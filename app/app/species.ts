@@ -42,10 +42,28 @@ const YOUNG_TERMS: Record<string, { maxYears: number; intactMale?: string; intac
 export function ageCountedTo(isDeceased: boolean | undefined | null, deceasedDate: Date | null | undefined, now: Date = new Date()): Date {
   return isDeceased && deceasedDate ? deceasedDate : now;
 }
+/** As the app's PetAge.wholeYears: whole years by calendar date (the birthday itself counts, a Feb 29 birthday
+ *  comes round on Mar 1), whatever time of day either date was saved at. */
 export function wholeYears(born: Date, now: Date): number {
   let years = now.getFullYear() - born.getFullYear();
   if (now.getMonth() < born.getMonth() || (now.getMonth() === born.getMonth() && now.getDate() < born.getDate())) years--;
   return years;
+}
+/** As the app's PetAge.wholeMonths: a month is reached on the birth day-of-month (a Jan 31 birthday reaches 1 month
+ *  on Mar 1). 12 months = 1 year, so the age line and wholeYears never disagree on the birthday (list 92 f). */
+export function wholeMonths(born: Date, now: Date): number {
+  return (now.getFullYear() - born.getFullYear()) * 12 + (now.getMonth() - born.getMonth()) - (now.getDate() < born.getDate() ? 1 : 0);
+}
+/** As the app's PetAge.parts: never negative (a future birthday reads as under a month) */
+export function ageParts(born: Date, now: Date): { years: number; months: number } {
+  return { years: Math.max(0, wholeYears(born, now)), months: Math.max(0, wholeMonths(born, now)) };
+}
+/** As the app's LocalizedText.age: "3 years old", "8 months old", "1 month old", "Under 1 month old" */
+export function ageLine(born: Date, now: Date): string {
+  const { years, months } = ageParts(born, now);
+  if (years > 0) return `${years} year${years === 1 ? "" : "s"} old`;
+  if (months > 0) return `${months} month${months === 1 ? "" : "s"} old`;
+  return "Under 1 month old";
 }
 export function fixedWord(species: string | undefined | null, gender: string | undefined | null, isFixed: boolean, born?: Date | null, now: Date = new Date()): string {
   const t = FARM_TERMS[species || ""];

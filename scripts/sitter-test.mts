@@ -1,5 +1,5 @@
 // Checks for app/app/sitter.ts (sitter mode on petbindr.com/app). Run: node scripts/sitter-test.mts
-import { type Sit, toSit, isLive, isUpcoming, isPending, clientsFrom, sitsByPet, may, datesText, doneToday, reportDoc, reportPhotoPath, fitInside, telHref, canDial, homeInfoAsks, askOneView, keepListening, withoutView, livingSits, mergeContactGroups } from "../app/app/sitter.ts";
+import { type Sit, toSit, isLive, isUpcoming, isPending, clientsFrom, sitsByPet, may, datesText, doneToday, reportDoc, reportPhotoPath, fitInside, telHref, canDial, homeInfoAsks, askOneView, keepListening, withoutView, livingSits, mergeContactGroups, endedNotices } from "../app/app/sitter.ts";
 
 let ok = 0, bad = 0;
 const check = (label: string, cond: boolean) => { cond ? ok++ : bad++; console.log(cond ? "ok   " : "WRONG", label); };
@@ -1023,5 +1023,19 @@ check("tel: fl71 #7 a short code after a price only typed whole: Paid $9 911", t
   check("fl85 c-4: the same list under two pets shows once, with both names", one.length === 1 && one[0].names.join() === "Rex,Mia" && groups[0].names.length === 1);
   check("fl85 c-4: different lists stay apart", mergeContactGroups([groups[0], { names: ["Mia"], contacts: [{ ...sam, phoneNumber: "555-0199" }] }]).length === 2);
 }
+// List 92 b: My Clients says why a share is gone, once
+{
+  const ended = (o: object) => toSit(share({ status: "revoked", petName: "Biscuit", ownerName: "Dana", revokedAt: ts(new Date(2026, 10, 18)), ...o }))!;
+  const n = (sits: Sit[], seen: string[] = []) => endedNotices(sits, now, new Set(seen));
+  check("owner ended it: plain words", n([ended({ id: "a" })]).map((x) => x.text).join() === "Dana ended sharing Biscuit with you.");
+  check("pet changed hands", n([ended({ id: "a", revokedReason: "pet_transferred" })])[0].text === "Biscuit has a new owner, so Dana's sharing with you ended.");
+  check("replaced by a newer link: nothing", n([ended({ id: "a", revokedReason: "replaced" })]).length === 0);
+  check("seen once: not again", n([ended({ id: "a" })], ["a"]).length === 0);
+  check("older than 14 days: nothing", n([ended({ id: "a", revokedAt: ts(new Date(2026, 9, 1)) })]).length === 0);
+  check("the pet is still shared by another share: nothing", n([ended({ id: "a" }), toSit(share({ id: "b" }))!]).length === 0);
+  check("a declined or expired share isn't announced", n([ended({ id: "a", status: "declined" }), ended({ id: "b", status: "expired" })]).length === 0);
+  check("no names: still says it", n([ended({ id: "a", petName: "", ownerName: "" })])[0].text === "The owner ended sharing a pet with you.");
+}
+
 console.log(`\n${ok} ok, ${bad} wrong`);
 process.exit(bad ? 1 : 0);

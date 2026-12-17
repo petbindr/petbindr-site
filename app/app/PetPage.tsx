@@ -46,7 +46,7 @@ const HealthSummary = dynamic(() => import("./HealthSummary").catch(notKept), { 
 const History = dynamic(() => import("./History").catch(notKept), { loading: () => <p className="font-inter text-(--slate-gray)">Loading…</p> });
 import { frequencyLabel, wallIn, type Medication, type Schedule } from "./care";
 import { latestVaccines, weightSummary, weighings, vaccineStatus, licenseLine, newest, fmtDay, fmtWeight, isWeightUnit, type HealthRecord, type License } from "./health";
-import { supportsFixedStatus, fixedWord, ageCountedTo, wholeYears } from "./species";
+import { supportsFixedStatus, fixedWord, ageCountedTo, ageLine } from "./species";
 
 type Stamp = Parameters<typeof toDate>[0];
 type Vet = { name?: string; veterinarianName?: string; phoneNumber?: string; address?: string; city?: string; state?: string; zipCode?: string };
@@ -499,8 +499,7 @@ function details(pet: PetData): string {
   }
   const born = toDate(pet.birthday);
   if (born) {
-    const years = wholeYears(born, ageEnd(pet));
-    parts.push(years > 0 ? `${years} year${years === 1 ? "" : "s"} old` : "Under 1 year old");
+    parts.push(ageLine(born, ageEnd(pet))); // as the app's age line: "3 years old", "8 months old"
   }
   return parts.join(" · ");
 }

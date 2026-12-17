@@ -43,7 +43,7 @@ const todayParts = (): Promise<unknown>[] => [
 import { IPHONE_APP_NOT_OUT } from "./iphoneApp";
 import { pushStateHere, tidyHere, turnOffHere, turnOnHere, type Entry as PushEntry, type PushState } from "./webPush";
 import type { PetView } from "./SitterMode";
-import { toSit, isLive, isUpcoming, clientsFrom, sitsByPet, keepListening, withoutView, may, doneToday, livingSits, type Sit, type ShareDoc } from "./sitter";
+import { endedNotices, toSit, isLive, isUpcoming, clientsFrom, sitsByPet, keepListening, withoutView, may, doneToday, livingSits, type Sit, type ShareDoc } from "./sitter";
 import { SPECIES_GROUPS } from "./species";
 import { NeedsConnection, notKept } from "./needsConnection";
 import { keepForOffline } from "./offlineFiles";
@@ -549,6 +549,7 @@ function SignedIn({ user }: { user: User }) {
             </ul>
           </Card>}
           {pets.length > 0 && <AddAnotherPet uid={user.uid} />}
+          <EndedShareNotices sits={sits.filter((s) => !ownIds.has(s.petId))} uid={user.uid} now={now} />
           <MyClients clients={clients} tasks={tasks.filter(countsToward).map((t) => ({ petId: t.petId, done: !!t.done, time: t.time, title: t.title, petName: t.petName, timeZone: t.timeZone }))}
             views={views} uid={user.uid} sitterName={myName || "Your sitter"} reportItems={reportItems} />
         </>
@@ -1310,5 +1311,27 @@ function TransferOffers({ user }: { user: User }) {
         );
       })}
     </>
+  );
+}
+
+/** Why a share disappeared, shown once (list 92 b): kept on screen while this page is open, then marked seen */
+function EndedShareNotices({ sits, uid, now }: { sits: Sit[]; uid: string; now: Date }) {
+  const key = `endedShareNoticesSeen.${uid}`;
+  const [shown, setShown] = useState<{ id: string; text: string }[]>([]);
+  const store = browserStorage();
+  useEffect(() => {
+    let seen: string[] = [];
+    try { seen = JSON.parse(store?.getItem(key) || "[]"); } catch { /* none */ }
+    const fresh = endedNotices(sits, now, new Set(seen));
+    if (fresh.length === 0) return;
+    setShown((cur) => [...cur, ...fresh.filter((f) => !cur.some((c) => c.id === f.id))]);
+    try { store?.setItem(key, JSON.stringify([...seen, ...fresh.map((f) => f.id)].slice(-200))); } catch { /* blocked storage: shown again next time */ }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [sits.map((s) => `${s.shareId}:${s.status}`).join(",")]);
+  if (shown.length === 0) return null;
+  return (
+    <div className="font-inter text-(--slate-gray)" style={{ fontSize: "15px" }} role="status">
+      {shown.map((n) => <p key={n.id}>{n.text}</p>)}
+    </div>
   );
 }

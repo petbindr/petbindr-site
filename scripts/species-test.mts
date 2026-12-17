@@ -1,7 +1,7 @@
 // The website's species list (app/app/species.ts) matches the iPhone app's
 // (Species in PetBindr Models/Pet.swift, list 75 #17), and the spay/neuter check.
 // Run: node scripts/species-test.mts
-import { SPECIES, SPECIES_GROUPS, supportsFixedStatus, fixedWord, ageCountedTo, wholeYears } from "../app/app/species.ts";
+import { SPECIES, SPECIES_GROUPS, supportsFixedStatus, fixedWord, ageCountedTo, wholeYears, wholeMonths, ageLine } from "../app/app/species.ts";
 
 let ok = 0, bad = 0;
 const check = (label: string, cond: boolean) => { cond ? ok++ : bad++; console.log(cond ? "ok   " : "WRONG", label); };
@@ -55,6 +55,24 @@ check("unknown or missing species: asked (as the app's Other)", supportsFixedSta
   check("4 years to the death date, not 8", wholeYears(new Date(2018, 2, 10, 12), ageCountedTo(true, new Date(2022, 5, 1, 12), today)) === 4);
   check("death on the birthday counts the year", wholeYears(new Date(2022, 5, 1, 12), new Date(2023, 5, 1, 12)) === 1
     && wholeYears(new Date(2022, 5, 1, 12), new Date(2023, 4, 31, 12)) === 0);
+}
+
+// List 92 f: one calendar-date age, the same dates as the app's PetAgeTests
+{
+  const d = (y: number, m: number, dd: number, h = 12) => new Date(y, m - 1, dd, h);
+  check("birthday today: 3 years; the day before: 2", ageLine(d(2023, 12, 17), d(2026, 12, 17)) === "3 years old" && ageLine(d(2023, 12, 17), d(2026, 12, 16)) === "2 years old");
+  check("time of day doesn't move it", ageLine(d(2023, 12, 17, 23), d(2026, 12, 17, 1)) === "3 years old");
+  check("months reached on the birth day-of-month", ageLine(d(2026, 4, 17), d(2026, 12, 17)) === "8 months old" && ageLine(d(2026, 4, 17), d(2026, 12, 16)) === "7 months old");
+  check("1 month singular, under a month, future birthday", ageLine(d(2026, 11, 17), d(2026, 12, 17)) === "1 month old" && ageLine(d(2026, 12, 17), d(2026, 12, 17)) === "Under 1 month old"
+    && ageLine(d(2027, 1, 1), d(2026, 12, 17)) === "Under 1 month old");
+  check("12 months is 1 year, the line and the word agree", ageLine(d(2025, 12, 17), d(2026, 12, 17)) === "1 year old" && wholeYears(d(2025, 12, 17), d(2026, 12, 17)) === 1
+    && wholeMonths(d(2020, 2, 29), d(2024, 2, 29)) === 48);
+  check("Feb 29 birthday: 11 months on Feb 28, 1 year on Mar 1", ageLine(d(2020, 2, 29), d(2021, 2, 28)) === "11 months old" && ageLine(d(2020, 2, 29), d(2021, 3, 1)) === "1 year old"
+    && wholeYears(d(2020, 2, 29), d(2021, 2, 28)) === 0 && wholeYears(d(2020, 2, 29), d(2021, 3, 1)) === 1);
+  check("month ends: Jan 31 is 1 month on Mar 1, 2 on Mar 31", wholeMonths(d(2026, 1, 31), d(2026, 2, 28)) === 0 && wholeMonths(d(2026, 1, 31), d(2026, 3, 1)) === 1
+    && wholeMonths(d(2026, 1, 31), d(2026, 3, 31)) === 2 && wholeMonths(d(2025, 12, 31), d(2026, 12, 30)) === 11 && wholeMonths(d(2025, 12, 31), d(2026, 12, 31)) === 12);
+  const t = d(2026, 12, 17), bornM = d(2018, 3, 10);
+  check("memorial: a day short of 4 years together, then 4", ageLine(bornM, ageCountedTo(true, d(2022, 3, 9), t)) === "3 years old" && ageLine(bornM, ageCountedTo(true, d(2022, 3, 10), t)) === "4 years old");
 }
 
 console.log(`${ok} ok, ${bad} wrong`);
