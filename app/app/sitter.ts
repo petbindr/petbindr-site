@@ -405,6 +405,7 @@ export function phoneDigits(typed: string): string {
   const st: Scan = { ranOff: false };
   const out = digitsPastNote(chars, st);
   if (isShortCode(out) && codeBeforePlusAfterDigits(chars, out)) return "";
+  if (codeJoinedToPlus(chars, out) || fewDigitsBeforeCode(chars, out)) return "";
   return cut && st.ranOff ? "" : out;
 }
 
@@ -1132,6 +1133,49 @@ function digitsBeforeCode(chars: string[], at: number): boolean {
   while (k >= 0 && isLetter(chars[k])) k--;
   if (end <= k + 1) return true;
   return !CODE_LEAD_WORDS.includes(chars.slice(k + 1, end).join("").toLowerCase());
+}
+/** Whether `out` is a short code typed whole and then, after spaces, a line break or a comma, the digits of a "+" number
+ *  read on as one number: "Floor 2, call 911 +1 859-555-1234", "Floor 2\n911 +1 ...", "Floor 2 #911 +1 ...",
+ *  "Emergency (24/7) 911 +1 ..." dialed 91118595551234. No link, as D33 / D-fl71-1 (list 89 decision a, list 90 O1).
+ *  Checked on the result, so it only ever takes a link away. As the app's PhoneDial */
+function codeJoinedToPlus(chars: string[], out: string): boolean {
+  if (out.startsWith("+") || out.length <= 3) return false;
+  const code = out.slice(0, 3), rest = out.slice(3);
+  if (!isShortCode(code)) return false;
+  let i = 0;
+  while (i < chars.length) {
+    if (!isDigit(chars[i])) { i++; continue; }
+    let e = i;
+    while (e < chars.length && isDigit(chars[e])) e++;
+    if (chars.slice(i, e).join("") === code) {
+      let k = e, commas = 0;
+      while (k < chars.length && (isSpace(chars[k]) || (chars[k] === "," && commas === 0))) { if (chars[k] === ",") commas++; k++; }
+      if (k > e && k < chars.length && chars[k] === "+") {
+        let plus = "";
+        for (let m = k + 1; m < chars.length && plus.length < rest.length && chars[m] !== "+" && !isLineBreak(chars[m]); m++)
+          if (isDigit(chars[m])) plus += chars[m];
+        if (plus && rest.startsWith(plus)) return true;
+      }
+    }
+    i = e;
+  }
+  return false;
+}
+/** Whether `out` is one or two digits typed before a short code that comes later in the text: "Floor 2 #911",
+ *  "Floor 2, 911", "Floor 2\n911" dialed tel:2, a floor's number. No link (list 90 O1). As the app's PhoneDial */
+function fewDigitsBeforeCode(chars: string[], out: string): boolean {
+  if (out.startsWith("+") || out.length < 1 || out.length > 2) return false;
+  let i = 0, seen = false;
+  while (i < chars.length) {
+    if (!isDigit(chars[i])) { i++; continue; }
+    let e = i;
+    while (e < chars.length && isDigit(chars[e])) e++;
+    const run = chars.slice(i, e).join("");
+    if (seen && isShortCode(run)) return true;
+    if (run === out) seen = true;
+    i = e;
+  }
+  return false;
 }
 /** How many digits the "+" number at `at` has up to the next "+" or line break: "+12 +1 859-555-1234" has 2. List 79 O4 */
 function plusGroupDigits(chars: string[], at: number): number {
