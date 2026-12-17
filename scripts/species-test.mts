@@ -1,7 +1,7 @@
 // The website's species list (app/app/species.ts) matches the iPhone app's
 // (Species in PetBindr Models/Pet.swift, list 75 #17), and the spay/neuter check.
 // Run: node scripts/species-test.mts
-import { SPECIES, SPECIES_GROUPS, supportsFixedStatus, fixedWord } from "../app/app/species.ts";
+import { SPECIES, SPECIES_GROUPS, supportsFixedStatus, fixedWord, ageCountedTo, wholeYears } from "../app/app/species.ts";
 
 let ok = 0, bad = 0;
 const check = (label: string, cond: boolean) => { cond ? ok++ : bad++; console.log(cond ? "ok   " : "WRONG", label); };
@@ -41,6 +41,21 @@ check("horse, goat, pig: spayed/neutered asked", ["Horse", "Goat", "Pig"].every(
 check("chicken, reptiles, amphibians, birds, fish: not asked",
   ["Chicken", "Snake", "Lizard", "Turtle or Tortoise", "Frog or Amphibian", "Reptile", "Bird", "Fish"].every((s) => !supportsFixedStatus(s)));
 check("unknown or missing species: asked (as the app's Other)", supportsFixedStatus("Alpaca") && supportsFixedStatus(undefined));
+
+{
+  // A memorial pet counts to the date of death (review fl90 B4; the app's PetAgeTests use the same dates)
+  const today = new Date(2026, 11, 17, 12), died = new Date(2023, 3, 1, 12), born = new Date(2020, 4, 1, 12);
+  check("memorial: counted to the date of death", ageCountedTo(true, died, today) === died);
+  check("memorial with no date, or living: today", ageCountedTo(true, null, today) === today && ageCountedTo(false, died, today) === today
+    && ageCountedTo(undefined, undefined, today) === today);
+  check("a filly who died at 2 stays a filly (6 today: mare)", fixedWord("Horse", "Female", false, born, ageCountedTo(true, died, today)) === "filly"
+    && fixedWord("Horse", "Female", false, born, ageCountedTo(false, died, today)) === "mare");
+  check("a gilt who died young stays a gilt", fixedWord("Pig", "Female", false, new Date(2022, 0, 10, 12), ageCountedTo(true, new Date(2022, 6, 1, 12), today)) === "gilt");
+  check("age to the death date: 2 years, not 6", wholeYears(born, ageCountedTo(true, died, today)) === 2 && wholeYears(born, today) === 6);
+  check("4 years to the death date, not 8", wholeYears(new Date(2018, 2, 10, 12), ageCountedTo(true, new Date(2022, 5, 1, 12), today)) === 4);
+  check("death on the birthday counts the year", wholeYears(new Date(2022, 5, 1, 12), new Date(2023, 5, 1, 12)) === 1
+    && wholeYears(new Date(2022, 5, 1, 12), new Date(2023, 4, 31, 12)) === 0);
+}
 
 console.log(`${ok} ok, ${bad} wrong`);
 process.exit(bad === 0 ? 0 : 1);

@@ -37,7 +37,12 @@ const YOUNG_TERMS: Record<string, { maxYears: number; intactMale?: string; intac
   Goat: { maxYears: 1, intactMale: "buckling", intactFemale: "doeling" },
   Pig: { maxYears: 1, intactFemale: "gilt" },
 };
-function wholeYears(born: Date, now: Date): number {
+/** As the app's PetAge.countedTo: a memorial pet's age line and young/adult word count to the
+ *  date of death; every other pet, and a memorial pet with no date, to today (review fl90 B4). */
+export function ageCountedTo(isDeceased: boolean | undefined | null, deceasedDate: Date | null | undefined, now: Date = new Date()): Date {
+  return isDeceased && deceasedDate ? deceasedDate : now;
+}
+export function wholeYears(born: Date, now: Date): number {
   let years = now.getFullYear() - born.getFullYear();
   if (now.getMonth() < born.getMonth() || (now.getMonth() === born.getMonth() && now.getDate() < born.getDate())) years--;
   return years;

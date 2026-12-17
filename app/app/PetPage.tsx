@@ -46,12 +46,12 @@ const HealthSummary = dynamic(() => import("./HealthSummary").catch(notKept), { 
 const History = dynamic(() => import("./History").catch(notKept), { loading: () => <p className="font-inter text-(--slate-gray)">Loading…</p> });
 import { frequencyLabel, wallIn, type Medication, type Schedule } from "./care";
 import { latestVaccines, weightSummary, weighings, vaccineStatus, licenseLine, newest, fmtDay, fmtWeight, isWeightUnit, type HealthRecord, type License } from "./health";
-import { supportsFixedStatus, fixedWord } from "./species";
+import { supportsFixedStatus, fixedWord, ageCountedTo, wholeYears } from "./species";
 
 type Stamp = Parameters<typeof toDate>[0];
 type Vet = { name?: string; veterinarianName?: string; phoneNumber?: string; address?: string; city?: string; state?: string; zipCode?: string };
 type PetData = {
-  name?: string; species?: string; breed?: string; gender?: string; isFixed?: boolean; birthday?: Stamp; isDeceased?: boolean;
+  name?: string; species?: string; breed?: string; gender?: string; isFixed?: boolean; birthday?: Stamp; isDeceased?: boolean; deceasedDate?: Stamp;
   photoURL?: string; allergies?: string[]; foodInstructions?: string; quirks?: string; notes?: string;
   // The Emergency card's notes (2026-12-13; on every sitter's copy too)
   emergencyNotes?: string;
@@ -485,18 +485,21 @@ class UploadRefusedPhoto extends Error {}
 
 // MARK: - Wording
 
+/** What the age counts to: the date of death for a memorial pet (as the app's Pet.ageCountedTo) */
+function ageEnd(pet: PetData): Date {
+  return ageCountedTo(pet.isDeceased, toDate(pet.deceasedDate));
+}
+
 function details(pet: PetData): string {
   const parts: string[] = [];
   if (pet.gender && pet.gender !== "Unknown") parts.push(pet.gender);
   if (typeof pet.isFixed === "boolean") {
-    const word = fixedWord(pet.species, pet.gender, pet.isFixed, toDate(pet.birthday));
+    const word = fixedWord(pet.species, pet.gender, pet.isFixed, toDate(pet.birthday), ageEnd(pet));
     parts.push(word[0].toUpperCase() + word.slice(1));
   }
   const born = toDate(pet.birthday);
   if (born) {
-    const now = new Date();
-    let years = now.getFullYear() - born.getFullYear();
-    if (now.getMonth() < born.getMonth() || (now.getMonth() === born.getMonth() && now.getDate() < born.getDate())) years--;
+    const years = wholeYears(born, ageEnd(pet));
     parts.push(years > 0 ? `${years} year${years === 1 ? "" : "s"} old` : "Under 1 year old");
   }
   return parts.join(" · ");
@@ -509,11 +512,11 @@ function summaryIdentity(pet: PetData): string {
     let g = pet.gender;
     const fixable = supportsFixedStatus(pet.species);
     if (typeof pet.isFixed === "boolean" && fixable) {
-      g += `, ${fixedWord(pet.species, pet.gender, pet.isFixed, toDate(pet.birthday))}`;
+      g += `, ${fixedWord(pet.species, pet.gender, pet.isFixed, toDate(pet.birthday), ageEnd(pet))}`;
     }
     parts.push(g);
   }
-  const age = details({ birthday: pet.birthday });
+  const age = details({ birthday: pet.birthday, isDeceased: pet.isDeceased, deceasedDate: pet.deceasedDate });
   if (age) parts.push(age.toLowerCase().replace(/^under 1/, "under 1"));
   return parts.filter(Boolean).join(" • ");
 }
