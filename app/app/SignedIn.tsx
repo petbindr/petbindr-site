@@ -1066,6 +1066,10 @@ function Alerts({ uid, email, verified }: { uid: string; email: string; verified
             {" "}<strong>Automatic</strong>: that, and any day for a pet you share with a co-owner, if a meal was checked off in the last week.
           </span>
         </div>
+        <p className={small} style={smallStyle}>
+          Sitting someone&apos;s pet? You get both for it too, in the PetBindr iPhone app, for the care they share with you;
+          with ongoing access (no end date), only if the owner turned on Send Missed Alerts. Turn one off here to stop it.
+        </p>
         <label className="flex items-start gap-3 cursor-pointer pt-3" style={{ borderTop: "1px solid var(--mist-gray)" }}>
           <input type="checkbox" className="mt-1 shrink-0" style={{ width: 20, height: 20 }} checked={settings.alertEmails} disabled={saving}
             onChange={(e) => save({ alertEmails: e.target.checked })} />
