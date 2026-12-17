@@ -728,6 +728,13 @@ check("tel: list 92 S1: no link (911－+1 859-555-1234)", telHref("911－+1 859-
 check("tel: list 92 S1: no link (911、+1 859-555-1234)", telHref("911、+1 859-555-1234") === "tel:");
 check("tel: list 92 S1: no link (911：+1 859-555-1234)", telHref("911：+1 859-555-1234") === "tel:");
 check("tel: list 92 S1: no link (911 「+1 859-555-1234」)", telHref("911 「+1 859-555-1234」") === "tel:");
+// review fl92 a-1: the number's digits as typed count, not only those the result kept
+check("tel: review fl92 a-1: no link (911 1 859 555 1234)", telHref("911 1 859 555 1234") === "tel:");
+check("tel: review fl92 a-1: no link (988 1 800 273 8255)", telHref("988 1 800 273 8255") === "tel:");
+check("tel: review fl92 a-1: no link (911 44 20 7946 0958)", telHref("911 44 20 7946 0958") === "tel:");
+check("tel: review fl92 a-1: no link (112 0049 30 1234567)", telHref("112 0049 30 1234567") === "tel:");
+check("tel: review fl92 a-1: no link (911 1 (859) 555-1234)", telHref("911 1 (859) 555-1234") === "tel:");
+check("tel: review fl92 a-1: a code then a short number still as before (911 1234)", telHref("911 1234") === "tel:9111234");
 check("tel: list 92 S1: no link (911 *+1 859-555-1234)", telHref("911 *+1 859-555-1234") === "tel:");
 check("tel: list 92 S1: no link (911 ⁺1 859-555-1234)", telHref("911 ⁺1 859-555-1234") === "tel:");
 check("tel: list 92 S1: no link (911 ﹢1 859-555-1234)", telHref("911 ﹢1 859-555-1234") === "tel:");
@@ -1025,7 +1032,7 @@ check("tel: fl71 #7 a short code after a price only typed whole: Paid $9 911", t
 }
 // List 92 b: My Clients says why a share is gone, once
 {
-  const ended = (o: object) => toSit(share({ status: "revoked", petName: "Biscuit", ownerName: "Dana", revokedAt: ts(new Date(2026, 10, 18)), ...o }))!;
+  const ended = (o: object) => toSit(share({ status: "revoked", petName: "Biscuit", ownerName: "Dana", revokedAt: ts(new Date(2026, 10, 18)), respondedAt: ts(new Date(2026, 10, 1)), ...o }))!;
   const n = (sits: Sit[], seen: string[] = []) => endedNotices(sits, now, new Set(seen));
   check("owner ended it: plain words", n([ended({ id: "a" })]).map((x) => x.text).join() === "Dana ended sharing Biscuit with you.");
   check("pet changed hands", n([ended({ id: "a", revokedReason: "pet_transferred" })])[0].text === "Biscuit has a new owner, so Dana's sharing with you ended.");
@@ -1034,6 +1041,7 @@ check("tel: fl71 #7 a short code after a price only typed whole: Paid $9 911", t
   check("older than 14 days: nothing", n([ended({ id: "a", revokedAt: ts(new Date(2026, 9, 1)) })]).length === 0);
   check("the pet is still shared by another share: nothing", n([ended({ id: "a" }), toSit(share({ id: "b" }))!]).length === 0);
   check("a declined or expired share isn't announced", n([ended({ id: "a", status: "declined" }), ended({ id: "b", status: "expired" })]).length === 0);
+  check("review fl92 a-4: an invite withdrawn before the sitter answered: nothing", n([ended({ id: "a", respondedAt: undefined })]).length === 0);
   check("no names: still says it", n([ended({ id: "a", petName: "", ownerName: "" })])[0].text === "The owner ended sharing a pet with you.");
 }
 

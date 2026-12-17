@@ -34,6 +34,8 @@ export type ShareDoc = {
   petTimeZone?: string;
   /** When the owner ended it, and why when the server did (pet_transferred, noLongerOwner, replaced) */
   revokedAt?: Stamp; updatedAt?: Stamp; revokedReason?: string;
+  /** When the sitter accepted (or declined) */
+  respondedAt?: Stamp;
 };
 
 export type Sit = {
@@ -44,15 +46,18 @@ export type Sit = {
   petTimeZone?: string;
   /** When an ended share ended (revoked), and the server's reason if it ended it */
   endedAt?: Date | null; endedReason?: string;
+  /** An ended share the sitter had accepted (an invite withdrawn before they answered was never theirs to lose) */
+  wasAnswered?: boolean;
 };
 
 /** Why a share is gone, said once instead of silence (list 92 b; as the app's PetShareStore.endedNotices): the owner
  *  ended it, or the pet changed hands. Last 14 days, only when nothing else still shares that pet, never one a newer
- *  link replaced. Plain words, no blame. */
+ *  link replaced, never an invite withdrawn before they answered (review fl92 a-4, as Home's note in the app).
+ *  Plain words, no blame. */
 export function endedNotices(sits: Sit[], now: Date, seen: ReadonlySet<string>): { id: string; text: string }[] {
   const stillShared = new Set(sits.filter((s) => isLive(s, now) || isUpcoming(s, now)).map((s) => s.petId));
   return sits
-    .filter((s) => s.status === "revoked" && !seen.has(s.shareId) && !stillShared.has(s.petId) && s.endedReason !== "replaced"
+    .filter((s) => s.status === "revoked" && s.wasAnswered && !seen.has(s.shareId) && !stillShared.has(s.petId) && s.endedReason !== "replaced"
       && s.endedAt && now.getTime() - s.endedAt.getTime() < 14 * 86400000)
     .sort((a, b) => (b.endedAt?.getTime() ?? 0) - (a.endedAt?.getTime() ?? 0))
     .map((s) => {
@@ -81,7 +86,7 @@ export function toSit(s: ShareDoc): Sit | null {
     ownerNotes: (s.ownerNotes || "").trim(),
     start: toDate(s.startDate), end: toDate(s.endDate), status: s.status || "",
     permissions,
-    ...(s.status === "revoked" ? { endedAt: toDate(s.revokedAt) ?? toDate(s.updatedAt), endedReason: s.revokedReason } : {}),
+    ...(s.status === "revoked" ? { endedAt: toDate(s.revokedAt) ?? toDate(s.updatedAt), endedReason: s.revokedReason, wasAnswered: !!s.respondedAt } : {}),
     ...(typeof s.petTimeZone === "string" && s.petTimeZone ? { petTimeZone: s.petTimeZone } : {}),
   };
 }
@@ -1209,7 +1214,14 @@ function codeJoinedToNumber(chars: string[], out: string): boolean {
       if (other && k < chars.length && isDigit(chars[k])) {
         let n = k;
         while (n < chars.length && isDigit(chars[n])) n++;
-        if (rest.length >= 7 || chars.slice(k, n).join("") === code) return true;
+        // The number's digits as typed, to a letter, a "+" or a new line: the result may stop after a few
+        // of its groups ("911 1 859 555 1234" dialed 9111859; review fl92 a-1)
+        let typed = 0, t = k;
+        while (t < chars.length && (isDigit(chars[t]) || (isSpace(chars[t]) && !isLineBreak(chars[t])) || isJoinMark(chars[t]))) {
+          if (isDigit(chars[t])) typed++;
+          t++;
+        }
+        if (rest.length >= 7 || typed >= 7 || chars.slice(k, n).join("") === code) return true;
       }
     }
     i = e;
