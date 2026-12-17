@@ -404,8 +404,8 @@ export function phoneDigits(typed: string): string {
   }
   const st: Scan = { ranOff: false };
   const out = digitsPastNote(chars, st);
-  if (isShortCode(out) && codeBeforePlusAfterDigits(chars, out)) return "";
-  if (codeJoinedToPlus(chars, out) || fewDigitsBeforeCode(chars, out)) return "";
+  if (isCodeLike(out) && codeBeforePlusAfterDigits(chars, out)) return "";
+  if (codeJoinedToPlus(chars, out) || codeJoinedToNumber(chars, out) || fewDigitsBeforeCode(chars, out)) return "";
   return cut && st.ranOff ? "" : out;
 }
 
@@ -1086,6 +1086,8 @@ function isShortCode(s: string): boolean {
 /** Three-digit emergency and crisis lines that `isShortCode` doesn't dial on its own rules (Germany's and Japan's 110, 119,
  * India's 100-102 and 108, the US 988): before a comma they stay the number (D34 a, list 81 O1). As the app's PhoneDial */
 const LINE_CODES = ["100", "101", "102", "108", "110", "119", "988"];
+/** A short code or one of the lines above: every one gets the no-join and few-digits checks (list 92 S1, review fl91 c-1). As the app's PhoneDial */
+const isCodeLike = (s: string): boolean => isShortCode(s) || LINE_CODES.includes(s);
 /** Words that may come right before a short code that is meant to be dialed ("Call 911 +1 ..."). List 79 O4 */
 const CODE_LEAD_WORDS = ["call", "dial", "phone", "ring", "text", "tel", "or", "and", "then", "emergency"];
 /** Whether a word that names a place or a code comes right before the digits at `at` (over spaces and "#", ".",
@@ -1141,7 +1143,7 @@ function digitsBeforeCode(chars: string[], at: number): boolean {
 function codeJoinedToPlus(chars: string[], out: string): boolean {
   if (out.startsWith("+") || out.length <= 3) return false;
   const code = out.slice(0, 3), rest = out.slice(3);
-  if (!isShortCode(code)) return false;
+  if (!isCodeLike(code)) return false;
   let i = 0;
   while (i < chars.length) {
     if (!isDigit(chars[i])) { i++; continue; }
@@ -1162,11 +1164,43 @@ function codeJoinedToPlus(chars: string[], out: string): boolean {
   }
   return false;
 }
-/** A "+" or a full-width "＋" */
-const isPlus = (ch: string | undefined): boolean => ch === "+" || ch === "\uff0b";
-/** Punctuation that may stand between a code and a "+" number it would be read into. As the app's PhoneDial */
+/** Whether `out` is a short code or line code typed whole and then, after a gap with a space or a mark in it, the digits
+ *  of a number typed without "+" read on as one number: "911 555-1234", "911 859-555-1234", "988 (859) 555-1234",
+ *  "911 911 555-1234", "911（859）555-1234" dialed 9115551234, 9118595551234 and so on. No link (list 92 S1, Richard's
+ *  decision fl91 a and g). Needs 7 digits after the code, or the code typed again ("911 1234" is left as it was), and not
+ *  a gap of dashes or dots alone ("911-555-1234" is one number's groups). Checked on the result, so it only ever takes a
+ *  link away. As the app's PhoneDial */
+function codeJoinedToNumber(chars: string[], out: string): boolean {
+  if (out.startsWith("+") || out.length <= 3) return false;
+  const code = out.slice(0, 3), rest = out.slice(3);
+  if (!isCodeLike(code)) return false;
+  let i = 0;
+  while (i < chars.length) {
+    if (!isDigit(chars[i])) { i++; continue; }
+    let e = i;
+    while (e < chars.length && isDigit(chars[e])) e++;
+    if (chars.slice(i, e).join("") === code) {
+      let k = e, other = false;
+      while (k < chars.length && (isSpace(chars[k]) || isJoinMark(chars[k]))) {
+        if (!(DASHES + ".\uff0e").includes(chars[k])) other = true;
+        k++;
+      }
+      if (other && k < chars.length && isDigit(chars[k])) {
+        let n = k;
+        while (n < chars.length && isDigit(chars[n])) n++;
+        if (rest.length >= 7 || chars.slice(k, n).join("") === code) return true;
+      }
+    }
+    i = e;
+  }
+  return false;
+}
+/** A "+", a full-width "＋", a superscript "⁺" or a small "﹢" */
+const isPlus = (ch: string | undefined): boolean => ch === "+" || ch === "\uff0b" || ch === "\u207a" || ch === "\ufe62";
+/** Any mark that may stand between a code and a "+" number it would be read into: not a letter, a digit, a space or a
+ *  plus (list 92 S1, review fl91 c-2: full-width brackets, "、", "：", "「", "*", "<"). As the app's PhoneDial */
 const isJoinMark = (ch: string | undefined): boolean =>
-  ch !== undefined && /^["'(),\-./:\[\]{}\u00ab\u00bb\u200b\u2013\u2014\u2018\u2019\u201c\u201d]$/.test(ch);
+  ch !== undefined && !isDigit(ch) && !isLetter(ch) && !isSpace(ch) && !isPlus(ch);
 /** Whether `out` is one or two digits typed before a short code that comes later in the text: "Floor 2 #911",
  *  "Floor 2, 911", "Floor 2\n911" dialed tel:2, a floor's number. No link (list 90 O1). As the app's PhoneDial */
 function fewDigitsBeforeCode(chars: string[], out: string): boolean {
@@ -1177,7 +1211,7 @@ function fewDigitsBeforeCode(chars: string[], out: string): boolean {
     let e = i;
     while (e < chars.length && isDigit(chars[e])) e++;
     const run = chars.slice(i, e).join("");
-    if (seen && isShortCode(run)) return true;
+    if (seen && isCodeLike(run)) return true;
     if (run === out) seen = true;
     i = e;
   }
