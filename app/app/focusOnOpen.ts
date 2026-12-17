@@ -88,13 +88,15 @@ type Click = Opener & { inEditor: boolean; seq: number };
 let lastClicked: Click | null = null;
 let clickSeq = 0;
 let takenSeq = 0;
-/** The click if no editor took it yet, else null */
-export const unusedClick = <T extends { seq: number }>(click: T | null, taken: number): T | null =>
-  click && click.seq > taken ? click : null;
-/** What an editor mounting now takes: the newest click not taken before */
-function takeClick(): Click | null {
-  const click = unusedClick(lastClicked, takenSeq);
-  if (click) takenSeq = click.seq;
+/** The click if no editor took it yet, or if this editor took it itself (`mine`: React
+ *  runs an effect twice in development, and the second run must find the same opener:
+ *  review fl88 A-1), else null */
+export const unusedClick = <T extends { seq: number }>(click: T | null, taken: number, mine = 0): T | null =>
+  click && (click.seq > taken || click.seq === mine) ? click : null;
+/** What an editor mounting now takes: the newest click not taken before (or the one it took) */
+function takeClick(mine: { current: number }): Click | null {
+  const click = unusedClick(lastClicked, takenSeq, mine.current);
+  if (click) takenSeq = mine.current = click.seq;
   return click;
 }
 if (typeof document !== "undefined") {
@@ -112,6 +114,8 @@ export function useFocusOnOpen<T extends HTMLElement>(open = true) {
   // A return that found focus on something else (a tap elsewhere) is dropped: a
   // later try, on unmount, would pull focus from where the person went (c-3, fl82)
   const declined = useRef(false);
+  // The click this editor took (sequence number)
+  const took = useRef(0);
   // Two frames: an editor opening in this one's place takes the focus first
   const goBack = useCallback((editor: HTMLElement | null) => {
     requestAnimationFrame(() => requestAnimationFrame(() => {
@@ -126,7 +130,7 @@ export function useFocusOnOpen<T extends HTMLElement>(open = true) {
     if (!open) return;
     const editor = ref.current;
     declined.current = false;
-    opener.current = nextOpener(opener.current, takeClick());
+    opener.current = nextOpener(opener.current, takeClick(took));
     editor?.setAttribute("data-editor", "");
     // After the browser has dropped the removed button's focus
     const id = requestAnimationFrame(() => focusIfLost(ref.current, document));

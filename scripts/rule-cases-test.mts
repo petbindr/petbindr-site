@@ -15,7 +15,7 @@ let ok = 0, bad = 0, known = 0;
 const check = (label: string, cond: boolean) => { cond ? ok++ : bad++; console.log(cond ? "ok   " : "WRONG", label); };
 
 const here = dirname(fileURLToPath(import.meta.url));
-const dir = [process.env.RULE_CASES_DIR, join(process.cwd(), "tests"), join(here, "../../PetBindr/tests"), join(here, "../../../../PetBindr/tests")]
+const dir = [process.env.RULE_CASES_DIR, join(process.cwd(), "tests"), join(here, "../../PetBindr/tests"), join(here, "../../../../../PetBindr/tests")]
   .find((d) => d && existsSync(join(d, "today-rule-cases.json")));
 type Case = { name: string; expect?: unknown; differs?: { app: unknown; web: unknown; finding: string } } & Record<string, unknown>;
 type File = Record<string, unknown>;
@@ -35,6 +35,8 @@ const same = (got: unknown, expected: unknown) => (got ?? null) === (expected ??
 if (!dir) {
   // CI has no app checkout: skip. The app's tests/run-all.sh runs this with the cases folder present.
   console.log("skipped: app tests folder not found (set RULE_CASES_DIR to PetBindr/tests)");
+  // tests/run-all.sh sets PETBINDR_REQUIRE_CASES: there a miss is a failure, never a silent pass (review fl88 B-1)
+  if (process.env.PETBINDR_REQUIRE_CASES) { console.log("WRONG app tests folder not found but PETBINDR_REQUIRE_CASES is set"); process.exit(1); }
   process.exit(0);
 } else {
   // --- today.ts ---

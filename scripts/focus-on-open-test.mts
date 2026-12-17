@@ -79,6 +79,9 @@ check("...an opener outside any card is still found again on the page", loose.ar
 check("a click no editor took yet opens the editor now showing, however late it mounts", unusedClick({ seq: 5 }, 4) !== null);
 check("...a click an editor already took does not open the next one", unusedClick({ seq: 5 }, 5) === null);
 check("...no click at all: nothing", unusedClick(null, 0) === null);
+check("...React's second effect run in development finds the click this editor took (review fl88 A-1)", unusedClick({ seq: 5 }, 5, 5) !== null);
+check("...but another editor's taken click stays taken", unusedClick({ seq: 5 }, 5, 3) === null);
+check("...the hook passes its own taken number", /takeClick\(took\)/.test(readFileSync(join(dirname(fileURLToPath(import.meta.url)), "../app/app/focusOnOpen.ts"), "utf8")));
 check("...the hook takes it by number, not by time", !readFileSync(join(dirname(fileURLToPath(import.meta.url)), "../app/app/focusOnOpen.ts"), "utf8").includes("Date.now"));
 const add = button("n", "Add Notes", { "data-focus-key": "notes" }), addKey = describe(add, page([add]));
 gone(add);

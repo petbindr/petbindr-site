@@ -1,7 +1,8 @@
 # Type-check and the logic tests in scripts/ on each push and pull request.
 # The tests that need the Firebase emulators and the app's rules (web-*-rules,
-# waitlist) or the app's shared cases (sitter-dose-card, tests/late-rule-cases.json)
-# run in the app repo's CI (tests/run-all.sh), which clones this site next to it.
+# waitlist) or the app's shared cases (sitter-dose-card) run in the app repo's CI
+# (tests/run-all.sh), which clones this site next to it. late-rule-web and rule-cases
+# skip here (no app checkout) and really run there, where a miss fails (review fl88 B-1).
 name: Checks
 
 on:

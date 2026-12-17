@@ -23,11 +23,13 @@ const doses = (tasks: TodayTask[]) => tasks.filter((t) => t.kind === "medication
 // MARK: - The shared dose cases
 const here = dirname(fileURLToPath(import.meta.url));
 const file = [process.env.LATE_RULE_CASES, join(process.cwd(), "tests/late-rule-cases.json"),
-  join(here, "../../PetBindr/tests/late-rule-cases.json"), join(here, "../../../../PetBindr/tests/late-rule-cases.json")]
+  join(here, "../../PetBindr/tests/late-rule-cases.json"), join(here, "../../../../../PetBindr/tests/late-rule-cases.json")]
   .find((f) => f && existsSync(f));
 if (!file) {
   // CI has no app checkout: skip. The app's tests/run-all.sh runs this with the cases file present.
   console.log("skipped: app tests folder not found (set LATE_RULE_CASES to PetBindr/tests/late-rule-cases.json)");
+  // tests/run-all.sh sets PETBINDR_REQUIRE_CASES: there a miss is a failure, never a silent pass (review fl88 B-1)
+  if (process.env.PETBINDR_REQUIRE_CASES) { console.log("WRONG app tests folder not found but PETBINDR_REQUIRE_CASES is set"); process.exit(1); }
   process.exit(0);
 } else {
   type Stamp = string | { at: string; from?: string; fromKey?: string; as?: string };
