@@ -250,7 +250,9 @@ export function datesText(start: Date | null, end: Date | null, tz?: string): st
 
 // MARK: - Visit report (same document as the app: SitterClients.swift VisitReports)
 
-export type ReportItem = { pet: string; title: string; kind: "feeding" | "medication"; time: Date; detail: string };
+export type ReportItem = { pet: string; title: string; kind: "feeding" | "medication"; time: Date; detail: string;
+  /** For the form only (each line on its pet's home clock, D48 b); not stored */
+  petId: string; timeZone?: string };
 
 const AMOUNT_NOTE: Record<string, string> = { some: "Ate some", none: "Didn't eat" };
 
@@ -264,11 +266,11 @@ export function doneToday(tasks: TodayTask[], petIds: string[], uid: string,
   for (const t of tasks) {
     if (!t.done || !petIds.includes(t.petId) || t.done.byUserId !== uid) continue;
     if (t.kind === "feeding") {
-      items.push({ pet: t.petName, title: t.title, kind: "feeding", time: t.done.at, detail: AMOUNT_NOTE[t.done.amount] || "Ate it all" });
+      items.push({ pet: t.petName, title: t.title, kind: "feeding", time: t.done.at, detail: AMOUNT_NOTE[t.done.amount] || "Ate it all", petId: t.petId, timeZone: t.timeZone });
     } else {
       const log = (logs[t.petId]?.medicationLogs || []).find((l) => l.id === t.done!.logId);
       const parts = [t.done.skipped ? "Skipped" : "", t.detail, (log?.notes || "").trim()].filter(Boolean);
-      items.push({ pet: t.petName, title: t.title, kind: "medication", time: t.done.at, detail: parts.join(" · ") });
+      items.push({ pet: t.petName, title: t.title, kind: "medication", time: t.done.at, detail: parts.join(" · "), petId: t.petId, timeZone: t.timeZone });
     }
   }
   return items.sort((a, b) => a.time.getTime() - b.time.getTime());
@@ -288,7 +290,8 @@ export function reportDoc(args: {
     petIds: args.pets.slice(0, 10).map((p) => p.id),
     petNames: args.pets.slice(0, 10).map((p) => p.name),
     note: args.note.trim().slice(0, 2000),
-    items: args.items.slice(0, 60),
+    // the stored keys only, as the app writes them (not the form's petId and timeZone)
+    items: args.items.slice(0, 60).map(({ pet, title, kind, time, detail }) => ({ pet, title, kind, time, detail })),
     photoPaths: args.photoPaths.slice(0, MAX_REPORT_PHOTOS),
     createdAt,
   };
@@ -401,6 +404,7 @@ export function phoneDigits(typed: string): string {
   }
   const st: Scan = { ranOff: false };
   const out = digitsPastNote(chars, st);
+  if (isShortCode(out) && codeBeforePlusAfterDigits(chars, out)) return "";
   return cut && st.ranOff ? "" : out;
 }
 
@@ -1092,6 +1096,41 @@ function labelWordBefore(chars: string[], at: number): boolean {
   const end = k + 1;
   while (k >= 0 && isLetter(chars[k])) k--;
   if (end <= k + 1) return false;
+  return !CODE_LEAD_WORDS.includes(chars.slice(k + 1, end).join("").toLowerCase());
+}
+/** Whether the short code `code`, where it is first typed whole, has digits before it and a "+" number of 7 digits or
+ *  more after a gap (spaces, or a comma and spaces): "Floor 2 911 +1 859-555-1234", "Unit 4 211 +1 …", "Dec 12 911 +1 …",
+ *  "Door 2 911 +1 …" read two ways (a label and the code, or a note before the + number), so no link, as D-fl71-1
+ *  (D33, list 89 O1). Checked on the result, so it only ever takes a code's link away. As the app's PhoneDial */
+function codeBeforePlusAfterDigits(chars: string[], code: string): boolean {
+  let i = 0;
+  while (i < chars.length) {
+    if (!isDigit(chars[i])) { i++; continue; }
+    let e = i;
+    while (e < chars.length && isDigit(chars[e])) e++;
+    if (chars.slice(i, e).join("") === code) {
+      let k = e;
+      while (k < chars.length && isSpace(chars[k]) && !isLineBreak(chars[k])) k++;
+      if (k < chars.length && chars[k] === ",") k++;
+      while (k < chars.length && isSpace(chars[k]) && !isLineBreak(chars[k])) k++;
+      if (k === e || k >= chars.length || chars[k] !== "+" || plusGroupDigits(chars, k) < 7) return false;
+      return digitsBeforeCode(chars, i);
+    }
+    i = e;
+  }
+  return false;
+}
+/** Whether digits come before the short code at `at` (from the last ":" on: "Line 2: 911" is a field's name and the
+ *  code), with no dial word right before the code (over spaces and "#", ".", "-", ":", ",", ";"): "Floor 2 911" yes,
+ *  "Floor 2 call 911" no. D33, list 89 O1. As the app's PhoneDial */
+function digitsBeforeCode(chars: string[], at: number): boolean {
+  const from = chars.slice(0, at).lastIndexOf(":") + 1;
+  if (!chars.slice(from, at).some((c) => isDigit(c))) return false;
+  let k = at - 1;
+  while (k >= 0 && (isSpace(chars[k]) || "#.-:,;".includes(chars[k]))) k--;
+  const end = k + 1;
+  while (k >= 0 && isLetter(chars[k])) k--;
+  if (end <= k + 1) return true;
   return !CODE_LEAD_WORDS.includes(chars.slice(k + 1, end).join("").toLowerCase());
 }
 /** How many digits the "+" number at `at` has up to the next "+" or line break: "+12 +1 859-555-1234" has 2. List 79 O4 */

@@ -180,6 +180,20 @@ export function awayLabels(pets: { id: string; tz?: string }[], now: Date, brows
   return { shared, perPet: shared ? {} : perPet };
 }
 
+/** Times in a list that covers several pets, each on its own pet's home clock with Today's away labels, as Next up
+ *  (D48 b, list 89 O1: the visit report's "What you did today" wrote every dose in the first pet's zone, so one dose
+ *  read 8:00 AM there and 11:00 AM in Next up). `shared`: one label for the list's heading; `times[i]`: "8:00 AM",
+ *  with "(Denver time)" after it when the pets' zones differ */
+export function petClockTimes(items: { petId: string; time: Date; timeZone?: string }[], now: Date, browserZone?: string):
+  { shared: string | null; times: string[] } {
+  const away = awayLabels(items.map((it) => ({ id: it.petId, tz: it.timeZone })), now, browserZone);
+  const times = items.map((it) => {
+    const t = it.time.toLocaleTimeString([], { hour: "numeric", minute: "2-digit", ...(it.timeZone ? { timeZone: it.timeZone } : {}) });
+    return away.perPet[it.petId] ? `${t} (${away.perPet[it.petId]})` : t;
+  });
+  return { shared: away.shared, times };
+}
+
 /** "Mon, Dec 1, 9:00 AM" on the pet's home clock (tz undefined: the browser's) */
 export function fmtDayTime(d: Date, tz?: string): string {
   const z = tz ? { timeZone: tz } : {};

@@ -2,7 +2,7 @@
 // looking after a Los Angeles pet sees the LA day and clock, and its check-offs
 // get the same day and ID as the app's and the server's. Run: node scripts/home-zone-test.mts
 process.env.TZ = "Asia/Tokyo"; // this "browser" is in Tokyo
-const { tasksFor, feedingLogDoc, mealServedOn, shouldGiveOn, dateIn, awayLabel, awayLabels, wallInputs, fromWallInputs, fmtDayTime, feedingLogId, partsIn, mealClockTime, doseLogTime, doseLogId } = await import("../app/app/today.ts");
+const { tasksFor, feedingLogDoc, mealServedOn, shouldGiveOn, dateIn, awayLabel, awayLabels, petClockTimes, wallInputs, fromWallInputs, fmtDayTime, feedingLogId, partsIn, mealClockTime, doseLogTime, doseLogId } = await import("../app/app/today.ts");
 
 let ok = 0, bad = 0;
 const check = (label: string, cond: boolean) => { cond ? ok++ : bad++; console.log(cond ? "ok   " : "WRONG", label); };
@@ -107,6 +107,17 @@ check("two home zones: a label per pet", mixed.shared === null && mixed.perPet.a
 const halfHome = awayLabels([{ id: "a", tz: LA }, { id: "b", tz: DEN }], now, LA);
 check("browser in one pet's zone: only the other pet labeled", halfHome.shared === null && !halfHome.perPet.a && halfHome.perPet.b === "Denver time");
 check("at home: no labels", awayLabels([{ id: "a", tz: LA }], now, LA).shared === null && Object.keys(awayLabels([{ id: "a", tz: LA }], now, LA).perPet).length === 0);
+
+// The visit report's "What you did today": each dose on its own pet's clock, as Next up (D48 b, list 89 O1)
+const reportDose = new Date("2026-11-13T16:00:00Z"); // 8:00 AM in Los Angeles, 9:00 AM in Denver
+const mixedTimes = petClockTimes([{ petId: "a", time: reportDose, timeZone: LA }, { petId: "b", time: reportDose, timeZone: DEN }], now, "Asia/Tokyo");
+check("report, two home zones: each dose on its pet's clock, labeled", mixedTimes.shared === null
+  && mixedTimes.times[0] === "8:00 AM (Los Angeles time)" && mixedTimes.times[1] === "9:00 AM (Denver time)");
+const oneZone = petClockTimes([{ petId: "a", time: reportDose, timeZone: DEN }, { petId: "b", time: reportDose, timeZone: DEN }], now, "Asia/Tokyo");
+check("report, one home zone: one label above, plain times", oneZone.shared === "Denver time" && oneZone.times.join() === "9:00 AM,9:00 AM");
+const halfTimes = petClockTimes([{ petId: "a", time: reportDose, timeZone: LA }, { petId: "b", time: reportDose, timeZone: DEN }], now, LA);
+check("report, browser in one pet's zone: only the other labeled", halfTimes.shared === null
+  && halfTimes.times[0] === "8:00 AM" && halfTimes.times[1] === "9:00 AM (Denver time)");
 
 // Reminder times on the pet's home clock (review 2026-12-01 #15)
 const NINE_AM_LA = new Date("2026-12-01T17:00:00Z");

@@ -14,7 +14,7 @@ import { httpsCallable } from "firebase/functions";
 import { ref, uploadBytes, deleteObject } from "firebase/storage";
 import { firebase } from "./firebase";
 import { NOT_SENT_YET, sendOrQueue } from "./saving";
-import { awayLabels, validZone, zoneAwayLabel } from "./today";
+import { awayLabels, petClockTimes, validZone } from "./today";
 import {
   datesText, telHref, canDial, may, isPending, reportDoc, reportPhotoPath, fitInside, MAX_REPORT_PHOTOS, homeInfoAsks, askOneView, mergeContactGroups,
   type Client, type Sit, type ReportItem,
@@ -180,7 +180,7 @@ function ClientCard({ client: c, tasks, views, uid, sitterName, reportItems }: {
       {(homeShared || contactsShared) && <HomeInfo key={homeSits.map((s) => s.petId).sort().join(",")} ownerId={c.ownerId} ownerFirst={first} homeShared={homeShared} sits={homeSits} views={views} />}
 
       {reporting && (
-        <VisitReportForm client={c} views={views} uid={uid} sitterName={sitterName} reportItems={reportItems} tz={clientTz} onClose={() => setReporting(false)} />
+        <VisitReportForm client={c} views={views} uid={uid} sitterName={sitterName} reportItems={reportItems} onClose={() => setReporting(false)} />
       )}
     </Card>
   );
@@ -317,8 +317,8 @@ async function shrink(file: File): Promise<Blob> {
   return new Promise((resolve, reject) => canvas.toBlob((b) => (b ? resolve(b) : reject(new Error("photo"))), "image/jpeg", 0.8));
 }
 
-function VisitReportForm({ client: c, views, uid, sitterName, reportItems, tz, onClose }: {
-  client: Client; views: Record<string, PetView>; uid: string; sitterName: string; tz?: string;
+function VisitReportForm({ client: c, views, uid, sitterName, reportItems, onClose }: {
+  client: Client; views: Record<string, PetView>; uid: string; sitterName: string;
   reportItems: (petIds: string[]) => ReportItem[]; onClose: () => void;
 }) {
   const pets = c.live.map((s) => ({ id: s.petId, name: views[s.petId]?.name || s.petName }));
@@ -339,6 +339,8 @@ function VisitReportForm({ client: c, views, uid, sitterName, reportItems, tz, o
 
   const picked = pets.filter((p) => chosen.includes(p.id));
   const items = reportItems(picked.map((p) => p.id));
+  // Each on its own pet's home clock, as Next up (D48 b, list 89 O1)
+  const clock = petClockTimes(items, new Date());
 
   async function send() {
     const firstView = picked[0] && views[picked[0].id];
@@ -401,13 +403,13 @@ function VisitReportForm({ client: c, views, uid, sitterName, reportItems, tz, o
         </fieldset>
       )}
       <div>
-        <p className="font-semibold text-(--charcoal)" style={{ fontSize: "15px" }}>What you did today{zoneAwayLabel(tz, new Date()) ? ` (${zoneAwayLabel(tz, new Date())})` : ""}</p>
+        <p className="font-semibold text-(--charcoal)" style={{ fontSize: "15px" }}>What you did today{clock.shared ? ` (${clock.shared})` : ""}</p>
         {items.length === 0 ? (
           <p className="text-(--slate-gray)" style={{ fontSize: "15px" }}>Nothing checked off by you yet today. Check things off on Today and they&apos;re added here.</p>
         ) : (
           <ul style={{ fontSize: "15px" }} className="text-(--charcoal)">
             {items.map((it, i) => (
-              <li key={i}>{it.kind === "feeding" ? "🍽️" : "💊"} {fmtTime(it.time, tz)} · {it.pet} · {it.title}{it.detail ? ` · ${it.detail}` : ""}</li>
+              <li key={i}>{it.kind === "feeding" ? "🍽️" : "💊"} {clock.times[i]} · {it.pet} · {it.title}{it.detail ? ` · ${it.detail}` : ""}</li>
             ))}
           </ul>
         )}
