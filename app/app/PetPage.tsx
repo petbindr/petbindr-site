@@ -21,17 +21,20 @@ import { storagePath } from "./storagePath";
 import { IPHONE_APP_NOT_OUT } from "./iphoneApp";
 import type { AllergyDoc } from "./HealthEditors";
 import dynamic from "next/dynamic";
-const loadingText = () => <p className="font-inter text-(--slate-gray)">Loading…</p>;
+import { useClickHold } from "./focusOnOpen";
+// While an editor's code loads, the tap that opened it stays open for it (review fl88 A-2)
+const LoadingText = () => { useClickHold(); return <p className="font-inter text-(--slate-gray)">Loading…</p>; };
+const LoadingQuiet = () => { useClickHold(); return null; };
 // Loaded on demand (list 76 #10): opened by a tap (the Emergency card, a
 // record's editor) or a card further down the page (the editors), so the page itself
 // draws first. All of them are kept for offline once the service worker is in control.
-const EmergencyCard = dynamic(() => import("./EmergencyCard").catch(notKept), { loading: loadingText });
-const EditRecord = dynamic(() => import("./EditRecord").catch(notKept), { loading: loadingText });
-const CareEditor = dynamic(() => import("./CareEditor").catch(notKept));
-const AddToRecord = dynamic(() => import("./AddToRecord").catch(notKept));
-const VaccinesEditor = dynamic(() => import("./HealthEditors").then((m) => m.VaccinesEditor, () => NeedsConnection));
-const AllergiesEditor = dynamic(() => import("./HealthEditors").then((m) => m.AllergiesEditor, () => NeedsConnection));
-const RemindersEditor = dynamic(() => import("./HealthEditors").then((m) => m.RemindersEditor, () => NeedsConnection));
+const EmergencyCard = dynamic(() => import("./EmergencyCard").catch(notKept), { loading: LoadingText });
+const EditRecord = dynamic(() => import("./EditRecord").catch(notKept), { loading: LoadingText });
+const CareEditor = dynamic(() => import("./CareEditor").catch(notKept), { loading: LoadingQuiet });
+const AddToRecord = dynamic(() => import("./AddToRecord").catch(notKept), { loading: LoadingQuiet });
+const VaccinesEditor = dynamic(() => import("./HealthEditors").then((m) => m.VaccinesEditor, () => NeedsConnection), { loading: LoadingQuiet });
+const AllergiesEditor = dynamic(() => import("./HealthEditors").then((m) => m.AllergiesEditor, () => NeedsConnection), { loading: LoadingQuiet });
+const RemindersEditor = dynamic(() => import("./HealthEditors").then((m) => m.RemindersEditor, () => NeedsConnection), { loading: LoadingQuiet });
 // Loading these from here (not from a list elsewhere) gets the same files the page asks for:
 // webpack can split a screen differently for another importer (seen with HealthSummary).
 // SignedIn.tsx calls this for the offline copy; scripts/app-screens-test.mts checks that
@@ -41,9 +44,9 @@ export const petPageParts = (): Promise<unknown>[] => [
   import("./HealthEditors"), import("./History"), import("./HealthSummary"),
 ];
 // Loaded when "Health Summary (print)" is tapped (list 75 #5)
-const HealthSummary = dynamic(() => import("./HealthSummary").catch(notKept), { loading: () => <p className="font-inter text-(--slate-gray)">Loading…</p> });
+const HealthSummary = dynamic(() => import("./HealthSummary").catch(notKept), { loading: LoadingText });
 // Loaded when "Dose and Feeding History" is tapped (list 75 #8)
-const History = dynamic(() => import("./History").catch(notKept), { loading: () => <p className="font-inter text-(--slate-gray)">Loading…</p> });
+const History = dynamic(() => import("./History").catch(notKept), { loading: LoadingText });
 import { frequencyLabel, wallIn, type Medication, type Schedule } from "./care";
 import { latestVaccines, weightSummary, weighings, vaccineStatus, licenseLine, newest, fmtDay, fmtWeight, isWeightUnit, type HealthRecord, type License } from "./health";
 import { supportsFixedStatus, fixedWord, ageCountedTo, ageLine } from "./species";

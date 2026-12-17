@@ -82,28 +82,62 @@ export function focusBack(opener: Opener, doc: Buttons & { activeElement: unknow
 
 // The last button pressed: a click also covers Enter and Space, and Safari
 // doesn't focus a button that is clicked. Each click gets a sequence number and an
-// editor takes the newest click nobody took yet when it mounts, however late that
-// is (EditRecord's dynamic import on a slow first visit); no timing involved (review fl87 c-2)
+// editor takes the newest click nobody took yet when it mounts, however late its code
+// loads (EditRecord's dynamic import on a slow first visit: review fl87 c-2)
 type Click = Opener & { inEditor: boolean; seq: number };
-let lastClicked: Click | null = null;
-let clickSeq = 0;
-let takenSeq = 0;
 /** The click if no editor took it yet, or if this editor took it itself (`mine`: React
  *  runs an effect twice in development, and the second run must find the same opener:
  *  review fl88 A-1), else null */
 export const unusedClick = <T extends { seq: number }>(click: T | null, taken: number, mine = 0): T | null =>
   click && (click.seq > taken || click.seq === mine) ? click : null;
-/** What an editor mounting now takes: the newest click not taken before (or the one it took) */
-function takeClick(mine: { current: number }): Click | null {
-  const click = unusedClick(lastClicked, takenSeq, mine.current);
-  if (click) takenSeq = mine.current = click.seq;
-  return click;
+
+/** The clicks, numbered. A click is open for the editor it opens until its action is
+ *  done: two frames after it (React has drawn and mounted what it opened by then), or,
+ *  when an editor's code is still loading then (`hold`, from the loading placeholder),
+ *  two frames after the last load ends. A click that opened nothing (a tab, a toggle,
+ *  Remove) then ends, so an editor mounting later without a click of its own (a
+ *  re-keyed parent, an open from code) doesn't take it (review fl88 A-2).
+ *  `later`: runs a function after the frames (two animation frames in the browser). */
+export function clickMarks<O>(later: (fn: () => void) => void) {
+  type C = O & { seq: number };
+  let last: C | null = null, seq = 0, taken = 0, holds = 0, waiting = 0;
+  const done = (n: number) => {
+    if (holds > 0) waiting = Math.max(waiting, n);
+    else taken = Math.max(taken, n);
+  };
+  return {
+    /** A button was clicked */
+    click(opener: O) { const n = ++seq; last = { ...opener, seq: n }; later(() => done(n)); },
+    /** What an editor mounting now takes: the newest click still open (or the one it took) */
+    take(mine: { current: number }): C | null {
+      const click = unusedClick(last, taken, mine.current);
+      if (click) { mine.current = click.seq; taken = Math.max(taken, click.seq); }
+      return click;
+    },
+    /** An editor's code is loading; returns the call for when it has loaded */
+    hold(): () => void {
+      holds++;
+      let ended = false;
+      return () => {
+        if (ended) return;
+        ended = true;
+        if (--holds === 0 && waiting) { const n = waiting; waiting = 0; later(() => done(n)); }
+      };
+    },
+  };
 }
+const twoFrames = (fn: () => void) => requestAnimationFrame(() => requestAnimationFrame(fn));
+const marks = clickMarks<Opener & { inEditor: boolean }>(twoFrames);
 if (typeof document !== "undefined") {
   document.addEventListener("click", (e) => {
     const el = (e.target as Element | null)?.closest?.("button");
-    if (el) lastClicked = { ...describe(el, document), inEditor: !!el.closest("[data-editor]"), seq: ++clickSeq };
+    if (el) marks.click({ ...describe(el, document), inEditor: !!el.closest("[data-editor]") });
   }, true);
+}
+/** For an editor's loading placeholder (`dynamic(..., { loading })`): the click that
+ *  opened it stays open until the editor has loaded and mounted (review fl88 A-2) */
+export function useClickHold() {
+  useEffect(() => marks.hold(), []);
 }
 
 /** For the editor's outer element: `ref={useFocusOnOpen<HTMLFormElement>(open)}`.
@@ -130,7 +164,7 @@ export function useFocusOnOpen<T extends HTMLElement>(open = true) {
     if (!open) return;
     const editor = ref.current;
     declined.current = false;
-    opener.current = nextOpener(opener.current, takeClick(took));
+    opener.current = nextOpener(opener.current, marks.take(took));
     editor?.setAttribute("data-editor", "");
     // After the browser has dropped the removed button's focus
     const id = requestAnimationFrame(() => focusIfLost(ref.current, document));

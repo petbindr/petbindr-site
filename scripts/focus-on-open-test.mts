@@ -5,7 +5,7 @@
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { describe, focusBack, focusIfLost, nextOpener, unusedClick, type Area, type Button } from "../app/app/focusOnOpen.ts";
+import { clickMarks, describe, focusBack, focusIfLost, nextOpener, unusedClick, type Area, type Button } from "../app/app/focusOnOpen.ts";
 
 let ok = 0, bad = 0;
 const check = (label: string, cond: boolean) => { cond ? ok++ : bad++; console.log(cond ? "ok   " : "WRONG", label); };
@@ -81,7 +81,38 @@ check("...a click an editor already took does not open the next one", unusedClic
 check("...no click at all: nothing", unusedClick(null, 0) === null);
 check("...React's second effect run in development finds the click this editor took (review fl88 A-1)", unusedClick({ seq: 5 }, 5, 5) !== null);
 check("...but another editor's taken click stays taken", unusedClick({ seq: 5 }, 5, 3) === null);
-check("...the hook passes its own taken number", /takeClick\(took\)/.test(readFileSync(join(dirname(fileURLToPath(import.meta.url)), "../app/app/focusOnOpen.ts"), "utf8")));
+check("...the hook passes its own taken number", /marks\.take\(took\)/.test(readFileSync(join(dirname(fileURLToPath(import.meta.url)), "../app/app/focusOnOpen.ts"), "utf8")));
+
+// A click that opened nothing ends when its action is done (review fl88 A-2)
+{
+  let frames: (() => void)[] = [];
+  const pass = () => { const f = frames; frames = []; f.forEach((fn) => fn()); };
+  const m = clickMarks<{ id: string }>((fn) => frames.push(fn));
+  const mine = () => ({ current: 0 });
+  m.click({ id: "tab" }); pass();
+  check("a click that opened nothing: an editor mounting later (re-keyed, no click) doesn't take it", m.take(mine()) === null);
+  m.click({ id: "add" });
+  check("a click whose editor mounts before the frames pass: taken", m.take(mine())?.id === "add");
+  m.click({ id: "edit" });
+  const end = m.hold(); pass();
+  check("...an editor still loading after the frames: its click stays open", m.take({ current: 0 }) !== null);
+  m.click({ id: "slow" });
+  const end2 = m.hold(); pass();
+  end2(); end2();
+  check("...ending a load twice counts once", m.take({ current: 0 })?.id === "slow");
+  m.click({ id: "slow2" }); pass();
+  const own = { current: 0 };
+  end(); pass();
+  check("...until the last load ends and two more frames pass", m.take(own) === null);
+  m.click({ id: "x" });
+  const late = m.hold(); pass(); late();
+  check("...an editor mounting right as its load ends (same frame) still takes it", m.take(own)?.id === "x");
+  pass();
+  check("...and keeps it on React's second effect run in development (A-1)", m.take(own)?.id === "x");
+  check("...another editor then gets nothing", m.take(mine()) === null);
+  m.click({ id: "y" }); m.click({ id: "z" }); pass();
+  check("two clicks in one frame: both end", m.take(mine()) === null);
+}
 check("...the hook takes it by number, not by time", !readFileSync(join(dirname(fileURLToPath(import.meta.url)), "../app/app/focusOnOpen.ts"), "utf8").includes("Date.now"));
 const add = button("n", "Add Notes", { "data-focus-key": "notes" }), addKey = describe(add, page([add]));
 gone(add);
@@ -145,6 +176,8 @@ for (const file of Object.keys(uses)) {
 }
 check("the check finds one (the sent visit report as it was)", hookAfterReturn("function F() {\n  if (sentAt) {\n    return (<p/>);\n  }\n  const focusRef = useFocusOnOpen<HTMLDivElement>();\n}").length === 1);
 check("SitterMode: the visit report's hook knows when it's sent", readFileSync(join(dir, "SitterMode.tsx"), "utf8").includes("useFocusOnOpen<HTMLDivElement>(!sentAt)"));
+const petPage = readFileSync(join(dir, "PetPage.tsx"), "utf8");
+check("PetPage: every dynamic editor holds its click while it loads (A-2)", [...petPage.matchAll(/^const (\w+) = dynamic\(.*$/gm)].every((l) => /loading: Loading(Text|Quiet) \}\);$/.test(l[0])));
 check("EmergencyEditors: the contacts list's hook knows when a contact is open", readFileSync(join(dir, "EmergencyEditors.tsx"), "utf8").includes("useFocusOnOpen<HTMLFormElement>(!editing)"));
 
 console.log(`\n${ok} ok, ${bad} wrong`);
