@@ -32,6 +32,10 @@ check("farm sex words: horse, goat, pig; others keep spayed/neutered", fixedWord
     && fixedWord("Pig", "Male", true, ago(0, 3), now) === "barrow" && fixedWord("Horse", "Female", true, ago(1), now) === "spayed mare");
   check("unknown birth date = adult words; other species unchanged", fixedWord("Horse", "Male", false, null, now) === "stallion" && fixedWord("Pig", "Female", false, undefined, now) === "sow"
     && fixedWord("Dog", "Male", false, ago(0, 2), now) === "not neutered");
+  check("4th birthday saved late in the day: stallion; Feb 29 goat: doeling on Feb 28, doe on Mar 1 (review fl90 B2, B3)",
+    fixedWord("Horse", "Male", false, new Date(2022, 11, 17, 23, 30), new Date(2026, 11, 17, 9)) === "stallion"
+    && fixedWord("Goat", "Female", false, new Date(2024, 1, 29, 9), new Date(2025, 1, 28, 20)) === "doeling"
+    && fixedWord("Goat", "Female", false, new Date(2024, 1, 29, 9), new Date(2025, 2, 1, 8)) === "doe");
 }
 check("horse, goat, pig: spayed/neutered asked", ["Horse", "Goat", "Pig"].every(supportsFixedStatus));
 check("chicken, reptiles, amphibians, birds, fish: not asked",

@@ -1148,11 +1148,12 @@ function codeJoinedToPlus(chars: string[], out: string): boolean {
     let e = i;
     while (e < chars.length && isDigit(chars[e])) e++;
     if (chars.slice(i, e).join("") === code) {
-      let k = e, commas = 0;
-      while (k < chars.length && (isSpace(chars[k]) || (chars[k] === "," && commas === 0))) { if (chars[k] === ",") commas++; k++; }
-      if (k > e && k < chars.length && chars[k] === "+") {
+      // Spaces, line breaks and marks between, or none: "911 +1", "911, +1", "911 (+1", "911+1" (review fl90 B1)
+      let k = e;
+      while (k < chars.length && (isSpace(chars[k]) || isJoinMark(chars[k]))) k++;
+      if (k < chars.length && isPlus(chars[k])) {
         let plus = "";
-        for (let m = k + 1; m < chars.length && plus.length < rest.length && chars[m] !== "+" && !isLineBreak(chars[m]); m++)
+        for (let m = k + 1; m < chars.length && plus.length < rest.length && !isPlus(chars[m]) && !isLineBreak(chars[m]); m++)
           if (isDigit(chars[m])) plus += chars[m];
         if (plus && rest.startsWith(plus)) return true;
       }
@@ -1161,6 +1162,11 @@ function codeJoinedToPlus(chars: string[], out: string): boolean {
   }
   return false;
 }
+/** A "+" or a full-width "＋" */
+const isPlus = (ch: string | undefined): boolean => ch === "+" || ch === "\uff0b";
+/** Punctuation that may stand between a code and a "+" number it would be read into. As the app's PhoneDial */
+const isJoinMark = (ch: string | undefined): boolean =>
+  ch !== undefined && /^["'(),\-./:\[\]{}\u00ab\u00bb\u200b\u2013\u2014\u2018\u2019\u201c\u201d]$/.test(ch);
 /** Whether `out` is one or two digits typed before a short code that comes later in the text: "Floor 2 #911",
  *  "Floor 2, 911", "Floor 2\n911" dialed tel:2, a floor's number. No link (list 90 O1). As the app's PhoneDial */
 function fewDigitsBeforeCode(chars: string[], out: string): boolean {

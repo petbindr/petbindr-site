@@ -715,6 +715,14 @@ check("tel: list 90 O1 ... a line break, then the code (Floor 2 / 911 +1 859-555
 check("tel: list 90 O1 ... a # before the code (Floor 2 #911 +1 859-555-1234)", telHref("Floor 2 #911 +1 859-555-1234") === "tel:");
 check("tel: list 90 O1 ... a mark in brackets before the code (Emergency (24/7) 911 +1 859-555-1234)", telHref("Emergency (24/7) 911 +1 859-555-1234") === "tel:");
 check("tel: list 90 O1 ... the code and another country's + number on a new line (Unit 4 / 112 +44 20 7946 0958)", telHref("Unit 4\n112 +44 20 7946 0958") === "tel:");
+check("tel: review fl90 B1: a code never joins a + number after brackets, quotes, a mark or no gap (911 (+1 859-555-1234))", telHref("911 (+1 859-555-1234)") === "tel:");
+check("tel: review fl90 B1: a code never joins a + number after brackets, quotes, a mark or no gap (Call 911 (+1 859-555-1234))", telHref("Call 911 (+1 859-555-1234)") === "tel:");
+check("tel: review fl90 B1: a code never joins a + number after brackets, quotes, a mark or no gap (911+1 859-555-1234)", telHref("911+1 859-555-1234") === "tel:");
+check("tel: review fl90 B1: a code never joins a + number after brackets, quotes, a mark or no gap (911.+1 859-555-1234)", telHref("911.+1 859-555-1234") === "tel:");
+check("tel: review fl90 B1: a code never joins a + number after brackets, quotes, a mark or no gap (911 \"+1 859-555-1234\")", telHref("911 \"+1 859-555-1234\"") === "tel:");
+check("tel: review fl90 B1: a code never joins a + number after brackets, quotes, a mark or no gap (911 \uff0b1 859-555-1234)", telHref("911 \uff0b1 859-555-1234") === "tel:");
+check("tel: review fl90 B1: a code never joins a + number after brackets, quotes, a mark or no gap (Unit 4 999 (+44 20 7946 0958))", telHref("Unit 4 999 (+44 20 7946 0958)") === "tel:");
+check("tel: review fl90 B1: a code never joins a + number after brackets, quotes, a mark or no gap (Floor 2 911 (+1 859-555-1234))", telHref("Floor 2 911 (+1 859-555-1234)") === "tel:");
 check("tel: list 90 O1: a floor's number before a code is no phone (was tel:2) (Floor 2 #911)", telHref("Floor 2 #911") === "tel:");
 check("tel: list 90 O1 ... after a comma (Floor 2, 911)", telHref("Floor 2, 911") === "tel:");
 check("tel: list 90 O1 ... kept: the code and a + number alone dial the code (911 +1 859-555-1234)", telHref("911 +1 859-555-1234") === "tel:911");
