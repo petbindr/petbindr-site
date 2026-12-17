@@ -20,6 +20,19 @@ check("farm sex words: horse, goat, pig; others keep spayed/neutered", fixedWord
   && fixedWord("Horse", "Female", false) === "mare" && fixedWord("Goat", "Male", true) === "wether" && fixedWord("Goat", "Female", false) === "doe" && fixedWord("Goat", "Male", false) === "buck"
   && fixedWord("Pig", "Male", true) === "barrow" && fixedWord("Pig", "Female", false) === "sow" && fixedWord("Horse", "Unknown", true) === "fixed"
   && fixedWord("Dog", "Female", true) === "spayed" && fixedWord("Dog", "Male", false) === "not neutered" && fixedWord("Cat", undefined, true) === "fixed");
+{
+  const now = new Date(2026, 11, 17), ago = (y: number, m = 0) => new Date(2026 - y, 11 - m, 17);
+  check("young words: foal colt/filly under 4, adult at 4+", fixedWord("Horse", "Male", false, ago(2), now) === "colt" && fixedWord("Horse", "Female", false, ago(3, 11), now) === "filly"
+    && fixedWord("Horse", "Male", false, ago(4), now) === "stallion" && fixedWord("Horse", "Female", false, ago(10), now) === "mare");
+  check("young words: goat buckling/doeling under 1, adult at 1+", fixedWord("Goat", "Male", false, ago(0, 6), now) === "buckling" && fixedWord("Goat", "Female", false, ago(0, 6), now) === "doeling"
+    && fixedWord("Goat", "Male", false, ago(1), now) === "buck" && fixedWord("Goat", "Female", false, ago(1), now) === "doe");
+  check("young words: pig gilt under 1; boar stays; adult sow", fixedWord("Pig", "Female", false, ago(0, 5), now) === "gilt" && fixedWord("Pig", "Male", false, ago(0, 5), now) === "boar"
+    && fixedWord("Pig", "Female", false, ago(2), now) === "sow");
+  check("neutered words stay at any age", fixedWord("Horse", "Male", true, ago(1), now) === "gelding" && fixedWord("Goat", "Male", true, ago(0, 3), now) === "wether"
+    && fixedWord("Pig", "Male", true, ago(0, 3), now) === "barrow" && fixedWord("Horse", "Female", true, ago(1), now) === "spayed mare");
+  check("unknown birth date = adult words; other species unchanged", fixedWord("Horse", "Male", false, null, now) === "stallion" && fixedWord("Pig", "Female", false, undefined, now) === "sow"
+    && fixedWord("Dog", "Male", false, ago(0, 2), now) === "not neutered");
+}
 check("horse, goat, pig: spayed/neutered asked", ["Horse", "Goat", "Pig"].every(supportsFixedStatus));
 check("chicken, reptiles, amphibians, birds, fish: not asked",
   ["Chicken", "Snake", "Lizard", "Turtle or Tortoise", "Frog or Amphibian", "Reptile", "Bird", "Fish"].every((s) => !supportsFixedStatus(s)));

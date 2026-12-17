@@ -29,8 +29,28 @@ const FARM_TERMS: Record<string, { intactMale: string; fixedMale: string; intact
   Goat: { intactMale: "buck", fixedMale: "wether", intactFemale: "doe", fixedFemale: "spayed doe" },
   Pig: { intactMale: "boar", fixedMale: "barrow", intactFemale: "sow", fixedFemale: "spayed sow" },
 };
-export function fixedWord(species: string | undefined | null, gender: string | undefined | null, isFixed: boolean): string {
+/** Young animals' words (a foal is a colt or filly). THE CUTOFFS, in years, one table, as the app's
+ *  Species.youngTerms: horse under 4 (colt/filly), goat under 1 (buckling/doeling), pig under 1 (gilt; boar stays).
+ *  Neutered words (gelding, wether, barrow) stay at any age. Unknown birth date = the adult word. */
+const YOUNG_TERMS: Record<string, { maxYears: number; intactMale?: string; intactFemale?: string }> = {
+  Horse: { maxYears: 4, intactMale: "colt", intactFemale: "filly" },
+  Goat: { maxYears: 1, intactMale: "buckling", intactFemale: "doeling" },
+  Pig: { maxYears: 1, intactFemale: "gilt" },
+};
+function wholeYears(born: Date, now: Date): number {
+  let years = now.getFullYear() - born.getFullYear();
+  if (now.getMonth() < born.getMonth() || (now.getMonth() === born.getMonth() && now.getDate() < born.getDate())) years--;
+  return years;
+}
+export function fixedWord(species: string | undefined | null, gender: string | undefined | null, isFixed: boolean, born?: Date | null, now: Date = new Date()): string {
   const t = FARM_TERMS[species || ""];
+  if (t && (gender === "Male" || gender === "Female")) {
+    const y = YOUNG_TERMS[species || ""];
+    if (!isFixed && y && born && wholeYears(born, now) < y.maxYears) {
+      const young = gender === "Male" ? y.intactMale : y.intactFemale;
+      if (young) return young;
+    }
+  }
   if (t && gender === "Male") return isFixed ? t.fixedMale : t.intactMale;
   if (t && gender === "Female") return isFixed ? t.fixedFemale : t.intactFemale;
   const word = gender === "Female" ? "spayed" : gender === "Male" ? "neutered" : "fixed";

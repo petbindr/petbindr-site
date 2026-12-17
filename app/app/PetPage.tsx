@@ -489,7 +489,7 @@ function details(pet: PetData): string {
   const parts: string[] = [];
   if (pet.gender && pet.gender !== "Unknown") parts.push(pet.gender);
   if (typeof pet.isFixed === "boolean") {
-    const word = fixedWord(pet.species, pet.gender, pet.isFixed);
+    const word = fixedWord(pet.species, pet.gender, pet.isFixed, toDate(pet.birthday));
     parts.push(word[0].toUpperCase() + word.slice(1));
   }
   const born = toDate(pet.birthday);
@@ -509,7 +509,7 @@ function summaryIdentity(pet: PetData): string {
     let g = pet.gender;
     const fixable = supportsFixedStatus(pet.species);
     if (typeof pet.isFixed === "boolean" && fixable) {
-      g += `, ${fixedWord(pet.species, pet.gender, pet.isFixed)}`;
+      g += `, ${fixedWord(pet.species, pet.gender, pet.isFixed, toDate(pet.birthday))}`;
     }
     parts.push(g);
   }
