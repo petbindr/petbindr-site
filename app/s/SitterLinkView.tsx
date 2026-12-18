@@ -149,11 +149,11 @@ function notStartedText(startDate: string | null, timeZone?: string) {
     ? `${starts} You can see the routine here from ${fmtDay(new Date(lookFrom).toISOString(), timeZone)}.`
     : `${starts} Check back then.`;
 }
-function ageText(birthday: string | null) {
+function ageText(birthday: string | null, timeZone?: string) {
   if (!birthday) return null;
   const b = new Date(birthday);
   if (Number.isNaN(b.getTime())) return null;
-  return ageLine(b, new Date()); // by calendar date, as the app (list 92 f)
+  return ageLine(b, new Date(), timeZone); // by calendar date on the pet's home calendar, as the app (list 92 f, fl92 a-7)
 }
 
 /** A pet with feeding shared but nothing filled in shouldn't show an empty heading */
@@ -1081,7 +1081,7 @@ function frequencyText(frequency: string | null): string | null {
 }
 
 function PetCard({ pet }: { pet: Pet }) {
-  const about = [pet.breed || pet.species, ageText(pet.birthday)].filter(Boolean).join(" · ");
+  const about = [pet.breed || pet.species, ageText(pet.birthday, pet.timeZone)].filter(Boolean).join(" · ");
   const routineEntries = Object.entries(pet.routines || {}).filter(([, v]) => v);
   return (
     <Card>

@@ -1,7 +1,7 @@
 // The website's species list (app/app/species.ts) matches the iPhone app's
 // (Species in PetBindr Models/Pet.swift, list 75 #17), and the spay/neuter check.
 // Run: node scripts/species-test.mts
-import { SPECIES, SPECIES_GROUPS, supportsFixedStatus, fixedWord, ageCountedTo, wholeYears, wholeMonths, ageLine } from "../app/app/species.ts";
+import { SPECIES, SPECIES_GROUPS, supportsFixedStatus, fixedWord, ageCountedTo, wholeYears, wholeMonths, ageLine, ageParts } from "../app/app/species.ts";
 
 let ok = 0, bad = 0;
 const check = (label: string, cond: boolean) => { cond ? ok++ : bad++; console.log(cond ? "ok   " : "WRONG", label); };
@@ -73,6 +73,23 @@ check("unknown or missing species: asked (as the app's Other)", supportsFixedSta
     && wholeMonths(d(2026, 1, 31), d(2026, 3, 31)) === 2 && wholeMonths(d(2025, 12, 31), d(2026, 12, 30)) === 11 && wholeMonths(d(2025, 12, 31), d(2026, 12, 31)) === 12);
   const t = d(2026, 12, 17), bornM = d(2018, 3, 10);
   check("memorial: a day short of 4 years together, then 4", ageLine(bornM, ageCountedTo(true, d(2022, 3, 9), t)) === "3 years old" && ageLine(bornM, ageCountedTo(true, d(2022, 3, 10), t)) === "4 years old");
+}
+
+// Ages count on the pet's home calendar, whatever the browser's zone (review fl92 a-7, as the app's PetAgeTests)
+{
+  const born = new Date("2020-03-11T06:00:00Z"); // 11 PM Los Angeles (PDT), Mar 10, 2020
+  const now = new Date("2026-03-11T02:00:00Z"); // 10 PM New York (7 PM Los Angeles), Mar 10, 2026
+  check("pet zone: 6 on its home birthday, 5 on a New York calendar", wholeYears(born, now, "America/Los_Angeles") === 6
+    && wholeYears(born, now, "America/New_York") === 5 && ageLine(born, now, "America/Los_Angeles") === "6 years old");
+  check("pet zone: months and the young word follow it", ageParts(born, now, "America/Los_Angeles").months === 72
+    && fixedWord("Horse", "Female", false, new Date("2022-03-11T07:00:00Z"), now, "America/Los_Angeles") === "mare"
+    && fixedWord("Horse", "Female", false, new Date("2022-03-11T07:00:00Z"), now, "America/New_York") === "filly");
+  const local = wholeYears(born, now);
+  check("no zone or a bad one: the browser's", wholeYears(born, now, undefined) === local && wholeYears(born, now, null) === local
+    && wholeYears(born, now, "Not/AZone") === local && wholeYears(born, now, "") === local);
+  check("memorial in the pet zone: counts to the date of death on its calendar",
+    ageLine(born, ageCountedTo(true, new Date("2024-03-11T02:00:00Z"), now), "America/Los_Angeles") === "4 years old"
+    && ageLine(born, ageCountedTo(true, new Date("2024-03-11T02:00:00Z"), now), "America/New_York") === "3 years old");
 }
 
 console.log(`${ok} ok, ${bad} wrong`);

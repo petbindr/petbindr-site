@@ -42,34 +42,55 @@ const YOUNG_TERMS: Record<string, { maxYears: number; intactMale?: string; intac
 export function ageCountedTo(isDeceased: boolean | undefined | null, deceasedDate: Date | null | undefined, now: Date = new Date()): Date {
   return isDeceased && deceasedDate ? deceasedDate : now;
 }
+/** A date's year, month (0-11) and day in `timeZone` (an IANA name), or in the browser's zone without one. Ages
+ *  count on the pet's home calendar (pets/{id}.homeTimeZone, the zone its birthday was picked in), as the app's
+ *  Pet.ageCalendar: a birthday saved at 11 PM Los Angeles turned over a day late in New York (review fl92 a-7). */
+const ymdFormats = new Map<string, Intl.DateTimeFormat>();
+function ymd(d: Date, timeZone?: string | null): { y: number; m: number; d: number } {
+  if (timeZone) {
+    let f = ymdFormats.get(timeZone);
+    if (!f) {
+      try { f = new Intl.DateTimeFormat("en-US", { timeZone, year: "numeric", month: "numeric", day: "numeric" }); }
+      catch { f = undefined; } // not a zone: the browser's
+      if (f) ymdFormats.set(timeZone, f);
+    }
+    if (f) {
+      const p: Record<string, number> = {};
+      for (const part of f.formatToParts(d)) if (part.type !== "literal") p[part.type] = Number(part.value);
+      if (p.year && p.month && p.day) return { y: p.year, m: p.month - 1, d: p.day };
+    }
+  }
+  return { y: d.getFullYear(), m: d.getMonth(), d: d.getDate() };
+}
 /** As the app's PetAge.wholeYears: whole years by calendar date (the birthday itself counts, a Feb 29 birthday
- *  comes round on Mar 1), whatever time of day either date was saved at. */
-export function wholeYears(born: Date, now: Date): number {
-  let years = now.getFullYear() - born.getFullYear();
-  if (now.getMonth() < born.getMonth() || (now.getMonth() === born.getMonth() && now.getDate() < born.getDate())) years--;
-  return years;
+ *  comes round on Mar 1), whatever time of day either date was saved at, on the pet's home calendar (`timeZone`). */
+export function wholeYears(born: Date, now: Date, timeZone?: string | null): number {
+  const b = ymd(born, timeZone), n = ymd(now, timeZone);
+  return n.y - b.y - (n.m < b.m || (n.m === b.m && n.d < b.d) ? 1 : 0);
 }
 /** As the app's PetAge.wholeMonths: a month is reached on the birth day-of-month (a Jan 31 birthday reaches 1 month
  *  on Mar 1). 12 months = 1 year, so the age line and wholeYears never disagree on the birthday (list 92 f). */
-export function wholeMonths(born: Date, now: Date): number {
-  return (now.getFullYear() - born.getFullYear()) * 12 + (now.getMonth() - born.getMonth()) - (now.getDate() < born.getDate() ? 1 : 0);
+export function wholeMonths(born: Date, now: Date, timeZone?: string | null): number {
+  const b = ymd(born, timeZone), n = ymd(now, timeZone);
+  return (n.y - b.y) * 12 + (n.m - b.m) - (n.d < b.d ? 1 : 0);
 }
 /** As the app's PetAge.parts: never negative (a future birthday reads as under a month) */
-export function ageParts(born: Date, now: Date): { years: number; months: number } {
-  return { years: Math.max(0, wholeYears(born, now)), months: Math.max(0, wholeMonths(born, now)) };
+export function ageParts(born: Date, now: Date, timeZone?: string | null): { years: number; months: number } {
+  return { years: Math.max(0, wholeYears(born, now, timeZone)), months: Math.max(0, wholeMonths(born, now, timeZone)) };
 }
 /** As the app's LocalizedText.age: "3 years old", "8 months old", "1 month old", "Under 1 month old" */
-export function ageLine(born: Date, now: Date): string {
-  const { years, months } = ageParts(born, now);
+export function ageLine(born: Date, now: Date, timeZone?: string | null): string {
+  const { years, months } = ageParts(born, now, timeZone);
   if (years > 0) return `${years} year${years === 1 ? "" : "s"} old`;
   if (months > 0) return `${months} month${months === 1 ? "" : "s"} old`;
   return "Under 1 month old";
 }
-export function fixedWord(species: string | undefined | null, gender: string | undefined | null, isFixed: boolean, born?: Date | null, now: Date = new Date()): string {
+export function fixedWord(species: string | undefined | null, gender: string | undefined | null, isFixed: boolean, born?: Date | null, now: Date = new Date(),
+  timeZone?: string | null): string {
   const t = FARM_TERMS[species || ""];
   if (t && (gender === "Male" || gender === "Female")) {
     const y = YOUNG_TERMS[species || ""];
-    if (!isFixed && y && born && wholeYears(born, now) < y.maxYears) {
+    if (!isFixed && y && born && wholeYears(born, now, timeZone) < y.maxYears) {
       const young = gender === "Male" ? y.intactMale : y.intactFemale;
       if (young) return young;
     }

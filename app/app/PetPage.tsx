@@ -489,20 +489,21 @@ class UploadRefusedPhoto extends Error {}
 // MARK: - Wording
 
 /** What the age counts to: the date of death for a memorial pet (as the app's Pet.ageCountedTo) */
-function ageEnd(pet: PetData): Date {
+function ageEnd(pet: Pick<PetData, "isDeceased" | "deceasedDate">): Date {
   return ageCountedTo(pet.isDeceased, toDate(pet.deceasedDate));
 }
 
-function details(pet: PetData): string {
+function details(pet: Pick<PetData, "gender" | "isFixed" | "species" | "birthday" | "isDeceased" | "deceasedDate" | "homeTimeZone">): string {
+  const tz = validZone(pet.homeTimeZone); // ages count on the pet's home calendar (review fl92 a-7)
   const parts: string[] = [];
   if (pet.gender && pet.gender !== "Unknown") parts.push(pet.gender);
   if (typeof pet.isFixed === "boolean") {
-    const word = fixedWord(pet.species, pet.gender, pet.isFixed, toDate(pet.birthday), ageEnd(pet));
+    const word = fixedWord(pet.species, pet.gender, pet.isFixed, toDate(pet.birthday), ageEnd(pet), tz);
     parts.push(word[0].toUpperCase() + word.slice(1));
   }
   const born = toDate(pet.birthday);
   if (born) {
-    parts.push(ageLine(born, ageEnd(pet))); // as the app's age line: "3 years old", "8 months old"
+    parts.push(ageLine(born, ageEnd(pet), tz)); // as the app's age line: "3 years old", "8 months old"
   }
   return parts.join(" · ");
 }
@@ -514,11 +515,11 @@ function summaryIdentity(pet: PetData): string {
     let g = pet.gender;
     const fixable = supportsFixedStatus(pet.species);
     if (typeof pet.isFixed === "boolean" && fixable) {
-      g += `, ${fixedWord(pet.species, pet.gender, pet.isFixed, toDate(pet.birthday), ageEnd(pet))}`;
+      g += `, ${fixedWord(pet.species, pet.gender, pet.isFixed, toDate(pet.birthday), ageEnd(pet), validZone(pet.homeTimeZone))}`;
     }
     parts.push(g);
   }
-  const age = details({ birthday: pet.birthday, isDeceased: pet.isDeceased, deceasedDate: pet.deceasedDate });
+  const age = details({ birthday: pet.birthday, isDeceased: pet.isDeceased, deceasedDate: pet.deceasedDate, homeTimeZone: pet.homeTimeZone });
   if (age) parts.push(age.toLowerCase().replace(/^under 1/, "under 1"));
   return parts.filter(Boolean).join(" • ");
 }
