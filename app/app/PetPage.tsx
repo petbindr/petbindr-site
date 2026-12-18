@@ -235,6 +235,7 @@ export default function PetPage({ petId, onBack, sitter }: { petId: string; onBa
         <div className="shrink-0 rounded-full overflow-hidden flex items-center justify-center"
           style={{ width: 88, height: 88, background: "var(--mist-fill)" }}>
           {photo
+            // eslint-disable-next-line @next/next/no-img-element -- signed photo URL expires; next/image would proxy and cache it
             ? <img src={photo} alt={name} width={88} height={88} style={{ objectFit: "cover", width: 88, height: 88 }} />
             : <span className="font-fraunces text-(--bindr-navy)" style={{ fontSize: 34 }}>{name.slice(0, 1)}</span>}
         </div>

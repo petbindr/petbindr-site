@@ -52,7 +52,8 @@ check("vet cleared: null", visitChanges(v0, { ...v0, vet: "" }, "Ear infection")
 check("diagnosis added", visitChanges(v0, { ...v0, diagnosis: "Yeast" }, "")?.["vetVisitData.diagnosis"] === "Yeast");
 check("clinic capped at 200", (visitChanges(v0, { ...v0, clinic: "c".repeat(300) }, "")!["vetVisitData.clinicName"] as string).length === 200);
 check("reason capped at 5,000, title at 200", (() => { const c = visitChanges(v0, { ...v0, reason: "r".repeat(6000) }, "Ear infection")!; return (c["vetVisitData.reason"] as string).length === 5000 && (c.title as string).length === 200; })());
-check("follow-up set: a timestamp", visitChanges(v0, { ...v0, followUp: "2026-12-15" }, "")?.["vetVisitData.followUpDate"] instanceof Timestamp);
+// duck-typed: under tsx the test and records.ts load two copies of firebase/firestore, so instanceof Timestamp is false
+check("follow-up set: a timestamp", typeof (visitChanges(v0, { ...v0, followUp: "2026-12-15" }, "")?.["vetVisitData.followUpDate"] as { toMillis?: unknown } | undefined)?.toMillis === "function");
 check("follow-up cleared: null", visitChanges({ ...v0, followUp: "2026-12-15" }, v0, "")?.["vetVisitData.followUpDate"] === null);
 check("empty clinic: null", visitChanges(v0, { ...v0, clinic: " " }, "") === null);
 check("empty reason: null", visitChanges(v0, { ...v0, reason: "" }, "") === null);

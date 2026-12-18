@@ -99,6 +99,7 @@ export default function HealthSummary({ name, identity, chip, photo, allergies, 
       <article className="font-inter rounded-2xl p-6 space-y-4 print:p-0 print:rounded-none"
         style={{ background: "white", color: INK, border: `1px solid var(--mist-gray)` }} aria-label={`Health Summary for ${name}`}>
         <header className="flex items-center gap-4" style={{ borderBottom: `1px solid ${RULE}`, paddingBottom: 10 }}>
+          {/* eslint-disable-next-line @next/next/no-img-element -- signed photo URL expires; next/image would proxy and cache it */}
           {photo && <img src={photo} alt="" width={72} height={72} style={{ width: 72, height: 72, borderRadius: "50%", objectFit: "cover" }} />}
           <div>
             <p style={{ fontSize: 11, fontWeight: 600, letterSpacing: "0.1em", color: MUTED }}>HEALTH SUMMARY</p>
