@@ -789,11 +789,12 @@ function TodayRow({ item, pet, tz, token, onChanged, glucoseUnit, pending, onQue
   const isFeeding = item.kind === "feeding";
   // "Give it now": a dose from 30 minutes before it's due until it's given
   const [now, setNow] = useState(() => Date.now());
+  const isDone = Boolean(done);
   useEffect(() => {
-    if (isFeeding || done) return;
+    if (isFeeding || isDone) return;
     const t = setInterval(() => setNow(Date.now()), 60_000);
     return () => clearInterval(t);
-  }, [isFeeding, done]);
+  }, [isFeeding, isDone]);
   const card = isFeeding ? null : doseCard(item, Boolean(done), now);
   const giveNow = Boolean(card?.giveNow);
   const overdue = Boolean(card?.overdue);

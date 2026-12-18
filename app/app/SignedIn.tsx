@@ -43,7 +43,7 @@ const todayParts = (): Promise<unknown>[] => [
 import { IPHONE_APP_NOT_OUT } from "./iphoneApp";
 import { pushStateHere, tidyHere, turnOffHere, turnOnHere, type Entry as PushEntry, type PushState } from "./webPush";
 import type { PetView } from "./SitterMode";
-import { endedNotices, toSit, isLive, isUpcoming, clientsFrom, sitsByPet, keepListening, withoutView, may, doneToday, livingSits, type Sit, type ShareDoc } from "./sitter";
+import { endedNotices, toSit, isLive, clientsFrom, sitsByPet, keepListening, withoutView, may, doneToday, livingSits, type Sit, type ShareDoc } from "./sitter";
 import { SPECIES_GROUPS } from "./species";
 import { NeedsConnection, notKept } from "./needsConnection";
 import { keepForOffline } from "./offlineFiles";
@@ -1289,7 +1289,7 @@ function TransferOffers({ user }: { user: User }) {
             {o.note && <p className="font-inter italic mt-2 text-(--charcoal)">“{o.note}”</p>}
             {o.keepAsCoOwner && (
               <p className="font-inter mt-2" style={{ fontSize: "15px", color: "var(--slate-gray)" }}>
-                {o.fromName} will stay on as a co-owner. If you'd rather not share, ask them or email hello@petbindr.com.
+                {o.fromName} will stay on as a co-owner. If you&apos;d rather not share, ask them or email hello@petbindr.com.
               </p>
             )}
             {error && <p className="font-inter mt-2" style={{ fontSize: "15px", color: "var(--error-red)" }} role="alert">{error}</p>}

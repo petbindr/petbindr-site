@@ -9,7 +9,7 @@ import { initializeApp } from "firebase/app";
 import { getAuth, connectAuthEmulator, createUserWithEmailAndPassword } from "firebase/auth";
 import {
   getFirestore, connectFirestoreEmulator, doc, setDoc, getDoc, getDocs, updateDoc, deleteDoc, deleteField,
-  collection, query, where, serverTimestamp, orderBy, limit, disableNetwork, enableNetwork, writeBatch, runTransaction,
+  collection, query, where, serverTimestamp, orderBy, limit, disableNetwork, enableNetwork, runTransaction,
 } from "firebase/firestore";
 import { feedingLogDoc, medicationLogDoc, doseLogId, tasksFor, doseChangeFields, nextOccurrence } from "../app/app/today.ts";
 import { undoOwnDose, undoOwnMeal, setOwnMealAmount, DOSE_KEPT, MEAL_KEPT } from "../app/app/undo.ts";

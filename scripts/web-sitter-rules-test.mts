@@ -175,7 +175,7 @@ const canAddRecords = (sit: NonNullable<ReturnType<typeof toSit>>) => isLive(sit
 const recDay = dayFromInput("2026-12-10")!;
 const weighIn = () => healthRecordDoc(bo, uid, "Weight", recDay, { title: "Weight", weightData: { weight: 31.2, unit: "lbs" } });
 check("Bo, switches off: no Add to Record", !canAddRecords(await sitOf(bo)));
-let w0 = weighIn();
+const w0 = weighIn();
 await denied("Bo, switches off: can't add a weight", setDoc(doc(db, `pets/${bo}/healthRecords/${w0.id}`), w0.data));
 await admin.doc(`petShares/${bo}_${uid}`).update({ "permissions.canEdit": true, "permissions.canViewHealthRecords": false });
 check("Can Add on but Health Records off: no Add to Record", !canAddRecords(await sitOf(bo)));

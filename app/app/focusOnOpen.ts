@@ -84,7 +84,6 @@ export function focusBack(opener: Opener, doc: Buttons & { activeElement: unknow
 // doesn't focus a button that is clicked. Each click gets a sequence number and an
 // editor takes the newest click nobody took yet when it mounts, however late its code
 // loads (EditRecord's dynamic import on a slow first visit: review fl87 c-2)
-type Click = Opener & { inEditor: boolean; seq: number };
 /** The click if no editor took it yet, or if this editor took it itself (`mine`: React
  *  runs an effect twice in development, and the second run must find the same opener:
  *  review fl88 A-1), else null */
