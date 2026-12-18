@@ -1,6 +1,9 @@
 import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
+  // `next dev` would otherwise write an AGENTS.md into the repo on every run (Next 16.5);
+  // it was deleted by hand before each commit (Richard's OK 2026-12-18)
+  agentRules: false,
   // Next's usual sizes plus 560: the home page's screenshots are 280 wide, and
   // on a 2x screen they were fetched at 640 (2026-12-14, Lighthouse)
   images: { imageSizes: [32, 48, 64, 96, 128, 256, 384, 560] },
