@@ -563,7 +563,7 @@ function ActiveLink({ data, token, onChanged, onOutcome, pending, onQueued }: {
       )}
 
       {data.pets.map((pet) => (
-        <PetCard key={pet.id} pet={pet} />
+        <PetCard key={pet.id} pet={pet} tz={tz} />
       ))}
 
       <Card title="First aid">
@@ -1080,8 +1080,9 @@ function frequencyText(frequency: string | null): string | null {
   return frequency.charAt(0).toUpperCase() + frequency.slice(1).toLowerCase();
 }
 
-function PetCard({ pet }: { pet: Pet }) {
-  const about = [pet.breed || pet.species, ageText(pet.birthday, pet.timeZone)].filter(Boolean).join(" · ");
+function PetCard({ pet, tz }: { pet: Pet; tz?: string }) {
+  // the link's zone when an older server sent no pet zone, as the reminder rows (review fl93 b)
+  const about = [pet.breed || pet.species, ageText(pet.birthday, pet.timeZone || tz)].filter(Boolean).join(" · ");
   const routineEntries = Object.entries(pet.routines || {}).filter(([, v]) => v);
   return (
     <Card>
