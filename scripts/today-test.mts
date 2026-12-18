@@ -1,5 +1,6 @@
 // Checks for app/app/today.ts (web Today list and check-offs). Run: node scripts/today-test.mts
-import { shouldGiveOn, tasksFor, feedingLogDoc, mealServedOn, repeatSummary, logsForSlot, doseLinks, mayChangeDose, doseChangeFields, fmtDueDay, isPastDue, numberedMealNames, countsToward } from "../app/app/today.ts";
+import { shouldGiveOn, tasksFor, feedingLogDoc, mealServedOn, repeatSummary, logsForSlot, doseLinks, mayChangeDose, doseChangeFields, fmtDueDay, isPastDue, numberedMealNames, countsToward, birthdayAt, dayInput, withShareZone } from "../app/app/today.ts";
+import { wholeYears } from "../app/app/species.ts";
 
 let ok = 0, bad = 0;
 const check = (label: string, cond: boolean) => { cond ? ok++ : bad++; console.log(cond ? "ok   " : "WRONG", label); };
@@ -290,6 +291,29 @@ check("Given After All: time given moves to now", giveFields.actualTime?.getTime
   check("D42 checked off, it counts (as given)", !!amGiven?.done && countsToward(amGiven));
   const never = tasksFor(day([]) as never, at1, {});
   check("D42 a medication never paused: every dose counts", never.every((t) => !t.dueWhilePaused && countsToward(t)));
+}
+// Review fl93 f: Add a Pet's birthday is the day picked on the pet's calendar, whatever the browser's zone
+{
+  const tokyo = birthdayAt("2020-04-12", "Asia/Tokyo")!;
+  check("fl93 f birthday: noon in the pet's zone", tokyo.toISOString() === "2020-04-12T03:00:00.000Z");
+  const la = birthdayAt("2020-04-12", "America/Los_Angeles")!;
+  check("fl93 f birthday: noon Los Angeles (PDT)", la.toISOString() === "2020-04-12T19:00:00.000Z");
+  check("fl93 f birthday: the same day on the pet's calendar (12 on Apr 12 2032, 11 the day before)",
+    wholeYears(tokyo, new Date("2032-04-11T16:00:00Z"), "Asia/Tokyo") === 12 && wholeYears(tokyo, new Date("2032-04-11T14:00:00Z"), "Asia/Tokyo") === 11);
+  check("fl93 f birthday: Kiritimati (UTC+14) keeps its day", birthdayAt("2020-01-01", "Pacific/Kiritimati")!.toISOString() === "2019-12-31T22:00:00.000Z");
+  check("fl93 f birthday: not a date", birthdayAt("", "Asia/Tokyo") === null && birthdayAt("2021-02-29", "Asia/Tokyo") === null && birthdayAt("2020-13-01") === null);
+  check("fl93 f birthday: Feb 29 in a leap year", birthdayAt("2020-02-29", "UTC")!.toISOString() === "2020-02-29T12:00:00.000Z");
+  // Today's date for the field's max and the future check: the pet's, not the browser's
+  const at = new Date("2026-12-18T20:00:00Z"); // Dec 19 in Tokyo, Dec 18 in Los Angeles
+  check("fl93 f today on the pet's calendar", dayInput(at, "Asia/Tokyo") === "2026-12-19" && dayInput(at, "America/Los_Angeles") === "2026-12-18");
+}
+// Review fl93 e: a sitter's pet copy with no home zone reads on the share's zone, as the app
+{
+  check("fl93 e no zone on the pet: the share's", withShareZone({ name: "Rex" } as { name: string; homeTimeZone?: string }, "America/Denver").homeTimeZone === "America/Denver");
+  check("fl93 e the pet's own zone wins", withShareZone({ homeTimeZone: "Asia/Tokyo" }, "America/Denver").homeTimeZone === "Asia/Tokyo");
+  check("fl93 e a bad pet zone: the share's", withShareZone({ homeTimeZone: "Not/AZone" }, "America/Denver").homeTimeZone === "America/Denver");
+  const p = { homeTimeZone: undefined };
+  check("fl93 e neither: unchanged (the browser's)", withShareZone(p, "nope") === p && withShareZone(p, undefined) === p);
 }
 console.log(`\n${ok} ok, ${bad} wrong`);
 process.exit(bad ? 1 : 0);

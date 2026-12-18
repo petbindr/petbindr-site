@@ -120,6 +120,31 @@ export function dateIn(y: number, m: number, d: number, h: number, mi: number, t
   return new Date(hi);
 }
 
+/** A sitter's copy of a pet with no home zone (an older server) reads on the share's zone (`petTimeZone`), as the
+ *  app's PetCalendar does, not this browser's (review fl93 e) */
+export function withShareZone<T extends { homeTimeZone?: string }>(pet: T, shareZone?: string): T {
+  if (validZone(pet.homeTimeZone) || !validZone(shareZone)) return pet;
+  return { ...pet, homeTimeZone: validZone(shareZone) };
+}
+
+/** Today's date in `tz` (the browser's without one) as a date field's value, yyyy-mm-dd */
+export function dayInput(now: Date, tz?: string): string {
+  const p = partsIn(now, tz);
+  return `${p.y}-${String(p.m + 1).padStart(2, "0")}-${String(p.d).padStart(2, "0")}`;
+}
+
+/** A birthday from a date field (yyyy-mm-dd), saved at noon on the pet's home calendar (`tz`, its household's zone),
+ *  the calendar its age counts in (species.ts, the app's Pet.ageCalendar). Noon in the browser's zone stored the day
+ *  before for a browser 12+ hours ahead of the pet's (review fl93 f). Null: not a date. */
+export function birthdayAt(value: string, tz?: string): Date | null {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value);
+  if (!m) return null;
+  const y = Number(m[1]), mo = Number(m[2]) - 1, d = Number(m[3]);
+  if (mo > 11 || d < 1 || d > new Date(Date.UTC(y, mo + 1, 0)).getUTCDate()) return null;
+  const at = dateIn(y, mo, d, 12, 0, tz);
+  return isNaN(at.getTime()) ? null : at;
+}
+
 /** The app's CalendarStore.nextOccurrence: months for 30/60/90/180/365, else days;
  * counted from the original date, always after now. On the pet's home calendar
  * (`tz`; review 2026-12-02 #11): a monthly reminder for a Denver pet stays on its

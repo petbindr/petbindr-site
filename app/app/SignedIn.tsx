@@ -48,7 +48,7 @@ import { SPECIES_GROUPS } from "./species";
 import { NeedsConnection, notKept } from "./needsConnection";
 import { keepForOffline } from "./offlineFiles";
 import {
-  tasksFor, countsToward, flagsOverdue, startOfDay, feedingLogDoc, validZone, awayLabels, medicationLogDoc, doseLogId, mayChangeDose, doseChangeFields,
+  tasksFor, countsToward, flagsOverdue, startOfDay, feedingLogDoc, validZone, dayInput, birthdayAt, awayLabels, medicationLogDoc, doseLogId, mayChangeDose, doseChangeFields,
   type PetDay, type TodayTask, type FeedingAmount, type MedicationSchedule,
   type FeedingLog, type MedicationLog, type FeedingSchedule,
 } from "./today";
@@ -124,6 +124,8 @@ function SignedIn({ user }: { user: User }) {
   const [petsFailed, setPetsFailed] = useState(false);
   const [names, setNames] = useState<Record<string, string>>({});
   const [myName, setMyName] = useState(user.displayName || "");
+  // The household's zone, which the server gives a new pet (Add a Pet's birthday is that day there)
+  const [homeZone, setHomeZone] = useState<string | undefined>(undefined);
   // The app's "Show overdue" setting (users/{uid}): which pets' late rows say "Overdue"
   const [overdueSetting, setOverdueSetting] = useState<{ showOverdueReminders?: unknown; overdueReminderPetIds?: unknown } | null>(null);
   const [now, setNow] = useState(() => new Date());
@@ -220,6 +222,7 @@ function SignedIn({ user }: { user: User }) {
     const me = onSnapshot(doc(db, "users", user.uid), (d) => {
       const n = d.exists() ? (d.data().displayName as string) : "";
       if (n) setMyName(n);
+      if (d.exists()) setHomeZone(validZone(d.data().homeTimeZone) || validZone(d.data().timeZone));
       if (d.exists()) setOverdueSetting({ showOverdueReminders: d.data().showOverdueReminders, overdueReminderPetIds: d.data().overdueReminderPetIds });
     }, () => {});
     // "No pets" only once PetBindr has said so: with no signal on a first visit this
@@ -311,10 +314,11 @@ function SignedIn({ user }: { user: User }) {
   // Pets on Today: my own, and pets I'm sitting for right now, with only what
   // the share allows (feeding and medications have their own switches)
   const livePets = sitPets.filter((s) => isLive(s, now) && !views[s.petId]?.isDeceased);
-  // Each pet's days and times are its home time zone's (tz; undefined: this browser's)
+  // Each pet's days and times are its home time zone's (tz; a sit's pet with none yet: the share's, as the app;
+  // undefined: this browser's, review fl93 e)
   const taskPets: { id: string; name: string; feeding: boolean; meds: boolean; tz?: string }[] = [
     ...pets.map((p) => ({ id: p.id, name: p.name, feeding: true, meds: true, tz: validZone(p.homeTimeZone) })),
-    ...livePets.map((s) => ({ id: s.petId, name: views[s.petId]?.name || s.petName, feeding: may(s, "canViewFoodInstructions"), meds: may(s, "canViewMedications"), tz: validZone(views[s.petId]?.homeTimeZone) })),
+    ...livePets.map((s) => ({ id: s.petId, name: views[s.petId]?.name || s.petName, feeding: may(s, "canViewFoodInstructions"), meds: may(s, "canViewMedications"), tz: validZone(views[s.petId]?.homeTimeZone) || validZone(s.petTimeZone) })),
   ];
   const taskKey = taskPets.map((p) => `${p.id}:${p.feeding ? 1 : 0}${p.meds ? 1 : 0}`).join(",");
 
@@ -397,7 +401,7 @@ function SignedIn({ user }: { user: User }) {
     if (sit) {
       // The app's HealthStore.canAddRecord: "Can Add Health Records" (canEdit) with Health Records on; the rules add a sit that's on
       const canAddRecords = isLive(sit, now) && may(sit, "canEdit") && may(sit, "canViewHealthRecords");
-      return <PetPage petId={openPetId} sitter={{ uid: user.uid, live: isLive(sit, now), ownerName: sit.ownerName, canAddRecords, ownerId: sit.ownerId, contacts: may(sit, "canViewEmergencyContacts") }} onBack={() => { window.location.hash = ""; }} />;
+      return <PetPage petId={openPetId} sitter={{ uid: user.uid, live: isLive(sit, now), ownerName: sit.ownerName, canAddRecords, ownerId: sit.ownerId, contacts: may(sit, "canViewEmergencyContacts"), petTimeZone: sit.petTimeZone }} onBack={() => { window.location.hash = ""; }} />;
     }
     if (!petsKnown) return <p className="font-inter text-(--slate-gray)">Loading…</p>;
     return <PetPage petId={openPetId} onBack={() => { window.location.hash = ""; }} />;
@@ -502,7 +506,7 @@ function SignedIn({ user }: { user: User }) {
             {IPHONE_APP_NOT_OUT} {verified ? "Invites show up here to accept." : "Confirm your email first, so invites can reach you."}
           </p>
         </Card>
-        <AddFirstPet uid={user.uid} />
+        <AddFirstPet uid={user.uid} zone={homeZone} />
         </>
       ) : (
         <>
@@ -548,7 +552,7 @@ function SignedIn({ user }: { user: User }) {
               ))}
             </ul>
           </Card>}
-          {pets.length > 0 && <AddAnotherPet uid={user.uid} />}
+          {pets.length > 0 && <AddAnotherPet uid={user.uid} zone={homeZone} />}
           <EndedShareNotices sits={sits.filter((s) => !ownIds.has(s.petId))} uid={user.uid} now={now} />
           <MyClients clients={clients} tasks={tasks.filter(countsToward).map((t) => ({ petId: t.petId, done: !!t.done, time: t.time, title: t.title, petName: t.petName, timeZone: t.timeZone }))}
             views={views} uid={user.uid} sitterName={myName || "Your sitter"} reportItems={reportItems} />
@@ -596,7 +600,9 @@ function SlowLoading() {
 // (PetStore.addPet: every field Pet.swift requires, no co-owners), then the
 // feeding schedule the way the feeding editor does (care.ts). Everything else
 // (vets, meds, records, more meals) is on the pet's page or in the app.
-function AddFirstPet({ uid, more = false, onDone }: { uid: string; more?: boolean; onDone?: () => void }) {
+// zone: the household's (users/{uid}.homeTimeZone, else .timeZone), the zone the server gives a new pet
+// (homeTimeZoneOnPet); the birthday is that day there (review fl93 f). Unknown: this browser's.
+function AddFirstPet({ uid, more = false, onDone, zone }: { uid: string; more?: boolean; onDone?: () => void; zone?: string }) {
   const [name, setName] = useState("");
   const [species, setSpecies] = useState<string>("Dog");
   const [birthday, setBirthday] = useState("");
@@ -604,8 +610,7 @@ function AddFirstPet({ uid, more = false, onDone }: { uid: string; more?: boolea
   const [portion, setPortion] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const today = new Date();
-  const maxDay = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, "0")}-${String(today.getDate()).padStart(2, "0")}`;
+  const maxDay = dayInput(new Date(), zone);
 
   async function save(e: React.FormEvent) {
     e.preventDefault();
@@ -613,9 +618,10 @@ function AddFirstPet({ uid, more = false, onDone }: { uid: string; more?: boolea
     if (!petName) { setError("Add your pet's name."); return; }
     const meal = mealTime ? timeAt(mealTime) : null;
     if (mealTime && !meal) { setError("That feeding time doesn't look right."); return; }
-    // Noon on that day, so the date reads the same in any time zone nearby
-    const born = birthday ? (() => { const [y, m, d] = birthday.split("-").map(Number); return new Date(y, m - 1, d, 12); })() : null;
-    if (born && (isNaN(born.getTime()) || born > today)) { setError("The birthday can't be in the future."); return; }
+    // Noon on that day in the pet's zone, so the date reads the same there and in any zone nearby
+    const born = birthday ? birthdayAt(birthday, zone) : null;
+    if (birthday && !born) { setError("That birthday doesn't look right."); return; }
+    if (born && birthday > dayInput(new Date(), zone)) { setError("The birthday can't be in the future."); return; }
     setBusy(true);
     setError(null);
     try {
@@ -699,12 +705,12 @@ function AddFirstPet({ uid, more = false, onDone }: { uid: string; more?: boolea
 
 // A second (and further) pet: a button that opens the same form. The rules
 // already let an owner create any number of pets.
-function AddAnotherPet({ uid }: { uid: string }) {
+function AddAnotherPet({ uid, zone }: { uid: string; zone?: string }) {
   const [open, setOpen] = useState(false);
   if (!open) {
     return <button type="button" className="btn-coral w-full" onClick={() => setOpen(true)}>Add another pet</button>;
   }
-  return <AddFirstPet uid={uid} more onDone={() => setOpen(false)} />;
+  return <AddFirstPet uid={uid} more zone={zone} onDone={() => setOpen(false)} />;
 }
 
 // MARK: - A row on Today

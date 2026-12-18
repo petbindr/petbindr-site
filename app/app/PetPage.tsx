@@ -16,7 +16,7 @@ import { telHref, canDial } from "./sitter";
 import { Files } from "./RecordFiles";
 import { petPhotoJpeg, setPetPhoto, requireOnline, uploadErrorMessage } from "./uploads";
 import { firebase } from "./firebase";
-import { toDate, repeatSummary, fmtDueDay, validZone, mealClockTime, type MedicationSchedule, type MealRepeat, type FeedingSchedule } from "./today";
+import { toDate, repeatSummary, fmtDueDay, validZone, withShareZone, mealClockTime, type MedicationSchedule, type MealRepeat, type FeedingSchedule } from "./today";
 import { storagePath } from "./storagePath";
 import { IPHONE_APP_NOT_OUT } from "./iphoneApp";
 import type { AllergyDoc } from "./HealthEditors";
@@ -87,6 +87,8 @@ export type SitterView = {
   canAddRecords?: boolean;
   /** Who shared it, and whether the share has Emergency Contacts on (the Emergency card) */
   ownerId?: string; contacts?: boolean;
+  /** The share's petTimeZone (raw): the pet's days while its copy has no homeTimeZone */
+  petTimeZone?: string;
 };
 
 export default function PetPage({ petId, onBack, sitter }: { petId: string; onBack: () => void; sitter?: SitterView }) {
@@ -118,7 +120,7 @@ export default function PetPage({ petId, onBack, sitter }: { petId: string; onBa
     setPet(undefined); setAllergies([]); setMeds([]); setFeeding(null); setRecords([]); setFailed([]);
     const fail = (what: string) => { if (!sitter) setFailed((f) => f.includes(what) ? f : [...f, what]); };
     const stops = [
-      onSnapshot(sitter ? doc(db, "sitterPetViews", sitter.uid, "sharedPets", petId) : doc(db, base), (s) => setPet(s.exists() ? (s.data() as PetData) : null), () => setPet(null)),
+      onSnapshot(sitter ? doc(db, "sitterPetViews", sitter.uid, "sharedPets", petId) : doc(db, base), (s) => setPet(s.exists() ? withShareZone(s.data() as PetData, sitter?.petTimeZone) : null), () => setPet(null)),
       onSnapshot(collection(db, `${base}/allergies`), (s) => setAllergies(s.docs.map((d) => ({ ...(d.data() as Allergy), id: d.id }))), () => { setAllergies([]); fail("allergies"); }),
       onSnapshot(collection(db, `${base}/medicationSchedules`), (s) => setMeds(s.docs.map((d) => ({ ...(d.data() as MedicationSchedule), id: d.id }))), () => { setMeds([]); fail("medications"); }),
       onSnapshot(doc(db, `${base}/feedingSchedule/schedule`), (s) => setFeeding(s.exists() ? (s.data() as Feeding) : null), () => { setFeeding(null); fail("feeding times"); }),
