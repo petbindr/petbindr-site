@@ -15,7 +15,7 @@ export const metadata: Metadata = {
 // PetBindr/PetBindr/PrivacyInfo.xcprivacy. Every statement must be true of the
 // app and website as they ship. Not legal advice: have it reviewed before launch.
 
-const LAST_UPDATED = "December 13, 2026";
+const LAST_UPDATED = "December 18, 2026";
 
 const link = "text-(--bindr-navy) underline";
 
@@ -105,7 +105,12 @@ const sections: { title: string; body: React.ReactNode }[] = [
           scrambled version of the internet address a signup came from, and when. We use it only to limit how many signups one
           connection can make, and it&rsquo;s deleted about 30 days after the last signup from that connection. We count visits to petbindr.com with Vercel Web
           Analytics, which uses no cookies and doesn&rsquo;t identify you: which pages were viewed,
-          the referring site, the country, and the kind of device and browser.
+          the referring site, the country, and the kind of device and browser. It also counts a few
+          actions by name only, with no email address or other details: joining the waitlist
+          (<code>waitlist_signup</code>), copying or sharing your waitlist link
+          (<code>referral_link_copied</code>, <code>referral_link_shared</code>), creating an account at
+          petbindr.com/app (<code>app_signup</code>), and tapping &ldquo;Make a free binder for your pet&rdquo; on a
+          sitter page (<code>sitter_page_cta</code>, with where on the page it was).
         </p>
         <p>
           <strong>What we don&rsquo;t collect.</strong> The vet clinic search can use your location, if you
