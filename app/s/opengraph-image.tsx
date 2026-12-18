@@ -13,7 +13,6 @@ export default async function OpengraphImage() {
   return new ImageResponse(
     (
       <div style={{ display: "flex", flexDirection: "column", width: "100%", height: "100%", background: "#FBF8F3", padding: "72px 80px", justifyContent: "space-between" }}>
-        { }
         <img src={src} width={Math.round((LOGO_W * logoH) / LOGO_H)} height={logoH} alt="" />
         <div style={{ display: "flex", flexDirection: "column" }}>
           <div style={{ fontSize: 60, fontWeight: 700, color: "#1F3C5F", lineHeight: 1.15, letterSpacing: "-0.02em" }}>

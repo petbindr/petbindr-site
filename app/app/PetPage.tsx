@@ -8,7 +8,7 @@
 // contacts) stays theirs.
 
 import { NeedsConnection, notKept } from "./needsConnection";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { collection, doc, onSnapshot } from "firebase/firestore";
 import { getBlob, ref } from "firebase/storage";
 import { asImage } from "./attachments";
@@ -93,7 +93,11 @@ export type SitterView = {
 
 export default function PetPage({ petId, onBack, sitter }: { petId: string; onBack: () => void; sitter?: SitterView }) {
   const { db, storage } = firebase();
-  const [pet, setPet] = useState<PetData | null | undefined>(undefined);
+  const [petDoc, setPet] = useState<PetData | null | undefined>(undefined);
+  // A sitter's copy with no zone reads on the share's, applied here and not in the listener, which
+  // subscribes once per pet: a share zone that arrives later is used at once (review fl94 b-1)
+  const shareZone = sitter?.petTimeZone;
+  const pet = useMemo(() => (petDoc ? withShareZone(petDoc, shareZone) : petDoc), [petDoc, shareZone]);
   const [allergies, setAllergies] = useState<Allergy[]>([]);
   const [meds, setMeds] = useState<MedicationSchedule[]>([]);
   const [feeding, setFeeding] = useState<Feeding>(null);
@@ -120,7 +124,7 @@ export default function PetPage({ petId, onBack, sitter }: { petId: string; onBa
     setPet(undefined); setAllergies([]); setMeds([]); setFeeding(null); setRecords([]); setFailed([]);
     const fail = (what: string) => { if (!sitter) setFailed((f) => f.includes(what) ? f : [...f, what]); };
     const stops = [
-      onSnapshot(sitter ? doc(db, "sitterPetViews", sitter.uid, "sharedPets", petId) : doc(db, base), (s) => setPet(s.exists() ? withShareZone(s.data() as PetData, sitter?.petTimeZone) : null), () => setPet(null)),
+      onSnapshot(sitter ? doc(db, "sitterPetViews", sitter.uid, "sharedPets", petId) : doc(db, base), (s) => setPet(s.exists() ? (s.data() as PetData) : null), () => setPet(null)),
       onSnapshot(collection(db, `${base}/allergies`), (s) => setAllergies(s.docs.map((d) => ({ ...(d.data() as Allergy), id: d.id }))), () => { setAllergies([]); fail("allergies"); }),
       onSnapshot(collection(db, `${base}/medicationSchedules`), (s) => setMeds(s.docs.map((d) => ({ ...(d.data() as MedicationSchedule), id: d.id }))), () => { setMeds([]); fail("medications"); }),
       onSnapshot(doc(db, `${base}/feedingSchedule/schedule`), (s) => setFeeding(s.exists() ? (s.data() as Feeding) : null), () => { setFeeding(null); fail("feeding times"); }),
